@@ -51,11 +51,18 @@ here changes it.
 - **The merge executor**: all of it moves here in small steps. The rules for
   [CI evidence](ci-evidence.md), the [proofs from the commits](git-proof.md) and the
   [interface to the gate that does the work](executor-operations.md) are here as a
-  library, and no command uses them yet. So is [the format of the queue state](queue-state.md),
+  library. Only the rehearsal uses the interface, with recorded answers, and no command
+  uses the other two yet. So is [the format of the queue state](queue-state.md),
   with its lock, its write and one command that shows it or unparks a pull request. The queue
   and merging come last, after their source is stable ([#99](https://github.com/mikomiel/merge-guard/issues/99)).
   [The order of the queue](queue-order.md), [its reading of the CI evidence](queue-evidence.md) and
-  [the rules of a park](queue-parks.md) are here too, each with a read-only command.
+  [the rules of a park](queue-parks.md) are here too, each with a read-only command. A
+  [rehearsal](queue-rehearsal.md) shows the first step of a queue on recorded data.
+- **Other forges**: the work on the queue is for Forgejo first. The code of the queue names
+  no forge, and it reaches the forge only through [one interface](executor-operations.md), so
+  that a later GitLab adapter can use the same rules. There is no GitLab adapter and no date
+  for one. It must first prove which commit a reviewer approved, because the documented
+  approval answer of GitLab names no commit.
 - **Landing a batch**: whether a later mode merges several pull requests in one step
   is not decided. A trial comes first, and only when the preview shows that batches
   save enough ([#102](https://github.com/mikomiel/merge-guard/issues/102)).
