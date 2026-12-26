@@ -251,9 +251,9 @@ give `queue_inspection_unusable`.
 
 ## Release actions
 
-The line starts with `release_<action>_refused:`. A refused release stays a
-draft. There are two exceptions: `not_immutable`, and a `github_failed` line that says that
-the result of publishing is unknown. See [release actions](release-actions.md).
+The line starts with `release_<action>_refused:`. A refusal before the
+publication leaves the release a draft. A refusal can also come after the publication or in
+a new run for a public release, so look at the release before you act. See [release actions](release-actions.md).
 
 | Code | Cause | Next action |
 | --- | --- | --- |
