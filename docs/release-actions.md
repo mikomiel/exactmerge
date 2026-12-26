@@ -15,9 +15,15 @@ Release becomes visible only when every other channel already works.
 | `actions/release-finalize` | Replaces the files of the draft with the files of this run and `SHA256SUMS`, attests them and publishes the release | Two files with one name, a moved tag, files that differ from PyPI, or a published release with other files |
 
 Every refusal prints `release_<action>_refused:` and a reason. A refused image gets no
-version tag, and a refused release stays a draft. One check can only run after the
-publication: `not_immutable` means that the release is public but can still change.
-The workflow token cannot read that setting earlier, so do step 3 first.
+version tag. A refusal before the publication leaves the release a draft. A refusal can
+also come later, when the release is or can be public:
+
+- `not_immutable` means that the release is public but can still change. The workflow
+  token cannot read that setting before the publication, so do step 3 first.
+- `github_failed` with the text `the result of publishing` means that GitHub gave no answer
+  in time. Run the failed jobs again: the new run checks the release.
+- A new run for a release that is already public changes nothing. It can still refuse, for
+  example with `assets_mismatch`.
 
 To move these pins to a newer release, read
 [Updating the action](pin-bump.md#updating-the-action).
