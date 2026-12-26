@@ -254,8 +254,9 @@ give `queue_inspection_unusable`. The rehearsal gives `queue_listing_unusable` a
 
 ## Release actions
 
-The line starts with `release_<action>_refused:`. A refused release stays a
-draft, except for `not_immutable`. See [release actions](release-actions.md).
+The line starts with `release_<action>_refused:`. A refusal before the
+publication leaves the release a draft. A refusal can also come after the publication or in
+a new run for a public release, so look at the release before you act. See [release actions](release-actions.md).
 
 | Code | Cause | Next action |
 | --- | --- | --- |
@@ -264,11 +265,11 @@ draft, except for `not_immutable`. See [release actions](release-actions.md).
 | `tag_missing`, `tags_unreadable` | The tag or the list of tags cannot be read | Check that the tag exists, then run the failed jobs again |
 | `tag_annotated`, `tag_not_on_main`, `version_mismatch` | The tag is annotated, is not on `main` or does not match the version files | Fix on `main` and release the next version. Never move a tag |
 | `commit_mismatch`, `tag_moved` | The tag does not name the commit of this run | Find out why the tag moved. Release the next version |
-| `github_failed` | A GitHub API call failed. The line has the answer | Fix that cause, then run the failed jobs again |
+| `github_failed` | A GitHub API call failed, got no answer in time, or got an answer that cannot be read. The line has the cause | Fix that cause, then run the failed jobs again |
 | `files_invalid` | The `files` input is not `true` or `false` | Write `"true"` or `"false"` in the calling workflow |
 | `file_unusable`, `files_missing` | The build jobs gave no files, a `SHA256SUMS` of their own, or a file with an unsafe name | Correct the build job |
 | `file_duplicate` | Two `release-*` artifacts hold a file with the same name | Give each file its own name in the build jobs, then release the next version |
-| `pypi_mismatch` | PyPI does not serve exactly the built wheels and the sdist, if any. Or the run built no wheel of the project | Run the failed jobs again. If the bytes differ, release the next version. Without a wheel, correct `pypi-project` or the build job |
+| `pypi_mismatch` | PyPI does not serve exactly the built wheels and the sdist, if any, or its answer cannot be read. Or the run built no wheel of the project | Run the failed jobs again. If the bytes differ, release the next version. Without a wheel, correct `pypi-project` or the build job |
 | `release_missing` | Not exactly one release has the tag | See [the failed release-please job](release-actions.md#the-release-please-job-failed) |
 | `assets_mismatch` | The release does not hold exactly the built files | For a draft, run the failed jobs again. For a published release, release the next version |
 | `prerelease` | The release of the tag is a pre-release | Clear the pre-release flag of the draft, then run the failed jobs again |
