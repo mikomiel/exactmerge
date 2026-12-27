@@ -204,6 +204,12 @@ def test_a_failed_replace_keeps_the_old_file_and_no_temporary(tmp_path, monkeypa
 
 
 @posix
+def test_a_save_without_the_directory_fails_with_its_code(tmp_path):
+    with refusal("STATE_WRITE_FAILED"):  # no OSError: a step would take that for an error of the gate
+        qs.QueueStore(tmp_path / "gone" / "queue.json", repositories={"example"}).save(FULL)
+
+
+@posix
 def test_a_second_holder_waits_and_gets_the_lock_after_release(tmp_path):
     store = store_of(tmp_path)
     lock = tmp_path / "automerge.lock"
