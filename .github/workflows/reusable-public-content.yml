@@ -109,7 +109,7 @@ jobs:
 
           emit_blobs() {
             EMIT_FILTER_GO_SUM="$1" python3 -I - <<'PY'
-          import os, re, subprocess, sys
+          import os, re, subprocess, sys, tempfile
           module = rb"[A-Za-z0-9_-]+(?:[./][A-Za-z0-9_-]+)*"
           version = rb"v(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}(?:-[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?(?:\+incompatible)?"
           checksum = re.compile(module + b" " + version + rb"(?:/go\.mod)? h1:[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=\r?")
@@ -142,13 +142,27 @@ jobs:
                               eligible[oid] = (eligible.get(oid, True) and
                                                mode == b"100644" and name == b"go.sum")
 
+          # One Git process reads all blobs. It gets the object IDs from a file, so it ends after the
+          # last answer and a short one cannot block. It goes on after a missing object: check every answer.
           out = sys.stdout.buffer
-          for oid in blobs:
-              data = git("cat-file", "blob", oid)
-              if eligible.get(oid, False):
-                  data = b"\n".join(line for line in data.split(b"\n") if not checksum.fullmatch(line))
-              out.write(data)
-              out.write(b"\n")
+          ids = tempfile.TemporaryFile()
+          ids.writelines(oid + b"\n" for oid in blobs)
+          ids.seek(0)
+          with subprocess.Popen(["git", "cat-file", "--batch"], stdin=ids, stdout=subprocess.PIPE) as reader:
+              for oid in blobs:
+                  header = reader.stdout.readline().split()
+                  if len(header) != 3 or header[:2] != [oid, b"blob"]:
+                      sys.exit("Unreadable Git object")
+                  size = int(header[2])
+                  # The object and the newline that Git writes after it.
+                  data = reader.stdout.read(size + 1)
+                  if len(data) != size + 1 or not data.endswith(b"\n"):
+                      sys.exit("Unreadable Git object")
+                  if eligible.get(oid, False):
+                      data = b"\n".join(line for line in data[:-1].split(b"\n") if not checksum.fullmatch(line)) + b"\n"
+                  out.write(data)
+          if reader.returncode:
+              sys.exit("Unreadable Git object")
           PY
           }
 

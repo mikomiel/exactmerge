@@ -4,6 +4,7 @@ Every code with which merge-guard says no, its cause and your next action. Searc
 this page for the code. A test fails when the source has a code that no row names.
 [The output](cli.md#output) describes the JSON of a run and its fields, for
 example `merge_error` and `merge_unproven`.
+The `AUTOMERGE_` codes of the queue state are in [queue-state.md](queue-state.md#error-codes).
 
 ## Where a code appears
 
@@ -82,7 +83,7 @@ These appear as a decision, a refusal with exit 1, or inside
 | Code | Cause | Next action |
 | --- | --- | --- |
 | `github_transport_unavailable`, `forgejo_transport_unavailable` | The request did not run or got no answer: `gh` is missing, a timeout, or on Forgejo a network error | Run again. Check the network and the status of the forge |
-| `github_api_failed`, `forgejo_api_failed` | The forge answered with an error or with more than 4 MiB. On GitHub also a failed `gh` call, for example without a network | Check the permissions of the workflow or token and the rate limit, then run again |
+| `github_api_failed`, `forgejo_api_failed` | The forge answered with an error or with more than 4 MiB. On GitHub also a failed `gh` call, for example without a network | On GitHub, outside a workflow: check the login with `gh auth status`, then run `gh auth login` or set `GH_TOKEN`. In a workflow, and on Forgejo: check the permissions of the token. Check the rate limit too, then run again |
 | `forge_read_time_exhausted` | Not read, because earlier reads of this run used up the time to wait for an answer | Run again when the forge answers |
 | `github_response_unreadable`, `forgejo_response_unreadable` | The answer cannot be read as JSON. On GitHub it must also be UTF-8 | Run again |
 | `github_check_runs_total_changed`, `github_check_runs_incomplete`, `forgejo_page_total_changed`, `forgejo_page_item_repeated`, `forgejo_pagination_incomplete` | A list changed, or was not complete, while the gate read it | Run again when the checks are quiet |
@@ -234,19 +235,28 @@ command finds a shared head and a cut-off file list earlier and reports them as
 
 ## Merge executor operations
 
-`merge_guard/operations.py` gives these as an error to its caller. No command uses it yet.
-See [the operations](executor-operations.md).
+The wrapper in `merge_guard/operations.py` gives the `operations_` codes as an error to its
+caller. Only the [rehearsal](queue-rehearsal.md) uses the wrapper, with recorded answers, and
+it shows such an error as a failed read or write. See [the operations](executor-operations.md).
+The command of [the queue order](queue-order.md) gives `queue_listing_unusable`, and the
+commands of [the queue evidence](queue-evidence.md) and [the parks](queue-parks.md#the-command)
+give `queue_inspection_unusable`. [The early review](queue-review.md#the-command) gives both. The rehearsal gives `queue_listing_unusable` and
+`queue_answers_unusable`.
 
 | Code | Cause | Next action |
 | --- | --- | --- |
-| `operations_incomplete` | The adapter lacks a member, or the member cannot be called. No member was called. The detail names them | Add the members to the adapter |
-| `operations_input_unusable` | A repository key, pull request number, SHA argument, switch or description list is malformed. The adapter was not called. The detail names the argument | Correct the argument |
-| `operations_answer_unusable` | The answer of the adapter has no usable `ok` or `code`. The outcome is unknown. The detail names the operation | Read the pull request again before a second write, then correct the adapter |
+| `operations_incomplete` | The adapter lacks a member of `GateOperations`, or with batching a [batch write](queue-batch.md#the-option), or that member cannot be called. No member was called. The detail names them | Add the members to the adapter |
+| `operations_input_unusable` | A repository key, pull request number or list, SHA argument, branch, switch or description list is malformed. The adapter was not called. The detail names the argument | Correct the argument |
+| `operations_answer_unusable` | The answer of the adapter has no usable `ok` or `code`, or the answer of `batch_open` is [not the batch that was asked for](queue-batch.md#the-open). The outcome is unknown. The detail names the operation | Read the pull request again before a second write. For `batch_open`, look for a staging pull request. Then correct the adapter |
+| `queue_listing_unusable` | The listing cannot be read, is above 4 MiB, is not a JSON object with `ok` true or has a pull request number that is no positive integer | Get a new listing. Check the adapter |
+| `queue_inspection_unusable` | The file given as `--inspected` cannot be read, is above 4 MiB, is not a JSON object with `ok` of `true`, or has a list or an object in a key that is looked up in a set of texts, for example `blocking_reason` or `ci_run_conclusion`. Other wrong values are compared as they are and are not refused | Give the unchanged answer of a successful `inspect` |
+| `queue_answers_unusable` | The file given as `--answers` cannot be read, is above 4 MiB, is not a JSON object with `ok` of `true`, has a section of the wrong type, has an answer of a batch write that is not usable, or has a value that is too deep to log | Correct the answers file |
 
 ## Release actions
 
-The line starts with `release_<action>_refused:`. A refused release stays a
-draft, except for `not_immutable`. See [release actions](release-actions.md).
+The line starts with `release_<action>_refused:`. A refusal before the
+publication leaves the release a draft. A refusal can also come after the publication or in
+a new run for a public release, so look at the release before you act. See [release actions](release-actions.md).
 
 | Code | Cause | Next action |
 | --- | --- | --- |
@@ -255,11 +265,11 @@ draft, except for `not_immutable`. See [release actions](release-actions.md).
 | `tag_missing`, `tags_unreadable` | The tag or the list of tags cannot be read | Check that the tag exists, then run the failed jobs again |
 | `tag_annotated`, `tag_not_on_main`, `version_mismatch` | The tag is annotated, is not on `main` or does not match the version files | Fix on `main` and release the next version. Never move a tag |
 | `commit_mismatch`, `tag_moved` | The tag does not name the commit of this run | Find out why the tag moved. Release the next version |
-| `github_failed` | A GitHub API call failed. The line has the answer | Fix that cause, then run the failed jobs again |
+| `github_failed` | A GitHub API call failed, got no answer in time, or got an answer that cannot be read. The line has the cause | Fix that cause, then run the failed jobs again |
 | `files_invalid` | The `files` input is not `true` or `false` | Write `"true"` or `"false"` in the calling workflow |
 | `file_unusable`, `files_missing` | The build jobs gave no files, a `SHA256SUMS` of their own, or a file with an unsafe name | Correct the build job |
 | `file_duplicate` | Two `release-*` artifacts hold a file with the same name | Give each file its own name in the build jobs, then release the next version |
-| `pypi_mismatch` | PyPI does not serve exactly the built wheels and the sdist, if any. Or the run built no wheel of the project | Run the failed jobs again. If the bytes differ, release the next version. Without a wheel, correct `pypi-project` or the build job |
+| `pypi_mismatch` | PyPI does not serve exactly the built wheels and the sdist, if any, or its answer cannot be read. Or the run built no wheel of the project | Run the failed jobs again. If the bytes differ, release the next version. Without a wheel, correct `pypi-project` or the build job |
 | `release_missing` | Not exactly one release has the tag | See [the failed release-please job](release-actions.md#the-release-please-job-failed) |
 | `assets_mismatch` | The release does not hold exactly the built files | For a draft, run the failed jobs again. For a published release, release the next version |
 | `prerelease` | The release of the tag is a pre-release | Clear the pre-release flag of the draft, then run the failed jobs again |

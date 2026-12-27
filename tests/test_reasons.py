@@ -10,6 +10,8 @@ import ast
 import re
 from pathlib import Path
 
+from merge_guard import reasons
+
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = [
     *sorted((ROOT / "merge_guard").glob("*.py")),
@@ -34,6 +36,43 @@ NOT_A_CODE = {
     "not_passed",
     # The verdict words of a CI evidence record: docs/ci-evidence.md has them.
     "no_pr", "no_run",
+    # Fields and a park reason of the queue state: docs/queue-state.md has them.
+    "author_review_reruns", "clear_candidates", "renovate_consent_stale",
+    # Hold reasons of the queue order: docs/queue-order.md has them.
+    "author_hold", "hold_labels_unknown", "renovate_labels_unknown", "renovate_major", "renovate_premerge",
+    # Park reasons and a review verdict of the queue state: docs/queue-state.md has them.
+    "already_in_base", "ci_failed", "claim_unavailable", "evidence_unavailable", "renovate_ci_failed",
+    "ci_stalled", "human_changes_requested", "renovate_changes_requested",
+    "ci_run_missing", "gate_blocked", "mergeability_unknown", "pull_ref_stale",
+    "renovate_consent_missing", "review_execution_failed",
+    # The text for CI evidence that the gate could not decide: docs/queue-evidence.md has it.
+    "ci_evidence_unknown",
+    # A log text of the queue: CI that the gate could not read.
+    "ci_unavailable",
+    # Operations of the gate: docs/executor-operations.md has them.
+    "consent_preserved", "mark_candidate", "queue_status", "rerun_lost", "rerun_lost_main",
+    "review_attempt",
+    # Keys of its answer.
+    "approval_basis", "reviewed_base_sha", "reviewed_head_sha", "recovery_action",
+    "review_error", "review_error_detail", "head_sha", "rerun_jobs", "run_id",
+    # A write, log events and abort reasons of a batch: docs/queue-batch.md has them.
+    "batch_abort", "batch_aborted", "batch_ci_run", "batch_halted", "base_mismatch", "main_moved",
+    "batch_open", "batch_opened", "batch_fallback", "conflicting_pr", "gate_refused", "head_pr_rejected", "member_pr", "serial_due",
+    "insufficient_members", "batch_merge", "batch_merged", "member_branches_deleted", "members_closed", "members_skipped",
+    "merge_refused", "serial_due_dropped",
+    "batch_bisected", "batch_parked", "batch_rerun", "group_limit", "red_ci", "rerun_refused", "split_dropped", "suspect_red",
+    "suspect_requeued",
+    # The report of the batch scan, with the reasons that leave a pull request out: docs/queue-batch.md has them.
+    "active_not_batchable", "base_unknown", "ci_not_green", "claim_invalid", "consent_missing", "consent_stale", "inspect_batch_candidate",
+    "inspection_limit", "labels_unknown", "low_withheld", "main_red", "not_approved", "not_open", "not_read", "refresh_first",
+    "solo_turn", "split_suspect_alone", "too_few_ready",
+    "after_batch", "head_shas", "park_released", "refresh_ahead",
+    "active_owed", "active_suspect", "active_unreadable", "batch_scan_cut", "batch_skipped", "candidate_marked",
+    "full_run_active", "no_overtake", "scan_throttled", "waiting_ci", "waiting_review",
+    # Why a pull request gets no early review: docs/queue-review.md has them.
+    "claim_error", "head_unknown", "needs_full_run", "not_in_order", "not_mergeable",
+    # A field of the queue state: docs/queue-state.md has it.
+    "pending_splits",
     # Trusted-context check labels in `merge_guard/engine.py`.
     "event_not_allowed", "not_github_actions", "ref_mismatch",
     "ref_not_protected", "repository_mismatch", "workflow_ref_mismatch",
@@ -116,6 +155,12 @@ def _table_codes() -> set[str]:
                 if match:
                     codes.add(match[1])
     return codes
+
+
+def test_github_api_failed_names_gh_auth_login() -> None:
+    text = reasons.describe([{"code": "github_api_failed"}])[0]["next_action"]
+    assert "`gh auth login`" in text
+    assert "on Forgejo" in text
 
 
 def test_every_refusal_code_has_a_row():

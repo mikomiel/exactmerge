@@ -1,5 +1,58 @@
 # Changelog
 
+## [0.21.0](https://github.com/mikomiel/merge-guard/compare/v0.20.0...v0.21.0) (2026-12-27)
+
+
+### Features
+
+* add the queue state format and a command that shows it ([#247](https://github.com/mikomiel/merge-guard/issues/247)) ([d4bda70](https://github.com/mikomiel/merge-guard/commit/d4bda7013a805bbbe73f2583ed1edd7ee6508acc)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* ask for a rerun of the lost CI of the base branch in the rehearsal ([#265](https://github.com/mikomiel/merge-guard/issues/265)) ([3e24524](https://github.com/mikomiel/merge-guard/commit/3e245241f8ec40bf48620140a7495f37c09f96e9)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* elect the next pull request in the rehearsal of the queue ([#266](https://github.com/mikomiel/merge-guard/issues/266)) ([a4c4cf5](https://github.com/mikomiel/merge-guard/commit/a4c4cf5d8574666cf1b4df7049a22e5963e4498d)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* end each wait of the active pull request in the rehearsal ([#269](https://github.com/mikomiel/merge-guard/issues/269)) ([8cf21c8](https://github.com/mikomiel/merge-guard/commit/8cf21c867cdaedba86266c043d3cb2cd48fc3c1b)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* fill a batch with low pull requests and end the park of a new head ([#285](https://github.com/mikomiel/merge-guard/issues/285)) ([ca79cf8](https://github.com/mikomiel/merge-guard/commit/ca79cf842c1ea161b1fcc7fd31baf737dc6cf586)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* follow a recorded batch in the rehearsal of the queue ([#271](https://github.com/mikomiel/merge-guard/issues/271)) ([464f745](https://github.com/mikomiel/merge-guard/commit/464f7455374b15954b5330c26ee996a09a537f7b)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* follow the active pull request in the rehearsal of the queue ([#268](https://github.com/mikomiel/merge-guard/issues/268)) ([bf3eac1](https://github.com/mikomiel/merge-guard/commit/bf3eac17c6737f3ce81c4277fb6d453e69d33c8a)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* give a red base branch only to recoveries in the rehearsal ([#274](https://github.com/mikomiel/merge-guard/issues/274)) ([e21be59](https://github.com/mikomiel/merge-guard/commit/e21be59bbae28e83d829f89eda1e74a7957cfe37)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* let a batch pass an active pull request that waits ([#295](https://github.com/mikomiel/merge-guard/issues/295)) ([3c45431](https://github.com/mikomiel/merge-guard/commit/3c45431e17fe0bb7b943ec004861d9f7fa50bdc5)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* lock and write the queue state, and unpark a pull request ([#249](https://github.com/mikomiel/merge-guard/issues/249)) ([52e5431](https://github.com/mikomiel/merge-guard/commit/52e543161652b3ece91381d7dad34e60b604df08)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* mark the active pull request in the rehearsal of the queue ([#278](https://github.com/mikomiel/merge-guard/issues/278)) ([ae682d2](https://github.com/mikomiel/merge-guard/commit/ae682d27ec0abf742eafe1276fa7ac9d37ccfc0a)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* merge a green batch in the rehearsal of the queue ([#275](https://github.com/mikomiel/merge-guard/issues/275)) ([7d9808a](https://github.com/mikomiel/merge-guard/commit/7d9808affa5b7afbe3d5b35c3a1e7f897c313fa2)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* merge the active pull request in the rehearsal of the queue ([#279](https://github.com/mikomiel/merge-guard/issues/279)) ([dc187b3](https://github.com/mikomiel/merge-guard/commit/dc187b32a898d3e2ef3509af1bb1a0eec16363fc)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* note the CI run of a recorded batch in the rehearsal ([#273](https://github.com/mikomiel/merge-guard/issues/273)) ([cb96257](https://github.com/mikomiel/merge-guard/commit/cb96257542ee9a0191679e29eeaf388e5ea5fb87)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* open a batch of ready pull requests in the rehearsal ([#281](https://github.com/mikomiel/merge-guard/issues/281)) ([72bedeb](https://github.com/mikomiel/merge-guard/commit/72bedebdbd0579ede61b6231f097b664b426c099)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* park what a label holds in the rehearsal of the queue ([#260](https://github.com/mikomiel/merge-guard/issues/260)) ([3968931](https://github.com/mikomiel/merge-guard/commit/39689311cc966b80d4ad7786c0349ea66d1bbfd4)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* read the priorities, holds and order of a merge queue ([#250](https://github.com/mikomiel/merge-guard/issues/250)) ([da3d69c](https://github.com/mikomiel/merge-guard/commit/da3d69c530ca647359abab91029aeff70b35fd29)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* refresh a stale pull request ahead of its review in the rehearsal of the queue ([#287](https://github.com/mikomiel/merge-guard/issues/287)) ([d9b2adc](https://github.com/mikomiel/merge-guard/commit/d9b2adc0f5fa30b86bbbec04f21303b6b9ef9343)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* refresh the active pull request in the rehearsal of the queue ([#272](https://github.com/mikomiel/merge-guard/issues/272)) ([d901431](https://github.com/mikomiel/merge-guard/commit/d9014315145364035dbf4b42584ebf8e5c3aec5d)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* rehearse the first step of a merge queue ([#254](https://github.com/mikomiel/merge-guard/issues/254)) ([da75d9a](https://github.com/mikomiel/merge-guard/commit/da75d9ae8816d2a42a30106827855d3688870e6b)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* renew the outdated claim of a pull request that waits ([#289](https://github.com/mikomiel/merge-guard/issues/289)) ([3283d2f](https://github.com/mikomiel/merge-guard/commit/3283d2ffb519c9b29734015a85fc67bb827d21ae)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* run the groups of a failed batch in the rehearsal ([#282](https://github.com/mikomiel/merge-guard/issues/282)) ([f12fd1f](https://github.com/mikomiel/merge-guard/commit/f12fd1ff289b0015d2431e9b9284b9a03a52b3cd)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* say what the CI evidence of a pull request permits ([#251](https://github.com/mikomiel/merge-guard/issues/251)) ([6b82270](https://github.com/mikomiel/merge-guard/commit/6b822704ade9990547ed49fa7c6bbf7b142ffeaf)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* say why a merge queue parks a pull request and what ends it ([#252](https://github.com/mikomiel/merge-guard/issues/252)) ([3a153f6](https://github.com/mikomiel/merge-guard/commit/3a153f6040b5dd6323efcd71642886ef2286440d)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* scan for a batch in the rehearsal of the queue ([#276](https://github.com/mikomiel/merge-guard/issues/276)) ([011e1af](https://github.com/mikomiel/merge-guard/commit/011e1afd067ab2f05214d1e0742c41b0cb3e7de8)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* show the queue status of each pull request in the rehearsal ([#262](https://github.com/mikomiel/merge-guard/issues/262)) ([1416db0](https://github.com/mikomiel/merge-guard/commit/1416db0502dd821899b5703101f20e63ce558321)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* show which pull request can get a review before its turn ([#286](https://github.com/mikomiel/merge-guard/issues/286)) ([938525e](https://github.com/mikomiel/merge-guard/commit/938525eba0480bd765ed99166064475dd5bc9a4b)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* split a failed batch in the rehearsal of the queue ([#280](https://github.com/mikomiel/merge-guard/issues/280)) ([5634b26](https://github.com/mikomiel/merge-guard/commit/5634b267712f0a4d8dd2ee1301f42813c39d7bab)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* try a batch before the mark in the rehearsal of the queue ([#283](https://github.com/mikomiel/merge-guard/issues/283)) ([94ae2aa](https://github.com/mikomiel/merge-guard/commit/94ae2aae0606dbd838f2c18f82bdd3ea68be7e82)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+
+
+### Bug Fixes
+
+* accept an explicit merge request for a base branch that is not main ([#255](https://github.com/mikomiel/merge-guard/issues/255)) ([551b9df](https://github.com/mikomiel/merge-guard/commit/551b9df35bfd1a9fdef9fd9a67a9ae1cb3711dd7)), refs [#225](https://github.com/mikomiel/merge-guard/issues/225)
+* **cli:** accept policy files starting with a UTF-8 BOM ([#211](https://github.com/mikomiel/merge-guard/issues/211)) ([222aa53](https://github.com/mikomiel/merge-guard/commit/222aa536065a3cdd2c1b072153960ac85dc28a5e)), refs [#204](https://github.com/mikomiel/merge-guard/issues/204)
+* **cli:** group not_checked checks by reason in doctor --text ([#218](https://github.com/mikomiel/merge-guard/issues/218)) ([752cb87](https://github.com/mikomiel/merge-guard/commit/752cb879a4050cea0a7eeec3777ee047096b16c4)), refs [#205](https://github.com/mikomiel/merge-guard/issues/205)
+* end the scan of the history when Git gives a short object ([#264](https://github.com/mikomiel/merge-guard/issues/264)) ([a622b11](https://github.com/mikomiel/merge-guard/commit/a622b117bc4d2ea224688d039396ee86557a442d))
+* give each call of release-finalize a time and size limit ([#256](https://github.com/mikomiel/merge-guard/issues/256)) ([fbb2d73](https://github.com/mikomiel/merge-guard/commit/fbb2d7315b3fa008879edf114afe4594f6a28f56)), refs [#228](https://github.com/mikomiel/merge-guard/issues/228)
+* refuse a GitHub answer above 128 MiB in release-finalize ([#261](https://github.com/mikomiel/merge-guard/issues/261)) ([a00e2e4](https://github.com/mikomiel/merge-guard/commit/a00e2e4206278edb79f184934d9e1e1c65ccc1c4))
+* stop the queue on a stop code of a rerun or of the read after a refresh ([#288](https://github.com/mikomiel/merge-guard/issues/288)) ([39c4b71](https://github.com/mikomiel/merge-guard/commit/39c4b71de9e2cbd2ea71178a29402869d1fc87d2)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+
+
+### Performance
+
+* read all blobs of the shared scan with one Git process ([#263](https://github.com/mikomiel/merge-guard/issues/263)) ([94aa426](https://github.com/mikomiel/merge-guard/commit/94aa426d706e594340bf821700abbca23757366e)), refs [#229](https://github.com/mikomiel/merge-guard/issues/229)
+* read the Forgejo jobs of a commit once for one decision ([#258](https://github.com/mikomiel/merge-guard/issues/258)) ([69fd2bd](https://github.com/mikomiel/merge-guard/commit/69fd2bdd8c9b2c98ceaeea24b7b45dd5a726b5db)), refs [#231](https://github.com/mikomiel/merge-guard/issues/231)
+* read the Git history once in the local content scan ([#257](https://github.com/mikomiel/merge-guard/issues/257)) ([5dd4a00](https://github.com/mikomiel/merge-guard/commit/5dd4a001055d8556401922ff36fdc859e4f018ba)), refs [#229](https://github.com/mikomiel/merge-guard/issues/229)
+
 ## [0.20.0](https://github.com/mikomiel/merge-guard/compare/v0.19.0...v0.20.0) (2026-12-26)
 
 

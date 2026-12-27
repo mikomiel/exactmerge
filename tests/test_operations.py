@@ -148,3 +148,50 @@ def test_an_exception_of_the_adapter_passes(name):
 def test_consent_is_preserved_only_for_true(answer, preserved):
     checked = CheckedOperations(Gate(answer))
     assert checked.consent_preserved(*CALLS["consent_preserved"]) is preserved
+
+
+@pytest.mark.parametrize("member", [None, "text"])
+def test_an_absent_optional_member_is_not_offered(member):
+    call = ("example", 1, {"ok": True})
+    absent = CheckedOperations(Gate(review_attempt=member)).review_attempt(*call)
+    assert absent == {"ok": False, "code": "OPERATION_NOT_OFFERED"}
+    offered = CheckedOperations(Gate(review_attempt=lambda *arguments: {"ok": True, "got": arguments}))
+    assert offered.review_attempt(*call)["got"] == call
+    for bad in (("A", *call[1:]), ("example", 0, {}), ("example", 1, [])):
+        with pytest.raises(Unusable, match="operations_input_unusable"):
+            offered.review_attempt(*bad)
+
+
+def test_a_rerun_names_one_pull_request():
+    checked = CheckedOperations(Gate(rerun_lost=lambda *arguments: {"ok": True, "got": arguments}))
+    assert checked.rerun_lost("example", 1)["got"] == ("example", 1)
+    for bad in (("A", 1), ("example", 0)):
+        with pytest.raises(Unusable, match="operations_input_unusable"):
+            checked.rerun_lost(*bad)
+    assert CheckedOperations(Gate()).rerun_lost("example", 1) == {"ok": False, "code": "OPERATION_NOT_OFFERED"}
+
+
+def test_a_batch_candidate_is_one_pull_request():
+    checked = CheckedOperations(Gate(inspect_batch_candidate=lambda *arguments: {"ok": True, "got": arguments}))
+    assert checked.inspect_batch_candidate("example", 1)["got"] == ("example", 1)
+    for bad in (("A", 1), ("example", 0)):
+        with pytest.raises(Unusable, match="operations_input_unusable"):
+            checked.inspect_batch_candidate(*bad)
+
+
+def test_batch_abort_checks_its_arguments():
+    call = ("example", 9, "mq/main/staging-1", HEAD)
+    gate = Gate(batch_abort=lambda *arguments: {"ok": True, "got": arguments})
+    assert CheckedOperations(gate).batch_abort(*call)["got"] == call
+    for position, bad in ((0, "A"), (1, 0), (2, ""), (2, None), (3, "x"), (3, None)):
+        with pytest.raises(Unusable, match="operations_input_unusable"):
+            CheckedOperations(gate).batch_abort(*call[:position], bad, *call[position + 1:])
+
+
+def test_batch_merge_checks_its_arguments():
+    call = ("example", 9, HEAD, BASE)
+    gate = Gate(batch_merge=lambda *arguments: {"ok": True, "got": arguments})
+    assert CheckedOperations(gate).batch_merge(*call)["got"] == call
+    for position, bad in ((0, "A"), (1, 0), (2, "x"), (2, None), (3, "x"), (3, None)):
+        with pytest.raises(Unusable, match="operations_input_unusable"):
+            CheckedOperations(gate).batch_merge(*call[:position], bad, *call[position + 1:])

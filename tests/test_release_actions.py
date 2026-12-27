@@ -7,12 +7,17 @@ PyPI and release exist only when a release runs, so none of this proves them.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import importlib.util
 import io
 import json
 import os
 import re
+import signal
 import subprocess
+import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -513,6 +518,143 @@ def test_a_release_that_does_not_become_immutable_fails(github):
     github.immutable = False
     with pytest.raises(finalize.Refused, match="not_immutable"):
         _publish()
+
+
+REAL_API = finalize._api  # the `github` fixture replaces it
+
+
+SLEEP = "import time; time.sleep(60)"
+
+
+def _gh(monkeypatch, script="", error=None, cap=60):
+    """Run the Python *script* in place of `gh`, and record each command, time limit, child and timer.
+
+    *cap* shortens the wait of a test. The script still sees the real time limit.
+    """
+    calls, limits, children, timers = [], [], [], []
+    popen, timer = subprocess.Popen, threading.Timer
+
+    def child(command, **options):
+        calls.append(command)
+        if error:
+            raise error
+        children.append(popen([sys.executable, "-c", script], **options))
+        return children[-1]
+
+    def clock(limit, stop):
+        limits.append(limit)
+        timers.append(timer(min(limit, cap), stop))
+        return timers[-1]
+
+    monkeypatch.setattr(finalize.subprocess, "Popen", child)
+    monkeypatch.setattr(finalize.threading, "Timer", clock)
+    return calls, limits, children, timers
+
+
+def _says(text: str) -> str:
+    return f"import sys; sys.stdout.write({text!r})"
+
+
+def test_every_github_call_names_the_host_and_has_a_time_limit(monkeypatch):
+    calls, limits, _, timers = _gh(monkeypatch)
+    finalize._api("repos/o/r")
+    finalize._api("--method", "POST", "--input", "file", "url")
+    assert [command[:4] for command in calls] == [["gh", "api", "--hostname", "github.com"]] * 2
+    assert limits == [60, 600]
+    # A timer that still runs delays the end of the script until the time limit.
+    assert [timer.finished.is_set() for timer in timers] == [True, True]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [{"script": SLEEP, "cap": 0.2}, {"error": FileNotFoundError("gh")},
+     {"script": _says("<html>")}, {"script": _says("[" * 100_000)}],
+    ids=["no answer", "no gh", "not JSON", "too deep"],
+)
+def test_a_github_call_without_a_usable_answer_is_refused(monkeypatch, answer):
+    _gh(monkeypatch, **answer)
+    with pytest.raises(finalize.Refused, match="github_failed: repos/o/r: "):
+        finalize._api("repos/o/r")
+
+
+@pytest.mark.parametrize(
+    "script",
+    [SLEEP,
+     # A child of `gh` that holds stdout open.
+     f"import subprocess, sys; subprocess.Popen([sys.executable, '-c', {SLEEP!r}]); {SLEEP}"],
+    ids=["gh", "child of gh"],
+)
+def test_the_time_limit_kills_gh_and_its_children(monkeypatch, script):
+    _, _, children, _ = _gh(monkeypatch, script, cap=1)
+    start = time.monotonic()
+    with pytest.raises(finalize.Refused, match="no answer in 60 seconds"):
+        finalize._api("repos/o/r")
+    assert time.monotonic() - start < 30
+    assert children[0].returncode == -signal.SIGKILL
+
+
+def test_a_github_answer_up_to_the_size_limit_is_read(monkeypatch):
+    monkeypatch.setattr(finalize, "API_BYTES", 1024)
+    _gh(monkeypatch, _says("[]".ljust(1024)))
+    assert finalize._api("repos/o/r") == []
+
+
+def test_a_github_answer_over_the_size_limit_stops_gh(monkeypatch):
+    monkeypatch.setattr(finalize, "API_BYTES", 1024)
+    # The child does not end by itself, so only a kill ends it before the time limit.
+    script = f"{_says('[]'.ljust(1025))}; sys.stdout.flush(); {SLEEP}"
+    _, _, children, _ = _gh(monkeypatch, script)
+    refusal = "github_failed: repos/o/r: the answer is larger than 1024 bytes"
+    with pytest.raises(finalize.Refused, match=refusal):
+        finalize._api("repos/o/r")
+    assert children[0].returncode == -signal.SIGKILL
+
+
+def test_a_failed_github_call_gives_the_message_of_gh(monkeypatch):
+    _gh(monkeypatch, "import sys; sys.exit('gh: Not Found (HTTP 404)')")
+    with pytest.raises(finalize.Refused, match=r"github_failed: repos/o/r: gh: Not Found"):
+        finalize._api("repos/o/r")
+
+
+def test_a_publish_without_an_answer_says_that_the_result_is_unknown(github, monkeypatch):
+    _gh(monkeypatch, SLEEP, cap=0.2)
+    monkeypatch.setattr(
+        finalize, "_api", lambda *args: (REAL_API if "PATCH" in args else github)(*args))
+    with pytest.raises(finalize.Refused, match="the result of publishing v1.0.0 is unknown"):
+        _publish()
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [b"<html>", b"{}", b"[]", b'{"urls": null}', b'{"urls": [{}]}',
+     b'{"urls": [{"filename": "a", "digests": null}]}', b"[" * 100_000,
+     # The right files, in an answer over the size limit.
+     b'{"urls": [{"filename": "x-1.0.0-py3-none-any.whl", "digests": {"sha256": "a"}}]}'
+     + b" " * (4 * 1024 * 1024),
+     ConnectionResetError(), http.client.IncompleteRead(b"")],
+    ids=["not JSON", "no urls", "a list", "urls is null", "no filename", "no digest", "too deep",
+         "too large", "connection lost", "answer cut"],
+)
+def test_a_pypi_answer_that_cannot_be_read_is_refused(monkeypatch, answer):
+    class Response(io.BytesIO):
+        def read(self, size=-1):
+            assert size == 4 * 1024 * 1024 + 1
+            if isinstance(answer, Exception):
+                raise answer
+            return super().read(size)
+
+    monkeypatch.setattr(finalize, "PAUSE_SECONDS", 0)
+    monkeypatch.setattr(finalize.urllib.request, "urlopen", lambda url, timeout: Response(
+        b"" if isinstance(answer, Exception) else answer))
+    with pytest.raises(finalize.Refused, match="pypi_mismatch: PyPI does not serve"):
+        finalize.check_pypi("x", "1.0.0", {"x-1.0.0-py3-none-any.whl": "a"})
+
+
+def test_the_digest_covers_a_whole_large_file(tmp_path, monkeypatch):
+    data = os.urandom(300 * 1024)
+    (tmp_path / "large").write_bytes(data)
+    monkeypatch.setattr(Path, "read_bytes", lambda self: pytest.fail("the file is read at once"))
+    assert finalize.digests(tmp_path) == {"large": hashlib.sha256(data).hexdigest()}
 
 
 # -- release-python ----------------------------------------------------------
