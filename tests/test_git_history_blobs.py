@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import sys
+import zlib
 from ipaddress import IPv4Address
 from pathlib import Path
 
@@ -115,6 +116,20 @@ def test_a_missing_blob_is_refused(tmp_path: Path) -> None:
     commit_blobs(tmp_path)
     oid = subprocess.check_output(["git", "rev-parse", "HEAD:text"], cwd=tmp_path, text=True).strip()
     (tmp_path / ".git" / "objects" / oid[:2] / oid[2:]).unlink()
+
+    result = read_blobs(tmp_path)
+
+    assert result.returncode == 2
+    assert b"Unable to read a reachable Git object." in result.stderr
+
+
+def test_an_object_shorter_than_its_header_is_refused_and_does_not_block(tmp_path: Path) -> None:
+    commit_blobs(tmp_path)
+    oid = subprocess.check_output(["git", "rev-parse", "HEAD:text"], cwd=tmp_path, text=True).strip()
+    path = tmp_path / ".git" / "objects" / oid[:2] / oid[2:]
+    path.chmod(0o644)
+    # Git writes the short contents of this object and reports no error.
+    path.write_bytes(zlib.compress(b"blob 300000\0" + b"q" * 200000))
 
     result = read_blobs(tmp_path)
 
