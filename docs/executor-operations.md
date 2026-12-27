@@ -61,7 +61,8 @@ batch is merged already, prove that merge, do the rest and answer `ok` `true` wi
 A refusal does not prove that nothing was written. The code says what is known:
 
 - For an unknown result use one of the codes [that never abort](queue-batch.md#the-merge), for example
-  `PR_MERGE_FAILED`. After any other code the queue can ask for `batch_abort`.
+  `PR_MERGE_FAILED`. After any other code the queue can ask for `batch_abort`. It can also ask after a later
+  [failed read](queue-batch.md#a-red-or-slow-batch), so `batch_abort` must itself refuse a batch that landed.
 - `PR_MERGE_REFUSED`: this request merged nothing. An earlier one can have merged the batch.
 
 ### A refresh
@@ -97,8 +98,10 @@ Answer `ok` `true` only for a merge that is proven. The queue then forgets the p
 A mark starts a full CI run. Give `changed` for each successful mark: without it, the wait for that run does not start again.
 
 The codes of both reruns are `RERUN_STARTED` (with `ok` `true`), `RERUN_NOT_RED`,
-`RERUN_RUN_ACTIVE`, `RERUN_NOT_LOST` and `RERUN_LIMIT_REACHED`. For `rerun_lost`, any answer but
-`RERUN_STARTED` [parks the pull request](queue-active.md#lost-ci). For `rerun_lost_main`, set `settled` to `true` only
+`RERUN_RUN_ACTIVE`, `RERUN_NOT_LOST` and `RERUN_LIMIT_REACHED`. For `rerun_lost` of one pull request, any answer but
+`RERUN_STARTED` [parks it](queue-active.md#lost-ci). The queue also asks for the staging pull request of a batch: there the code
+says [whether the red run counts](queue-batch.md#a-red-or-slow-batch). So give `RERUN_NOT_LOST`, `RERUN_LIMIT_REACHED` and
+`RERUN_NOT_RED` only when you read the run, and another code when you could not. For `rerun_lost_main`, set `settled` to `true` only
 for a refusal that stays true for this head. `rerun_started` and `rerun_jobs` are lists of
 job numbers. `rerun_started` names the jobs of a rerun that started before a refusal.
 `RERUN_STARTED`, `RERUN_NOT_LOST` and `RERUN_LIMIT_REACHED` say that the base branch is

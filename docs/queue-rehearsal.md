@@ -112,7 +112,7 @@ with the usage message of `argparse` and no JSON.
       request is only removed from the list. Without the option, the list is emptied with no
       write.
 
-3. **Follow the batch** that the row records. The [step](queue-batch.md) keeps it, merges it, aborts it or
+3. **Follow the batch** that the row records. The [step](queue-batch.md) keeps it, merges it, splits it, aborts it or
    halts. In a free turn it [cleans up](queue-batch.md#the-clean-up), and with `coalesce` it
    [scans](queue-batch.md#the-scan). When it keeps or merges the batch or halts, steps 4 and 5 do nothing.
 

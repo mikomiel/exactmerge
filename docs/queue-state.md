@@ -67,8 +67,9 @@ when the first is. An object "by pull request" has the number as its key, as a s
 | `pending_splits` | up to 16 lists of 1 to 8 different numbers | optional |
 
 In `consented`, the reason is `renovate_major` or `renovate_premerge`. In `suspects`, the
-second number can be `null`. In `main_rerun_checked`, the result is `RERUN_NOT_RED` or
-`RERUN_LIMIT_REACHED`. [The batch](queue-batch.md#the-clean-up) says what ends `pending_splits`,
+numbers are the staging pull request and the CI run that counted last, and the count is of the
+[red and slow runs](queue-batch.md#a-red-or-slow-batch) of that head alone. The second number can be `null`. In `main_rerun_checked`, the result is `RERUN_NOT_RED` or
+`RERUN_LIMIT_REACHED`. [The batch](queue-batch.md#a-red-or-slow-batch) says what fills `pending_splits` and `suspects`, and its [clean-up](queue-batch.md#the-clean-up) what ends `pending_splits`,
 `suspects` and `serial_due`.
 
 ## Active
@@ -117,7 +118,7 @@ In `review`, the first item is a number or `null`. The verdict is `REQUEST_CHANG
 | `progress` | `[state, time]` | optional |
 
 In the batch `progress`, the state is `CI_RUN_MISSING`, `CI_RUN_QUEUED` or
-`CI_RUN_IN_PROGRESS`. After a refused merge it holds the time from which the [limit of a refusal](queue-batch.md#the-merge) counts.
+`CI_RUN_IN_PROGRESS`. After a refused merge or rerun it holds the time from which the [limit of a refusal](queue-batch.md#the-merge) counts.
 
 | Member field | Type | Presence |
 | --- | --- | --- |

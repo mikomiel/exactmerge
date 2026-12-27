@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from merge_guard import queue_batch
 from merge_guard.operations import _OPERATIONS, CheckedOperations, OperationRefused
 from merge_guard.policy import Unusable
 from merge_guard.queue_active import active_row
@@ -25,7 +26,7 @@ BATCH = {"pr": 9, "branch": BRANCH, "base": BASE, "head": HEAD, "tree": OTHER, "
          "members": [{"pr": 1, "head": OTHER, "base": BASE, "claim": "d" * 64, "review": "none"}]}
 OPEN = {"ok": True, "pr_state": "open", "head_sha": HEAD, "base_sha": BASE, "ci_state": "green", "ci_run_id": 7,
         "ci_run_attempt": 1}
-ACTIVE = {"pr": 1, "head": OTHER, "base": BASE, "run": [None, None], "wait_since": 99990, "started": True}
+ACTIVE = {"pr": 1, "head": OTHER, "base": BASE, "run": [None, None], "wait_since": 3590, "started": True}
 MOVED, UNREAD, GONE = {"main": OTHER}, {"refs": None}, {"refs": {"1": "task/x"}, "pulls": [1]}
 ORPHAN, UNPROVEN = "BATCH_ORPHAN_UNTRUSTED", {"ok": False, "code": "BATCH_OWNERSHIP_UNPROVEN"}
 CLOSED, UNKNOWN, ABSENT = {"pr_state": "closed"}, "PR_STATE_UNKNOWN", "OPERATION_NOT_OFFERED"
@@ -53,7 +54,7 @@ def turn_of(read=None, *, abort=None, batch=BATCH, active=None, batching="off", 
     listed, numbers = {"main_head_sha": main, "head_refs": refs and dict(refs)}, list(pulls)
     facts = listing_facts(listed, numbers, QueueRules("owner"))
     row = deepcopy({"active": active, "parked": {}, "batch": batch})
-    turn = RepositoryTurn("example", CheckedOperations(gate), lambda: 100000, TurnRules(batching=batching))
+    turn = RepositoryTurn("example", CheckedOperations(gate), lambda: 3600, TurnRules(batching=batching))
     try:
         stopped = any(step(turn, row, facts, numbers, open_prs=frozenset(pulls), save=lambda: saved.append(deepcopy(row)))
                       for step in (prepare_row, batch_row, elect_row, active_row))
@@ -74,7 +75,7 @@ def turn_of(read=None, *, abort=None, batch=BATCH, active=None, batching="off", 
 @pytest.mark.parametrize(("read", "options", "reason", "aborted"), [
     # One reason alone. No reason: the batch is cleared, and number 1 gets the turn.
     *[(read, {}, "BATCH_WAIT", False) for read in (
-        {}, {"pr_state": "draft"}, {"ci_state": "red", "ci_run_conclusion": "failure"}, {"base_sha": None},
+        {}, {"pr_state": "draft"}, {"base_sha": None},
         {"ci_state": None, "ci_run_conclusion": "success"}, {"ci_state": "GREEN"}, {"ci_state": True})],
     *[(read, {}, ABSENT, False) for read in ({"ci_state": "green"}, {"ci_state": "green", "pr_state": "draft"}, {"pr_state": "merged"})],
     ({}, {"main": None}, "BATCH_WAIT", False),
@@ -82,6 +83,7 @@ def turn_of(read=None, *, abort=None, batch=BATCH, active=None, batching="off", 
     ({"queue_hold": True}, {}, "BATCH_HELD", False),
     ({}, MOVED, None, True),
     ({"base_sha": OTHER}, {}, None, True),
+    ({"ci_state": "red", "ci_run_conclusion": "failure"}, {}, None, True),  # this gate offers no rerun
     ({"head_sha": OTHER}, {}, ORPHAN, False),
     ({"head_sha": None}, {}, ORPHAN, False),
     ({}, GONE, UNKNOWN, False),
@@ -183,10 +185,10 @@ def test_one_damaged_branch_entry_makes_all_unknown(refs):
 
 
 QUEUED, RUNNING, MISSING = "CI_RUN_QUEUED", "CI_RUN_IN_PROGRESS", "CI_RUN_MISSING"
-LATE = {"run": [8, 1], "wait_since": 5000}  # what a new run at the time 5000 writes
+LATE = {"run": [8, 1], "wait_since": 3600}  # what a new run at the time 3600 writes
 
 
-def step_of(row, read=None, *, now=5000, batching="drain", pulls=(1, 2, 3, 9), results=(), abort=None, **listed):
+def step_of(row, read=None, *, now=3600, batching="drain", pulls=(1, 2, 3, 9), results=(), abort=None, **listed):
     """Run only the step. Each save has a change, and each change is saved."""
     states = [deepcopy(row)]
     gate = SimpleNamespace(**dict.fromkeys(_OPERATIONS, pytest.fail))
@@ -222,14 +224,16 @@ def events(caplog):
     ({}, {"ci_reason": QUEUED}, {"progress": [QUEUED, 1]}),
     ({}, {"blocking_reason": MISSING}, {"progress": [MISSING, 1]}),
     ({"progress": [QUEUED, 30]}, {"ci_reason": QUEUED}, {}),
-    ({"progress": [QUEUED, 30]}, {"ci_reason": RUNNING, "blocking_reason": QUEUED}, {"progress": [RUNNING, 5000]}),
+    ({"progress": [QUEUED, 30]}, {"ci_reason": RUNNING, "blocking_reason": QUEUED}, {"progress": [RUNNING, 3600]}),
     ({"progress": [QUEUED, 30]}, {"ci_reason": "CI_API_UNAVAILABLE"}, {}),
     ({"progress": [QUEUED, 30]}, {"ci_run_id": 8, "ci_reason": QUEUED}, LATE),
     # A run that ended has no state to note.
     *[({"progress": [QUEUED, 30]}, {"ci_reason": RUNNING, **done}, {}) for done in (
         {"ci_state": "green"}, {"ci_state": "red"}, {"ci_run_conclusion": "timed_out"}, {"ci_run_conclusion": "startup_failure"})],
 ])
-def test_only_a_new_run_or_state_moves_the_wait(caplog, record, read, changed):
+def test_only_a_new_run_or_state_moves_the_wait(caplog, monkeypatch, record, read, changed):
+    # tests/test_queue_batch_red.py has what a failed run does after this.
+    monkeypatch.setattr(queue_batch, "_failed", lambda turn, *_: queue_batch._end(turn, 9, "BATCH_WAIT"))
     caplog.set_level(logging.INFO)
     batch = {**BATCH, **record}
     row = {"active": None, "parked": {}, "batch": deepcopy(batch), "serial_due": 5, "pending_splits": [[5]]}
