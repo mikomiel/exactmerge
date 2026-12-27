@@ -4,7 +4,8 @@
 a library, and the [rehearsal](queue-rehearsal.md) runs it after its prepare step. No merge
 mode uses it yet, and the interface can still change. An election permits no merge.
 
-It does nothing while the row has an active pull request.
+It does nothing while the row has an active pull request, or after a [batch](queue-batch.md#the-rules)
+ended the turn.
 
 ## What it reads
 

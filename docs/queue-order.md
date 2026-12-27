@@ -22,7 +22,9 @@ A number is a text in the keys of an object. A Renovate pull request has a branc
 starts with `renovate/` or the label `renovate`. A staging pull request has a branch that
 starts with `mq/main/staging-`; one malformed entry in `head_refs` means that none is known.
 Then, and without `head_refs`, the queue [elects nothing](queue-election.md#staging). Give
-the branch of each listed pull request: one with no entry counts as not staging.
+the branch of each listed pull request: one with no entry counts as not staging. An entry in
+`head_refs` counts also when `pull_requests` does not have its number: a
+[batch](queue-batch.md#the-rules) stops at a staging pull request that it did not record.
 
 ## Priorities
 

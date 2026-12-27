@@ -88,6 +88,9 @@ class OptionalOperations(Protocol):
 
     def review_attempt(self, repository: str, pull_request: int, inspected: Record) -> Record: ...
 
+    def batch_abort(self, repository: str, pull_request: int, expected_branch: str,
+                    expected_head: str) -> Record: ...
+
 
 NOT_OFFERED = "OPERATION_NOT_OFFERED"
 
@@ -188,6 +191,14 @@ class CheckedOperations:
         if not isinstance(inspected, Mapping):
             raise _unusable_input("inspected")
         return self._record(OptionalOperations.review_attempt, key, number, inspected)
+
+    def batch_abort(self, repository: str, pull_request: int, expected_branch: str,
+                    expected_head: str) -> Record:
+        key, number = _repository(repository), _number(pull_request)
+        if not isinstance(expected_branch, str) or not expected_branch:
+            raise _unusable_input("expected branch")
+        return self._record(OptionalOperations.batch_abort, key, number, expected_branch,
+                            _sha("expected head", expected_head))
 
     def _call(self, declared: Callable[..., Any], *arguments: Any) -> Any:
         member = self._members[declared.__name__]

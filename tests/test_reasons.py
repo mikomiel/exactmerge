@@ -52,6 +52,8 @@ NOT_A_CODE = {
     "review_attempt",
     # Keys of its answer.
     "recovery_action", "review_error", "review_error_detail", "head_sha", "rerun_jobs", "run_id",
+    # A write, log events and abort reasons of a batch: docs/queue-batch.md has them.
+    "batch_abort", "batch_aborted", "batch_halted", "base_mismatch", "main_moved",
     # Trusted-context check labels in `merge_guard/engine.py`.
     "event_not_allowed", "not_github_actions", "ref_mismatch",
     "ref_not_protected", "repository_mismatch", "workflow_ref_mismatch",

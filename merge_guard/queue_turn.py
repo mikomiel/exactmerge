@@ -21,6 +21,8 @@ STOP_CODES = frozenset({
     "INTERNAL_ERROR", "PR_MERGE_POSTCONDITION_FAILED", "PR_MERGE_POSTCONDITION_FETCH_FAILED",
     "REVIEW_SUPERVISOR_INVALID", "REVIEW_SUPERVISOR_UNAVAILABLE"})
 
+BATCHING = ("off", "coalesce", "drain")
+
 
 @dataclass(frozen=True)
 class TurnRules:
@@ -29,6 +31,12 @@ class TurnRules:
     evidence: EvidenceRules = field(default_factory=EvidenceRules)
     stop_codes: frozenset[str] = STOP_CODES
     executor_login: str | None = None
+    #: ``off``, ``coalesce``, or ``drain``: follow a batch and open none. A recorded batch is always followed.
+    batching: str = "off"
+
+    def __post_init__(self) -> None:
+        if self.batching not in BATCHING:
+            raise ValueError(f"batching must be one of {', '.join(BATCHING)}")
 
 
 def _summary() -> dict[str, Any]:
@@ -65,6 +73,8 @@ class RepositoryTurn:
     ``queued`` is the order of the next selection, or None before the row is prepared.
     ``skipped`` are the pull requests with no turn in this pass, because no read proved their head.
     ``election`` is set only in the turn that made the active record.
+    ``ended`` is set when a batch owns the turn: nothing is elected or followed, but the texts
+    are still published. It is not an integrity stop.
     """
 
     name: str
@@ -75,6 +85,7 @@ class RepositoryTurn:
     queued: list[int] | None = None
     skipped: set[int] = field(default_factory=set)
     election: Election | None = None
+    ended: bool = False
 
     def inspect(self, pull_request: int) -> dict[str, Any]:
         """The answer of ``inspect``. A read that raised has ``ok`` false and its code."""

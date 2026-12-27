@@ -190,9 +190,10 @@ def elect_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, nu
               open_prs: Collection[int], save: Callable[[], None]) -> bool:
     """Give the free turn of ``row`` to one of ``numbers``. True for an integrity stop.
 
-    It elects nothing beside a batch, or when the listing cannot show which are staging.
+    It elects nothing beside a batch, after the turn ended, or when the listing cannot show
+    which are staging.
     """
-    if row["active"] is not None or row.get("batch") is not None or facts.staging is None:
+    if turn.ended or row["active"] is not None or row.get("batch") is not None or facts.staging is None:
         return False
     ranked: list[_Ranked] = []
     if _rank(turn, row, facts, numbers, ranked):

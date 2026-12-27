@@ -268,10 +268,11 @@ def active_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, n
                open_prs: Collection[int], save: Callable[[], None]) -> bool:
     """Read the active pull request and stop, park or keep it. True for an integrity stop.
 
-    Beside a batch, or when the listing cannot show which are staging, it does nothing.
+    Beside a batch, after the turn ended, or when the listing cannot show which are staging,
+    it does nothing.
     """
     active = row["active"]
-    if active is None or row.get("batch") is not None or facts.staging is None:
+    if turn.ended or active is None or row.get("batch") is not None or facts.staging is None:
         return False
     pr = active["pr"]
     if turn.election is not None:

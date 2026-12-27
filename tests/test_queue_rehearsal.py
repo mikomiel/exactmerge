@@ -160,6 +160,33 @@ def test_the_command_asks_for_a_rerun_only_with_a_recorded_answer(tmp_path, caps
         assert ("1" in report["after"]["parked"], report["messages"] == []) == (parked, parked)
 
 
+@pytest.mark.parametrize(("state", "aborts", "results", "error"), [
+    ("open", {}, ["BATCH_WAIT"], None),
+    ("closed", {}, ["REHEARSAL_WRITE_REFUSED"], "REHEARSAL_WRITE_REFUSED"),
+    ("closed", {"9": {"ok": True}}, ["REHEARSAL_ANSWER_MISSING"], None),  # cleared: the election reads number 1
+    ("closed", {"9": {}}, None, "queue_answers_unusable"),
+])
+def test_the_command_follows_a_batch(tmp_path, capsys, state, aborts, results, error):
+    member = {"pr": 1, "head": "c" * 40, "base": "a" * 40, "claim": "d" * 64, "review": "none"}
+    batch = {"pr": 9, "branch": "mq/main/staging-1", "base": "a" * 40, "head": "b" * 40, "tree": "c" * 40,
+             "run": [None, None], "members": [member], "wait_since": 1, "rerun_used": False}
+    listing = {"ok": True, "pull_requests": [1, 9], "head_refs": {"9": "mq/main/staging-1"}}
+    read = {"ok": True, "pr_state": state, "head_sha": "b" * 40, "base_sha": "a" * 40}
+    answers, row = {"ok": True, "inspect": {"9": read}, "batch_abort": aborts}, {"active": None, "parked": {}}
+    code, report = run(tmp_path, capsys, answers, listing, {**row, "batch": batch})
+    assert (code, report.get("error")) == (0 if results else 2, error)
+    if results:
+        assert [item["reason"] for item in report["results"]] == results
+        *writes, status = report["operations"]
+        assert list(status["descriptions"]) == ["1"]  # the texts are published in each case
+        assert writes == ([] if state == "open" else [
+            {"operation": "batch_abort", "pr": 9, "branch": "mq/main/staging-1", "head": "b" * 40}])
+    # Without the record, the option decides whether the staging pull request stops the election.
+    reasons = [run(tmp_path, capsys, answers, listing, row, extra)[1]["results"][0]["reason"]
+               for extra in ((), ("--batching", "drain"))]
+    assert reasons == ["REHEARSAL_ANSWER_MISSING", "BATCH_ORPHAN_UNTRUSTED"]
+
+
 def test_the_published_order_is_the_one_from_before_the_step(tmp_path, capsys, monkeypatch):
     def use_up_a_slot(turn, row, facts, numbers, **_):
         row["agent_streak"] = 99  # a new order would now put the Renovate pull request first
@@ -195,13 +222,14 @@ def test_a_state_that_grows_above_the_limit_is_refused(tmp_path, capsys):
     (LISTING, {"ok": True, "inspect": []}, ROW, "queue_answers_unusable"),
     (LISTING, {"ok": True, "queue_status": []}, ROW, "queue_answers_unusable"),
     (LISTING, {"ok": True, "rerun_lost": []}, ROW, "queue_answers_unusable"),
+    (LISTING, {"ok": True, "batch_abort": []}, ROW, "queue_answers_unusable"),
     (LISTING, {"ok": True}, {}, "AUTOMERGE_STATE_INVALID"),
-], ids=["listing", "not-json", "not-ok", "wrong-type", "wrong-status-type", "wrong-rerun-type", "state"])
+], ids=["listing", "not-json", "not-ok", "wrong-type", "wrong-status-type", "wrong-rerun-type", "wrong-abort-type", "state"])
 def test_the_command_refuses_a_damaged_file(tmp_path, capsys, listing, answers, row, error):
     assert run(tmp_path, capsys, answers, listing, row) == (2, {"error": error})
 
 
-@pytest.mark.parametrize("extra", [["--now", "nan"], ["--executor", ""], ["--from", "other"]])
+@pytest.mark.parametrize("extra", [["--now", "nan"], ["--executor", ""], ["--batching", "on"], ["--from", "other"]])
 def test_the_command_refuses_a_wrong_argument(tmp_path, capsys, extra):
     with pytest.raises(SystemExit):
         run(tmp_path, capsys, {"ok": True}, extra=extra)

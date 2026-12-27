@@ -71,8 +71,8 @@ class ListingFacts:
     rules: QueueRules
     #: The head of the base branch, when the listing has a usable one.
     main_head_sha: str | None = None
-    #: The staging pull requests, or None when the branches could not be read.
-    staging: set[int] | None = None
+    #: The branch of each staging pull request, or None when the branches could not be read.
+    staging: Mapping[int, str] | None = None
     #: Those of ``renovate`` whose head branch is from Renovate. The label alone is not enough.
     renovate_branches: Collection[int] = frozenset()
 
@@ -166,7 +166,7 @@ def listing_facts(listed: Mapping[str, Any], numbers: list[int], rules: QueueRul
     head = listed.get("main_head_sha")
     return ListingFacts(renovate, drafts, renovate_holds, holds, *_priorities(listed, numbers, rules), rules,
                         head if isinstance(head, str) and SHA.fullmatch(head) else None,
-                        staging=_staging_numbers(listed, numbers), renovate_branches=branches)
+                        staging=_staging_branches(listed), renovate_branches=branches)
 
 
 def queue_row(state: dict[str, Any], name: str) -> dict[str, Any]:
@@ -246,16 +246,21 @@ def _read_listing(source: str) -> tuple[dict[str, Any], list[int]]:
     return listed, sorted(set(pulls))
 
 
-def _staging_numbers(listed: Mapping[str, Any], numbers: list[int]) -> set[int] | None:
-    """The staging pull requests. One malformed branch entry gives None: none is known."""
+def _staging_branches(listed: Mapping[str, Any]) -> dict[int, str] | None:
+    """The staging pull requests, also one that ``pull_requests`` does not have.
+
+    One malformed branch entry gives None: none is known.
+    """
     refs = listed.get("head_refs")
     if not isinstance(refs, dict) or not all(
             isinstance(key, str) and key.isascii() and key.isdecimal() and not key.startswith("0")
             and isinstance(ref, str) and ref for key, ref in refs.items()):
         return None
-    # The listed numbers are integers, so compare as text: no key is too long for that.
-    staging = {key for key, ref in refs.items() if ref.startswith(STAGING_BRANCH_PREFIX)}
-    return {number for number in numbers if str(number) in staging}
+    try:
+        branches = {int(key): ref for key, ref in refs.items()}
+    except ValueError:  # a key that is too long to convert
+        return None
+    return {number: ref for number, ref in branches.items() if ref.startswith(STAGING_BRANCH_PREFIX)}
 
 
 def _order(row: Mapping[str, Any], listed: Mapping[str, Any], numbers: list[int],
@@ -265,7 +270,7 @@ def _order(row: Mapping[str, Any], listed: Mapping[str, Any], numbers: list[int]
     queued = sorted(numbers, key=lambda n: (facts.priorities[n], n in facts.renovate))
     effective = effective_priorities(row, facts.priorities, numbers, rules)
     deep, withheld = backpressure_withheld(
-        numbers, renovate=facts.renovate, staging=facts.staging or set(),
+        numbers, renovate=facts.renovate, staging=facts.staging or (),
         drafts=facts.drafts, holds=facts.holds, parked=row["parked"],
         priorities=facts.priorities, effective=effective, rules=rules)
     withheld.discard(row.get("serial_due", 0))  # its turn is owed
