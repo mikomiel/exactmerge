@@ -52,6 +52,7 @@ def scan(reads=None, *, row=None, numbers=(1, 2), batching="coalesce", offered=T
     before, prepared = len(calls), deepcopy(row)
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(queue_coalesce, "coalesce", lambda *_, **__: False)
+        patch.setattr(queue_coalesce, "run_split", lambda *_, **__: None)
         stopped = batch_row(turn, row, facts, order, **given)
     read = [pr for _, pr in calls[before:]]
     if elect and not stopped:

@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from merge_guard import queue_batch
+from merge_guard import queue_batch, queue_coalesce
 from merge_guard.operations import _OPERATIONS, CheckedOperations, OperationRefused
 from merge_guard.policy import Unusable
 from merge_guard.queue_active import active_row
@@ -284,7 +284,8 @@ LANDED, WAITS = {"pr": 1, "outcome": "merged"}, {"pr": 1, "outcome": "retained",
     (SPLITS, {"pulls": ()}, {}),
     ({"suspects": NOTE}, {"pulls": ()}, {"suspects": NOTE}),  # no group, so nothing to compare
 ])
-def test_a_free_turn_forgets_only_the_suspects_that_left(batch, row, options, left):
+def test_a_free_turn_forgets_only_the_suspects_that_left(monkeypatch, batch, row, options, left):
+    monkeypatch.setattr(queue_coalesce, "run_split", lambda *_, **__: None)  # the clean-up alone
     fixed = {"active": None, "parked": {}, "batch": None}
     options = {**options, "pulls": (*options.get("pulls", (1, 2, 3)), *((9,) if batch else ()))}
     for batching in ("drain", "coalesce", *(("off",) if batch else ())):
