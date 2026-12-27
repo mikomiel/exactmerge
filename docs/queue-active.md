@@ -129,6 +129,7 @@ unless their code has its own rule above. The counter does not count some codes,
 the wait has no end.
 
 A stop code ends the turn before a park and before the question for a [rerun](#lost-ci). The active record stays.
+There is one exception: the read [after an ordinary refresh](#the-mark).
 
 A refresh and a mark end the `retained` count. A refused refresh, mark or merge counts, as each other
 result with its code. A pass that a stop code ends, or that makes no such result, leaves the count as it is: for example one
@@ -178,6 +179,10 @@ error without a code gives `CANDIDATE_ERROR:`. The mark has no 3600-second limit
 
 After a refresh, the record stays the one of the refresh. It gets the `reason` of the mark only for a stop code. Each
 other refusal is only logged.
+
+The read after the refresh gives no record at all. When it fails, also with a stop code, nothing is marked, the failure is
+only logged and the turn goes on. The next turn reads the pull request again. This read does not look at a new
+[hold](queue-holds.md) before the mark. The mark merges nothing, and the first read of the next turn finds the hold.
 
 ## The merge
 

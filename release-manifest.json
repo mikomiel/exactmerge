@@ -76,8 +76,8 @@
       "bytes": 12056
     },
     "merge_guard/queue_land.py": {
-      "sha256": "87ab452dca05ea7b255c0fa64336a57c5cfd7853b53b372c8cfc0ff18d4481dc",
-      "bytes": 5302
+      "sha256": "5669758d343357314e5780aee8574832a1be15d809680474c97d666414b56108",
+      "bytes": 5388
     },
     "merge_guard/queue_order.py": {
       "sha256": "393ff4612ce8a9e596c3ce5d3aa14f1e396aeb80d24602e6b90ba66a269878e8",

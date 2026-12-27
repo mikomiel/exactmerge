@@ -152,7 +152,8 @@ After a result record with a stop code the turn does no more work: `INTERNAL_ERR
 `PR_MERGE_POSTCONDITION_FAILED`, `PR_MERGE_POSTCONDITION_FETCH_FAILED`,
 `REVIEW_SUPERVISOR_INVALID` and `REVIEW_SUPERVISOR_UNAVAILABLE`. The record and the
 summary then have `authority_integrity_failed` `true`. A failed read of a departed pull
-request and a failed clear of a mark add no record. They are only logged, whatever the code.
+request and a failed clear of a mark add no record. They are only logged, whatever the code. The same
+is true for a failed [read after a refresh](queue-active.md#the-mark): it stops nothing, and nothing is marked.
 
 An adapter adds its own codes of this kind in `TurnRules.stop_codes`, and gives
 `TurnRules.executor_login`. It raises `OperationRefused` with a code, and with
