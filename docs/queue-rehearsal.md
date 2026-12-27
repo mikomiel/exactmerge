@@ -118,7 +118,7 @@ with the usage message of `argparse` and no JSON.
    halts. In a free turn it [cleans up](queue-batch.md#the-clean-up), and with `coalesce` it
    runs the [groups](queue-batch.md#the-groups-of-a-failed-batch) of a failed batch or [scans](queue-batch.md#the-scan), and can
    [open](queue-batch.md#the-open) a batch. The listing key `head_shas` can [end a park](queue-batch.md#a-parked-one-with-a-new-head) here, and one
-   [refresh ahead](queue-batch.md#the-refresh-ahead) can follow the open. When it keeps, merges or opens a batch or halts,
+   [refresh ahead](queue-batch.md#the-refresh-ahead) can follow the open or its refusal. When it keeps, merges or opens a batch or halts,
    steps 4 and 5 do nothing. After a refusal of an open that [names no member](queue-batch.md#the-open), the log has
    `batch_halted` too, but steps 4 and 5 run. Step 5 can also open a batch, [before a mark](queue-batch.md#before-a-mark).
 

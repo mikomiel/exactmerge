@@ -223,7 +223,7 @@ The [rehearsal](queue-rehearsal.md#the-output) shows the decision as `batch_deci
   for a recovery. `active_not_batchable`: see [before a mark](#before-a-mark). `too_few_ready`: less than two. `base_unknown`: the listing does not show the base, and
   the first base in the reads of the ready ones is absent or damaged. `solo_turn`: one gets the
   [turn alone](#the-turn-alone). `split_suspect_alone`: the failed member of a group goes to the election.
-  `gate_refused`: see [the open](#the-open). A code: this code ended the pass or refused the batch. `null`: a batch opened.
+  `gate_refused`: see [the open](#the-open). A code: this code ended the pass, also after the open, or refused the batch. `null`: a batch opened.
 
 ### A parked one with a new head
 
@@ -258,15 +258,16 @@ The first row that fits decides. After a halt nothing is refreshed.
 
 | After the [open](#the-open) | Effect |
 | --- | --- |
-| the gate refused the one that was first when the queue asked for the batch, with `PR_REVIEW_NOT_APPROVED`, and one more read shows a [successful run on an older base](queue-evidence.md#functions) | [`refresh`](executor-operations.md#a-refresh) for this one: only a new base cures its approval |
+| the gate refused the first one of the group that the queue asked for first, with `PR_REVIEW_NOT_APPROVED`, and one more read shows a [successful run on an older base](queue-evidence.md#functions) | [`refresh`](executor-operations.md#a-refresh) for this one: only a new base cures its approval |
 | a batch opened | `refresh` for the one that the scan kept |
 | no batch opened, no pull request is active, the one that was first has the priority high now, and the kept one is before it in the queue | The kept one gets the priority high too. The election still takes the one that is more ready |
 
 One turn makes one refresh at most, together with the one of the [active pull request](queue-active.md#the-refresh). It counts
 before the call, whatever comes of it. So the active one can wait for the next turn.
 
-[Before a mark](#before-a-mark), the one that the gate refused can be the active one. When no batch opens, it is refreshed and then
-marked in the same turn. A refused refresh of an outdated claim can park it while it stays active, and the mark still follows.
+[Before a mark](#before-a-mark), the first one of the group is the owed one when it is ready, and else the active one. So with an owed one
+that is ready, this refresh is never for the active one, although the active one has the turn. When the active one is refreshed and no batch
+opens, its mark follows in the same turn. A refused refresh of an outdated claim can park it while it stays active, and the mark still follows.
 
 A refusal or an error is only logged, except of a stop code, which ends the pass, and damaged queue state. The next scan
 can ask again. For an outdated claim, `PR_REFRESH_NOT_ELIGIBLE` and `PR_CLAIM_UNAVAILABLE` park the pull request as
@@ -308,7 +309,7 @@ first row that fits decides:
 | is any other one | [Scan](#the-scan). It is ready and is not read again, but counts as one of the 16 reads. Nobody gets the [turn alone](#the-turn-alone). With two or more ready ones, open a batch, also with [low ones](#low-ones-in-the-free-places) and a [refresh ahead](#the-refresh-ahead) |
 
 The active one has the turn, also when an owed one is first in the batch. So the [rows of a refusal](#the-open) for the first
-member apply to the active one and to no other. When the batch opens, the active record ends. Then, and after a halt, nothing is marked or
+member apply to the active one and to no other. The [refresh ahead](#the-refresh-ahead) has its own rule. When the batch opens, the active record ends. Then, and after a halt, nothing is marked or
 merged in this turn. An unknown outcome ends the pass. In each other case the mark follows, or the record
 `SUSPECT_NEEDS_FULL_RUN` for a suspect that needs no mark.
 
