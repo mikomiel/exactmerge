@@ -206,6 +206,13 @@ def stall_since(record: Mapping[str, Any]) -> float:
     return max(record["wait_since"], progress[1]) if progress is not None else record["wait_since"]
 
 
+def note_progress(record: dict[str, Any], inspected: Mapping[str, Any], now: Callable[[], float]) -> None:
+    """Note a change of the CI run state in an active record. The first one takes the wait start."""
+    state, previous = inspected.get("ci_reason") or inspected.get("blocking_reason"), record.get("progress")
+    if state in CI_RUN_STATES and (previous is None or previous[0] != state):
+        record["progress"] = [state, record["wait_since"] if previous is None else now()]
+
+
 def _private_directory(path: Path) -> None:
     info = path.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:

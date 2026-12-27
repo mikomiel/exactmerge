@@ -73,6 +73,8 @@ class ListingFacts:
     main_head_sha: str | None = None
     #: The staging pull requests, or None when the branches could not be read.
     staging: set[int] | None = None
+    #: Those of ``renovate`` whose head branch is from Renovate. The label alone is not enough.
+    renovate_branches: Collection[int] = frozenset()
 
 
 def _labels(listed: Mapping[str, Any], number: int) -> set[str]:
@@ -81,14 +83,12 @@ def _labels(listed: Mapping[str, Any], number: int) -> set[str]:
     return {name for name in names if isinstance(name, str)} if isinstance(names, list) else set()
 
 
-def _renovate_numbers(listed: Mapping[str, Any], numbers: list[int], rules: QueueRules) -> set[int]:
-    """The head branch or the label marks a Renovate pull request: either is enough."""
+def _renovate_branches(listed: Mapping[str, Any], numbers: list[int], rules: QueueRules) -> set[int]:
     heads = listed.get("head_refs")
     heads = heads if isinstance(heads, dict) else {}
     return {number for number in numbers
             if isinstance(head := heads.get(str(number)), str)
-            and head.startswith(rules.renovate_branch_prefix)
-            or rules.renovate_label in _labels(listed, number)}
+            and head.startswith(rules.renovate_branch_prefix)}
 
 
 def _unread_labels(listed: Mapping[str, Any], numbers: set[int]) -> set[int]:
@@ -140,7 +140,9 @@ def _priorities(listed: Mapping[str, Any], numbers: list[int],
 
 def listing_facts(listed: Mapping[str, Any], numbers: list[int], rules: QueueRules) -> ListingFacts:
     """Parse a successful listing for the pull requests ``numbers``."""
-    renovate = _renovate_numbers(listed, numbers, rules)
+    branches = _renovate_branches(listed, numbers, rules)
+    # The head branch or the label marks a Renovate pull request: either is enough.
+    renovate = branches | {number for number in numbers if rules.renovate_label in _labels(listed, number)}
     renovate_holds: dict[int, str] = {}
     for number in renovate:
         labels = _labels(listed, number)
@@ -164,7 +166,7 @@ def listing_facts(listed: Mapping[str, Any], numbers: list[int], rules: QueueRul
     head = listed.get("main_head_sha")
     return ListingFacts(renovate, drafts, renovate_holds, holds, *_priorities(listed, numbers, rules), rules,
                         head if isinstance(head, str) and SHA.fullmatch(head) else None,
-                        staging=_staging_numbers(listed, numbers))
+                        staging=_staging_numbers(listed, numbers), renovate_branches=branches)
 
 
 def queue_row(state: dict[str, Any], name: str) -> dict[str, Any]:

@@ -147,6 +147,22 @@ def review_ready(inspected: Mapping[str, Any]) -> bool:
     )
 
 
+def review_before_refresh(inspected: Mapping[str, Any]) -> bool:
+    """Whether a head without approval, green on an older base, gets its review before a refresh.
+
+    The review then uses the recorded base, so that one must be known and differ.
+    """
+    recorded, mergeable = inspected.get("recorded_base_sha"), inspected.get("mergeable", True)
+    return (inspected.get("blocking_reason") == "CI_BASE_STALE"
+            and inspected.get("ci_run_conclusion") == "success"
+            and not approved(inspected)
+            and inspected.get("refresh_first") is not True
+            and mergeable is not None and mergeable is not False
+            and narrowed_run_accepted(inspected)
+            and isinstance(recorded, str) and SHA.fullmatch(recorded) is not None
+            and recorded != inspected.get("base_sha"))
+
+
 def _results(inspected: Mapping[str, Any], rules: EvidenceRules) -> dict[str, Any]:
     plain = (failed_run, failed_head, lands_next, approved, full_run_due, evidence_unknown,
              narrowed_run_accepted, review_ready)

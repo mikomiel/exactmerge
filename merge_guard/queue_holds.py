@@ -38,6 +38,26 @@ def queue_candidate_clear(turn: RepositoryTurn, row: dict[str, Any], pr: int,
         pending.append(pr)
 
 
+def forget_consent(row: dict[str, Any], key: str) -> None:
+    consents = row.get("consented", {})
+    consents.pop(key, None)
+    if not consents:
+        row.pop("consented", None)
+
+
+def observe_hold(turn: RepositoryTurn, row: dict[str, Any], pr: int, record: dict[str, Any],
+                 inspected: Mapping[str, Any] | None = None, *, withdraw: bool = True) -> None:
+    """Park ``pr`` for a hold. An active one loses its place, and its mark waits to be cleared."""
+    # The consent goes first: it stays withdrawn when the note of the mark fails.
+    if withdraw:
+        forget_consent(row, str(pr))
+    active = row["active"]
+    if active is not None and active["pr"] == pr:
+        row["active"] = None
+        queue_candidate_clear(turn, row, pr, inspected)
+    row["parked"][str(pr)] = record
+
+
 @dataclass
 class _HoldPass:
     """The hold rules of one row. A step that returns a bool gives True for an integrity stop."""
@@ -212,13 +232,7 @@ class _HoldPass:
                 known = (self.consents.get(str(pr)) or [None])[0]
                 evidence = {"head": known or "0" * 40, "run": [None, None]}
         record = {"reason": reason, **evidence, "review": [None, None], "since": self.turn.now()}
-        # The consent goes first: it stays withdrawn when the note of the mark fails.
-        if withdraw:
-            self.consents.pop(str(pr), None)
-        if was_active:
-            self.row["active"] = None
-            queue_candidate_clear(self.turn, self.row, pr)
-        self.row["parked"][str(pr)] = record
+        observe_hold(self.turn, self.row, pr, record, withdraw=withdraw)
         self.turn.record({"pr": pr, "outcome": "retained", "reason": reason.upper()})
         return False
 

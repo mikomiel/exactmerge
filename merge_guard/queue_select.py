@@ -13,7 +13,7 @@ from typing import Any
 
 from .operations import NOT_OFFERED
 from .queue_evidence import approved, failed_head
-from .queue_holds import queue_candidate_clear
+from .queue_holds import forget_consent, queue_candidate_clear
 from .queue_order import (
     PRIORITY_LOW,
     PRIORITY_NORMAL,
@@ -29,7 +29,7 @@ from .queue_parks import (
     parked_changed,
     run_identity,
 )
-from .queue_prepare import flush_candidate_clears, forget_consent
+from .queue_prepare import flush_candidate_clears
 from .queue_state import CONSENT_REASONS
 from .queue_turn import Election, RepositoryTurn, failure_record
 

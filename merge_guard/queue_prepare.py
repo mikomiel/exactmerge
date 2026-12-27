@@ -12,19 +12,12 @@ from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
 from .queue_evidence import RENOVATE_HOLD_REASONS
-from .queue_holds import park_holds
+from .queue_holds import forget_consent, park_holds
 from .queue_order import ListingFacts, slot_order
 from .queue_state import QueueStateError
 from .queue_turn import RepositoryTurn
 
 LOGGER = logging.getLogger(__name__)
-
-
-def forget_consent(row: dict[str, Any], key: str) -> None:
-    consents = row.get("consented", {})
-    consents.pop(key, None)
-    if not consents:
-        row.pop("consented", None)
 
 
 def note_bypass(turn: RepositoryTurn, row: dict[str, Any], numbers: list[int]) -> None:

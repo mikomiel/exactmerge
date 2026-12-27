@@ -101,19 +101,24 @@ with the usage message of `argparse` and no JSON.
 3. **Elect** the next active pull request, when the row has none. The
    [election](queue-election.md) reads the candidates, so the answers file needs their
    `inspect` answers. It can park, add result records and clear marks. After a stop code
-   nothing is elected and the publish step does not run.
+   nothing is elected and the next steps do not run.
 
-4. **Publish** the [queue status](queue-status.md) of the queued order, with the active
+4. **Follow** the active pull request, also one that step 3 elected. The step
+   [reads it](queue-active.md) and stops, waits or parks. When nothing stops it, the step keeps
+   the active record and ends: the rehearsal refreshes, marks and merges nothing yet. One run
+   makes one election at most, so a park leaves the turn free until the next run.
+
+5. **Publish** the [queue status](queue-status.md) of the queued order, with the active
    reason `-` and no eligible reasons. The order is made when step 2 starts. A pull request
    that step 2 gave no turn is not in it and keeps its published record. One that the
-   election could not read stays in the published order. One that the election found draft,
+   election could not read stays in the published order. One that step 3 or 4 found draft,
    closed or merged leaves it, but not one with a park that did not change. An integrity stop
-   in step 2 or 3 skips this step. It adds no result record.
+   in step 2, 3 or 4 skips this step. It adds no result record.
 
 ## Result records and stop codes
 
 A result record is `{pr, outcome, reason, code, claim_error, authority_integrity_failed}`.
-The last three are present only when they apply. An election can add `hold_reason`,
+The last three are present only when they apply. Steps 3 and 4 can add `hold_reason`,
 `comment_rereview` and the keys of `review_attempt`. `code` is in a `RENOVATE_CONSENT_STALE`
 record: the hold reason in upper case. A failed operation gives the `outcome`
 `retained`. Its `reason` is the code of an
