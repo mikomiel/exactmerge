@@ -150,6 +150,7 @@ def test_an_unexpected_error_of_the_proof_ends_the_pass_and_leaves_the_try(error
     assert before == row(None, [A, MAJOR])
 
 
+@pytest.mark.usefixtures("unchecked_reads")
 @pytest.mark.parametrize("sha", ["head_sha", "base_sha"])
 @pytest.mark.parametrize("value", [None, "short", "B" * 40])
 def test_no_proof_is_asked_for_a_malformed_sha(sha, value):
@@ -176,6 +177,7 @@ def test_the_consent_is_withdrawn_before_a_damaged_mark_list_fails():
     assert "consented" not in before
 
 
+@pytest.mark.usefixtures("unchecked_reads")
 @pytest.mark.parametrize(("read", "clears"), [({**READ, "merge_candidate": True}, [1]), (READ, None)])
 def test_a_malformed_head_proves_nothing_and_ends_the_active_turn(read, clears):
     one, calls = turn({**read, "head_sha": "short"}, proof=True)
@@ -200,6 +202,7 @@ def test_an_unread_pull_request_gets_no_turn(labels, before, after):
     assert stopped == unchanged
 
 
+@pytest.mark.usefixtures("unchecked_reads")
 def test_a_consent_needs_a_whole_head_and_a_renovate_listing(caplog):
     caplog.set_level("INFO")
     apply(turn({**READ, "hold_removed_by": "owner"})[0], row(park(MAJOR)), facts([]))

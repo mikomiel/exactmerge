@@ -206,6 +206,7 @@ def test_a_recovery_is_marked_on_a_red_base(row):
     assert (seen.calls, seen.decision) == ([("inspect", 1), MARK], "main_red")
 
 
+@pytest.mark.usefixtures("unchecked_reads")
 def test_a_damaged_claim_marks_nothing():
     seen = turn_of(reads={1: [FULL, {"claim_error": []}]})
     assert (seen.calls, seen.results) == ([("inspect", 1)] * 2, [(1, "CANDIDATE_ERROR:TypeError")])
@@ -225,6 +226,7 @@ def test_who_is_in_the_batch_of_the_active_one(options, asked, due):
     assert seen.turn.batch_decision["scan_cut"] == ("inspection_limit" if len(seen.scanned) == 15 else None)
 
 
+@pytest.mark.usefixtures("unchecked_reads")
 @pytest.mark.parametrize("row", [{}, SUSPECT], ids=["other", "suspect"])
 @pytest.mark.parametrize("base", [OTHER, None, "x", 7], ids=str)
 def test_the_base_is_that_of_the_listing_or_of_the_active_one(row, base):

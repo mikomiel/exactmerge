@@ -20,7 +20,7 @@ from .queue_evidence import (
     mark_needed,
 )
 from .queue_parks import inspection_hold
-from .queue_turn import RepositoryTurn, failure_record
+from .queue_turn import RepositoryTurn, failure_record, usable_read
 
 LOGGER = logging.getLogger(__name__)
 
@@ -100,7 +100,7 @@ def land(turn: RepositoryTurn, row: Mapping[str, Any], stage: Stage) -> Attempt:
     Without a consent a head that moved since the first read can merge: it is approved too.
     """
     pr = row["active"]["pr"]
-    consent, current = row.get("consented", {}).get(str(pr)), turn.gate.inspect(turn.name, pr)
+    consent, current = row.get("consented", {}).get(str(pr)), usable_read(turn.gate.inspect(turn.name, pr))
 
     def retained(reason: str, *, refused: bool = False, **more: str) -> Attempt:
         return {"pr": pr, "outcome": "retained", "reason": reason, **more}, False, refused

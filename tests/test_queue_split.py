@@ -164,6 +164,7 @@ def test_an_unknown_outcome_of_a_group_opens_no_second_batch(answer):
     assert (later.asked, later.results, later.row) == ([], [(99, "BATCH_ORPHAN_UNTRUSTED")], seen.before)
 
 
+@pytest.mark.usefixtures("unchecked_reads")
 @pytest.mark.parametrize(("options", "read", "results"), [
     ({"row": splits([4, 5], [1], active=ACTIVE)}, [], []),
     ({"head_refs": {"99": BRANCH}}, [], [(99, "BATCH_ORPHAN_UNTRUSTED")]),

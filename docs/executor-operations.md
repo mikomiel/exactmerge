@@ -38,6 +38,11 @@ In the answer of both reads, an absent `pr_state`, hold, `claim_error`, `mergeab
 `refresh_first` counts as "no obstacle" for a batch. So give each obstacle that you know, and answer
 `ok` `false` when you could not read one. An absent review or CI result is never ready.
 
+With `ok` `true`, `head_sha` and `base_sha` of both reads must be 40 lower-case hexadecimal digits. A `merged` or
+`closed` pull request can leave them out. `pr_state`, `blocking_reason`, `ci_run_conclusion`, `ci_reason`, `ci_state`
+and `claim_error` must not be a list or an object. The queue takes another answer as a failed read with
+`INSPECT_UNUSABLE`.
+
 An adapter offers all three batch writes or none. With the [batch option](queue-batch.md#the-option) on, an adapter
 without all three is refused at the start.
 

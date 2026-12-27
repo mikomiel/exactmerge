@@ -164,6 +164,7 @@ def test_a_red_base_opens_no_batch():
     assert (one.read, one.row["active"]["pr"]) == ([], 2)  # only the recovery gets the turn, alone
 
 
+@pytest.mark.usefixtures("unchecked_reads")
 def test_a_batch_needs_a_known_base():
     unknown = {pr: {**READY, "base_sha": None} for pr in (1, 2)}
     assert scan(unknown, main_head_sha=None).decision["reason"] == "base_unknown"

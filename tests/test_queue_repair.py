@@ -123,6 +123,7 @@ def test_a_raised_refusal_keeps_its_claim_error():
 
 @pytest.mark.parametrize(("answer", "read", "reason"), [
     (OSError("lost"), CLAIM, "CANDIDATE_ERROR:OSError"), ({"ok": 1}, CLAIM, "CANDIDATE_ERROR:Unusable"), (DONE, {**CLAIM, "head_sha": None}, "CANDIDATE_ERROR:Unusable")], ids=str)
+@pytest.mark.usefixtures("unchecked_reads")
 def test_an_error_is_only_a_result(answer, read, reason):
     seen = repair(answer, reads={2: read})
     assert (seen.results, seen.row["parked"], seen.stopped, seen.turn.refreshed) == ([{"pr": 2, "outcome": "retained", "reason": reason}], {}, False, True)

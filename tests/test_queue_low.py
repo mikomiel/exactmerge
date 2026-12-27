@@ -111,6 +111,7 @@ def test_a_renovate_one_without_its_labels_proves_nothing():
     assert (parked.asked, parked.row["parked"], scanned(parked)) == ([[1, 3]], parked.before["parked"], [1, 2, 3])
 
 
+@pytest.mark.usefixtures("unchecked_reads")
 @pytest.mark.parametrize("options", [{"numbers": (1, 2, 3), "withheld": (2, 3)}, {"withheld": (3,), "high": (1,), "reads": {1: RED}}], ids=["one", "solo"])
 def test_low_ones_do_not_make_a_batch(options):
     seen = turn_of(**options)
@@ -163,6 +164,7 @@ def test_a_parked_one_with_a_new_head_can_be_refreshed_ahead():
     assert (refreshed(seen), seen.row["parked"]) == ([(2, HEAD, BASE)], {"2": PARK})
 
 
+@pytest.mark.usefixtures("unchecked_reads")
 @pytest.mark.parametrize(("answer", "read", "parked", "code"), [
     (refused("PR_EXAMPLE"), OUTDATED, False, "PR_EXAMPLE"), (OSError(), OUTDATED, False, "CANDIDATE_ERROR:OSError"), ({"ok": 1}, FIRST, False, "CANDIDATE_ERROR:Unusable"),
     *[(answer, read, read is OUTDATED, code) for code in ("PR_REFRESH_NOT_ELIGIBLE", "PR_CLAIM_UNAVAILABLE")
