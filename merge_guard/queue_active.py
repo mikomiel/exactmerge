@@ -78,14 +78,28 @@ def consent_missing(inspected: Mapping[str, Any]) -> bool:
             or not RENOVATE_HOLD_LABELS.keys().isdisjoint(history))
 
 
+def _ci_accepted(inspected: Mapping[str, Any]) -> bool:
+    return (inspected.get("ci_state") == "green"
+            or narrowed_run_accepted(inspected) and inspected.get("ci_run_conclusion") == "success")
+
+
 def review_missing(inspected: Mapping[str, Any]) -> bool:
     """Whether the pull request is ready for a review and has no approval on this base."""
-    ready = (inspected.get("ci_state") == "green"
-             or narrowed_run_accepted(inspected) and inspected.get("ci_run_conclusion") == "success")
-    return ((ready and not refresh_eligible(inspected) or review_before_refresh(inspected))
+    return ((_ci_accepted(inspected) and not refresh_eligible(inspected) or review_before_refresh(inspected))
             and inspected.get("blocking_reason") not in {"PR_REVIEW_CHANGES_REQUESTED", "PR_NOT_MERGEABLE"}
             and inspected.get("claim_error") not in CLAIM_ERROR_CODES
             and inspected.get("review_state") != "approved")
+
+
+def _still_active(inspected: Mapping[str, Any], result: Mapping[str, Any], *, limited: bool, refused: bool) -> str:
+    """Why the pull request is still active after ``result``."""
+    if limited:
+        return "waiting_ci"
+    if result["outcome"] == "refreshed":
+        return "refreshing"
+    if refused:
+        return "merging"
+    return "waiting_review" if _ci_accepted(inspected) and inspected.get("review_state") != "approved" else "-"
 
 
 def _base_moved(inspected: Mapping[str, Any]) -> bool:
@@ -375,9 +389,9 @@ def active_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, n
         save()
         return False
     if turn.election is not None:
-        inspected = turn.election.inspected  # the record is from this read
+        inspected = turn.active_read = turn.election.inspected  # the record is from this read
     else:
-        inspected = turn.inspect(pr)
+        inspected = turn.active_read = turn.inspect(pr)
         if not inspected.get("ok"):
             return _unread(turn, row, numbers, inspected, save)
         if (state := inspected.get("pr_state")) in {"draft", "closed", "merged"}:
@@ -396,6 +410,7 @@ def active_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, n
     elif review_missing(inspected):
         exhausted = exhausted_review(turn, pr, inspected)
         if exhausted is None:
+            turn.active_reason = "waiting_review"
             return False  # it only waits for a review: no refresh, mark or merge may follow
         found = exhausted, "review_execution_failed", False
     else:
@@ -431,6 +446,7 @@ def active_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, n
     reason = str(result.get("reason"))  # a refreshed one has none
     if park == "conflict" and reason == "PR_NOT_MERGEABLE" and _settling(active, inspected, turn.now):
         park, limited = None, True
+    merge_refused = refused
     refused |= reason.startswith("PR_REFRESH_")
     unknown = reason == "PR_MERGEABILITY_UNKNOWN" and not refused
     failed &= result["outcome"] == "retained"  # a repair can refresh after an error
@@ -452,5 +468,6 @@ def active_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, n
         park = "stuck"
         result.update(reason="PR_STUCK", code=code)
     if park is None:
+        turn.active_reason = _still_active(inspected, result, limited=limited, refused=merge_refused)
         return False
     return _park(turn, row, facts, numbers, inspected, result, park, open_prs=open_prs, save=save)

@@ -28,7 +28,7 @@ from .operations import (
 from .policy import Unusable
 from .queue_active import active_row
 from .queue_batch import batch_row
-from .queue_coalesce import repair_row
+from .queue_coalesce import overtake_row, repair_row
 from .queue_evidence import EvidenceRules
 from .queue_order import QueueRules, _read_listing, listing_facts, queue_row
 from .queue_prepare import prepare_row
@@ -53,7 +53,7 @@ def publish_row(turn, row, facts, numbers, *, open_prs, save) -> bool:
 
 #: The steps of one turn, in order. Each takes the arguments of ``prepare_row``.
 #: True stops the turn.
-STEPS = (rerun_base_row, prepare_row, batch_row, elect_row, active_row, repair_row, publish_row)
+STEPS = (rerun_base_row, prepare_row, batch_row, elect_row, active_row, overtake_row, repair_row, publish_row)
 
 
 class RecordedGate:

@@ -20,7 +20,7 @@ With `coalesce`, the queue does not ask for the merge of one member of a failed 
 | --- | --- |
 | `off` | The default. A recorded batch is followed |
 | `drain` | Also, a staging pull request without a record stops the queue |
-| `coalesce` | As `drain`. On a [red base branch](queue-election.md#a-red-base-branch) only a recovery gets a turn. In a free turn the [groups](#the-groups-of-a-failed-batch) run, or else the [scan](#the-scan), and a batch can [open](#the-open). An active pull request tries a batch [before its mark](#before-a-mark). The claim of a [waiting one](#the-claim-of-a-waiting-one) can be renewed |
+| `coalesce` | As `drain`. On a [red base branch](queue-election.md#a-red-base-branch) only a recovery gets a turn. In a free turn the [groups](#the-groups-of-a-failed-batch) run, or else the [scan](#the-scan), and a batch can [open](#the-open). An active pull request tries a batch [before its mark](#before-a-mark). While it waits, a batch can [pass it](#the-overtake). The claim of a [waiting one](#the-claim-of-a-waiting-one) can be renewed |
 
 ## The rules
 
@@ -32,7 +32,7 @@ and the status texts are still published. A stop code ends the pass: then neithe
 | --- | --- |
 | `off` and no batch | Nothing but the [clean-up](#the-clean-up) |
 | [branches](queue-order.md#the-listing) that the listing cannot show | Halt with `BATCH_LISTING_UNREADABLE`, on the staging pull request or on number 0 |
-| no batch, and an active pull request | Nothing |
+| no batch, and an active pull request | Nothing here. A [later step](#the-overtake) can open a batch |
 | a staging pull request that does not have the number and the branch of the record | Halt with `BATCH_ORPHAN_UNTRUSTED` |
 | no batch | The [clean-up](#the-clean-up), and with `coalesce` the [groups](#the-groups-of-a-failed-batch), the [scan](#the-scan) and the [open](#the-open) |
 | a failed `inspect` of a listed staging pull request, [after the limit](#the-ci-run-and-the-wait) | [Split](#a-red-or-slow-batch). With a [stop code](queue-rehearsal.md#result-records-and-stop-codes), or after an error of the adapter without a code: halt |
@@ -131,7 +131,7 @@ The limit for a batch is 3600 seconds from the time that the record keeps. Two t
 ## The clean-up
 
 It runs only in a free turn: no active pull request, and no batch or one that this run aborted. The rule for `serial_due`
-also applies before the scan [before a mark](#before-a-mark).
+also applies before the scan [before a mark](#before-a-mark) and the one of an [overtake](#the-overtake).
 
 - `serial_due` names a pull request that has the next turn. It is the first in the next batch of the [scan](#the-scan), or
   gets the [turn alone](#the-turn-alone). The entry goes when that one is not in the listing (`gone`), has a
@@ -192,7 +192,7 @@ It reads at most 16 pull requests with `inspect_batch_candidate`, or with
 | --- | --- |
 | `suspect` | is in `pending_splits`. Only an owed one is read |
 | `draft`, `held`, `low_withheld`, `parked` | is a draft, has a hold, is low in a [deep queue](queue-order.md#pressure), or is parked. It is not read, but see [a new head](#a-parked-one-with-a-new-head) and [the free places](#low-ones-in-the-free-places) |
-| `not_read` | comes after the 16 reads |
+| `not_read` | comes after the 16 reads, or after an earlier end of an [overtake](#the-overtake) |
 | `unreadable` | has a failed read, or a list or an object as `renovate_hold` or `claim_error`. Another unknown value of the two is no obstacle |
 | `not_open` | has a `pr_state` other than `open` |
 | `held` | has `queue_hold` or a [`renovate_hold`](queue-evidence.md#the-answer) |
@@ -219,12 +219,12 @@ The [rehearsal](queue-rehearsal.md#the-output) shows the decision as `batch_deci
 - `ready`: the numbers in the order of the scan, then the low ones that fill free places, without those that the gate refused. `null` when the scan did
   not run, as in a turn of a [group](#the-groups-of-a-failed-batch). A batch takes the first eight.
 - `left_out`: each reason with its numbers. The reason of one that the gate refused is the code.
-- `scan_cut`: `inspection_limit` when one was not read, else `null`.
+- `scan_cut`: why the scan ended before all were read. `inspection_limit`: 16 reads. `batch_full` and `clock`: see [the overtake](#the-overtake). Else `null`.
 - `reason`: why no batch opened. `main_red`: on a red base branch no batch opens and nothing is read, also
-  for a recovery. `active_not_batchable`: see [before a mark](#before-a-mark). `too_few_ready`: less than two. `base_unknown`: the listing does not show the base, and
+  for a recovery. `active_not_batchable`: see [before a mark](#before-a-mark). `too_few_ready`: less than two, or for an [overtake](#the-overtake) less than three. `base_unknown`: the listing does not show the base, and
   the first base in the reads of the ready ones is absent or damaged. `solo_turn`: one gets the
   [turn alone](#the-turn-alone). `split_suspect_alone`: the failed member of a group goes to the election.
-  `gate_refused`: see [the open](#the-open). A code: this code ended the pass, also after the open, or refused the batch. `null`: a batch opened.
+  `gate_refused`: see [the open](#the-open). The [overtake](#the-overtake) has more reasons. A code: this code ended the pass, also after the open, or refused the batch. `null`: a batch opened.
 
 ### A parked one with a new head
 
@@ -245,7 +245,7 @@ and nobody gets the [turn alone](#the-turn-alone), low ones can fill the places 
 its order until the group has eight, but at most 10, and no new one after 30 seconds. One that has no reason of the table goes to the end of
 `ready`. Each other one stays `low_withheld`. A stop code ends the pass, and there is no decision.
 
-Low ones never count for the two that a batch needs. One that the gate refuses leaves alone. When no batch opens, none of them gets the
+Low ones never count for the two that a batch needs, or for the three of an [overtake](#the-overtake). With less than three, that one reads no low ones. One that the gate refuses leaves alone. When no batch opens, none of them gets the
 turn. A group of a failed batch gets no low one.
 
 ### The refresh ahead
@@ -260,7 +260,7 @@ The first row that fits decides. After a halt none of them applies.
 | After the [open](#the-open) | Effect |
 | --- | --- |
 | the gate refused the first one of the group that the queue asked for first, with `PR_REVIEW_NOT_APPROVED`, and one more read shows a [successful run on an older base](queue-evidence.md#functions) | [`refresh`](executor-operations.md#a-refresh) for this one: only a new base cures its approval |
-| a batch opened | `refresh` for the one that the scan kept |
+| a batch opened, or an [overtake](#the-overtake) opened none in its last row | `refresh` for the one that the scan kept |
 | no batch opened, no pull request is active, the one that was first has the priority high now, and the kept one is before it in the queue | The kept one gets the priority high too. The election still takes the one that is more ready |
 
 One turn makes one refresh at most, together with the one of the [active pull request](queue-active.md#the-refresh) and of a [waiting claim](#the-claim-of-a-waiting-one). It counts
@@ -345,11 +345,44 @@ next run goes on. No person must act.
 
 In a turn that looked for a batch before the election, the first read does not look again.
 
+## The overtake
+
+An active pull request can wait a long time while others are ready. `overtake_row` in `merge_guard/queue_coalesce.py` runs after
+the [active step](queue-active.md). With `coalesce` it can open a batch that passes the active one. It uses the read of that step.
+It does nothing when no pull request is active, or after the end of the turn. The first row that fits decides. All but the last give the `reason`:
+
+| The active pull request | Effect |
+| --- | --- |
+| could not be read | Nothing: `active_unreadable` |
+| is on a [red base branch](queue-election.md#a-red-base-branch) | Nothing: `main_red` |
+| does not wait for CI, for a review or after a refused merge; or the queue looked for a batch before the election of this turn; or the base in the listing is absent; or a staging pull request is there | Nothing: `no_overtake`, or the reason of the earlier try |
+| got its mark in this turn | Nothing: `candidate_marked` |
+| is a merge candidate: its full CI run would be lost | Nothing: `full_run_active` |
+| had such a scan less than 300 seconds ago | Nothing: `scan_throttled` |
+| is in `serial_due`, or is a suspect | Nothing: `active_owed` or `active_suspect` |
+| waits while `serial_due` names another one | One read of that one. A `serial_due` that the [clean-up](#the-clean-up) would drop goes first and does not count. A requested change removes `serial_due`, and the queue goes on. Else no scan: `debt` |
+| is any other one | [Scan](#the-scan), and [open](#the-open) a batch when three or more others are ready |
+
+A try [before a mark](#before-a-mark) does not count: when the gate refused that mark and the pull request still waits, the queue scans again.
+
+`scanned` in the [active record](queue-state.md#active) gets the time before the first read and is saved, so a run that stops in the scan
+counts too. The active one is not read again and is in no list of the decision. The scan ends at 16 reads, at eight ready ones, or before the first read
+that would start after 60 seconds. Nobody gets the [turn alone](#the-turn-alone).
+
+When the batch opens, the active record ends and `serial_due` gets its number. So the active one is the first in the next batch when it is ready.
+The refusals of [the open](#the-open) have these differences:
+
+- Each member that a refusal names leaves the group. When less than three are left, no batch opens: `too_few_ready`.
+- The active one keeps the turn when no batch opens. The result of a refusal without a name is on it.
+- No other pull request gets the turn or the priority high.
+
+The queue starts no review, and the wait for one has no time limit. So a pull request that nobody reviews keeps the turn until a batch passes it or its state changes.
+
 ## The open
 
 `merge_guard/queue_coalesce.py` asks for one batch with `batch_open`, for a [group](#the-groups-of-a-failed-batch) or
 when the scan gives no `reason` and nobody gets the turn alone. It sends the first eight ready ones, in their order, and
-the base. The first of all has the turn. [Low ones](#low-ones-in-the-free-places) are the last, and "others" and "left" below do not count them.
+the base. The first of all has the turn. For an [overtake](#the-overtake) three must be ready, the active one keeps the turn, and other rules apply to a refusal. [Low ones](#low-ones-in-the-free-places) are the last, and "others" and "left" below do not count them.
 
 After `ok` `true` the record is saved before anything else happens. The turn ends, with at most one [refresh ahead](#the-refresh-ahead). When the one with the
 turn is not in the batch, `serial_due` gets its number, but an older `serial_due` stays. So it is the first in the
@@ -407,13 +440,13 @@ A code that a later pass cannot end alone is also in `error` of the summary, and
 git or the lock at the [open](#the-open). The log has `batch_halted` with the code, `batch_ci_run` with a new
 run, `serial_due_dropped` with the reason (also `changes_requested`), and `batch_aborted` with the reason
 `closed`, `main_moved`, `base_mismatch`, `rebuild:CODE`, `merge_refused:CODE`, `red_ci`, `ci_stalled` or
-`rerun_refused:CODE`. `batch_opened` has the members, and `batch_fallback` says why the election got the turn: `disabled`, `head_pr_rejected` when the one
-with the turn was refused last or left the group, else `insufficient_members`. Both have the refused members
-in `dropped`. A halt at the open has the name of the refusal. An abort that leaves the branch is a warning,
+`rerun_refused:CODE`. `batch_opened` has the members, and in `passed` the active one that it passed. `batch_fallback` says why the election got the turn: `disabled`, `head_pr_rejected` when the one
+with the turn was refused last or left the group, else `insufficient_members`. For an [overtake](#the-overtake) it is `batch_skipped`, with `disabled` or `insufficient_members`. All three have the refused members
+in `dropped`. `batch_scan_cut` says that a scan ended after 60 seconds, with the number of reads and of ready ones. A halt at the open has the name of the refusal. An abort that leaves the branch is a warning,
 because no later pass removes it.
 
 `park_released` has the reason and the two heads of a park that [ended early](#a-parked-one-with-a-new-head).
-`refresh_ahead` has the `point` (`after_batch`, `refused`, or `queued` for a [waiting claim](#the-claim-of-a-waiting-one)), the old head, the base, the `head` of the answer, and the `code` or `null`.
+`refresh_ahead` has the `point` (`after_batch`, `refused`, `overtake` when no batch passed the active one, or `queued` for a [waiting claim](#the-claim-of-a-waiting-one)), the old head, the base, the `head` of the answer, and the `code` or `null`.
 
 `batch_rerun` says that a rerun started. After the abort of a [red or slow batch](#a-red-or-slow-batch) comes one of these
 warnings: `batch_bisected` with the two groups, `suspect_red` with the count, `batch_parked`, or `suspect_requeued` when
