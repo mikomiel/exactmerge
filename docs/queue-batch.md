@@ -215,6 +215,10 @@ A high one goes before the refused member when it can still land: it is ready, o
 queue reads each high one again for this, and a stop code of such a read halts. A refused member that is high
 itself waits for nobody.
 
+A hold, a draft or a park counts when the listing or the row shows it. When only this new read shows a hold, or that the
+pull request is a draft, closed or merged, that high one still goes first in this run. This changes only the order: the
+election checks the same evidence, and no pull request merges by it.
+
 Known risk: a refusal does not prove that nothing was written. After `PUBLISH_PUSH_FAILED` or `PR_CREATE_FAILED` a
 branch or a staging pull request can stay, and the election can merge one pull request alone in the same turn. That
 merge has its own evidence. The queue never merges the staging pull request that is left: the next run in a free

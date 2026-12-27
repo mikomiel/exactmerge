@@ -186,7 +186,9 @@ def test_the_one_with_the_turn_that_is_left_out_goes_first_in_the_next_batch(row
     ([refused("EXAMPLE", 2)], {"numbers": (1, 2)}, 1, 1),
     ([refused("EXAMPLE", 1), refused("EXAMPLE", 2)], {}, 2, 2),
     ([refused("STAGING_BATCH_DISABLED", 2)], {}, 1, 1),
-    # A high one that is ready or only waits goes before the refused head.
+    # A high one that is ready or only waits goes before the refused head, also when only the new read shows a hold or its end.
+    *[([refused("EXAMPLE", 3)], {"row": {"serial_due": 3}, "high": (4,), "numbers": (1, 2, 3, 4), "reads": {4: {**UNREADY, **seen}}}, 2, None)
+      for seen in ({"queue_hold": True}, {"renovate_hold": "renovate_major"}, {"pr_state": "merged"})],
     ([refused("EXAMPLE", 3)], {"row": {"serial_due": 3}, "high": (2,)}, 2, None),
     ([refused("EXAMPLE", 3)], {"row": {"serial_due": 3}, "high": (4,), "numbers": (1, 2, 3, 4), "reads": {4: UNREADY}}, 2, None),
     ([refused("EXAMPLE", 3)], {"row": {"serial_due": 3}, "high": (3, 2)}, 1, 3),

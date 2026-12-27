@@ -33,7 +33,7 @@ class TurnRules:
     evidence: EvidenceRules = field(default_factory=EvidenceRules)
     stop_codes: frozenset[str] = STOP_CODES
     executor_login: str | None = None
-    #: ``off``, ``coalesce``, or ``drain``: follow a batch and open none. A recorded batch is always followed.
+    #: ``off``; ``drain``: follow a batch and open none; ``coalesce``: open batches too. A recorded batch is always followed.
     batching: str = "off"
 
     def __post_init__(self) -> None:
