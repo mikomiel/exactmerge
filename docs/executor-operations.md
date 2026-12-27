@@ -136,7 +136,8 @@ job numbers. `rerun_started` names the jobs of a rerun that started before a ref
 [red](queue-election.md#a-red-base-branch): give them only for a run of its head that failed.
 
 Set `recovery_action` to `operator` only for a review that ended without a result and that
-only a person can start again. Any other value [parks nothing](queue-election.md#requested-changes).
+only a person can start again. Any other value [parks nothing](queue-election.md#requested-changes). Set it to `wait` while a review of this head runs, also one that another
+process started: only this value or a failed call stops the [release](queue-batch.md#the-release) of a pull request that waited too long.
 
 In the answer of `queue_status`, `published` maps the pull request number as a string to a
 `[head, description]` pair, or to `None` for a write that is not proven. An absent key

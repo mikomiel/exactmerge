@@ -1,4 +1,4 @@
-"""A batch passes an active pull request that waits: never one that must land first, and no scan that costs too much."""
+"""A batch passes an active pull request that waits, or ends its turn: never one that must land first, and no scan that costs too much."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from test_queue_coalesce import (
     ACTIVE,
     BASE,
     BRANCH,
+    HEAD,
     HIGH,
     OTHER,
     PARK,
@@ -39,11 +40,12 @@ RUNS = {"ci_state": "pending", "ci_run_conclusion": None, "blocking_reason": "CI
 CHANGES = {"blocking_reason": "PR_REVIEW_CHANGES_REQUESTED", **WAITS}
 RED = {"red": True, "labels": {"1": ["recovery"]}, "queue_label_events": {"1": {"recovery": {"actor": "owner", "added": True}}}}
 MARKED = WAITS | {"merge_candidate": True}
+NOT_OFFERED = object()
 
 
 def turn_of(*answers, read=WAITS, reads=None, row=None, since=NOW - 1, numbers=(1, 2, 3, 4), high=(), batching="coalesce", red=False, withheld=(),
-            refresh=None, merge=None, save=None, clock=lambda events: NOW, ended=False, stop=False, free=False, **listed):
-    """One turn of all steps, with number 1 active. ``read`` is its read, and ``reads`` has those of the others."""
+            attempt=NOT_OFFERED, refresh=None, merge=None, save=None, clock=lambda events: NOW, ended=False, full=None, reason=None, stop=False, free=False, missing=(), **listed):
+    """One turn of all steps, with number 1 active. ``read`` is its read, ``reads`` has those of the others, and ``full`` what only ``inspect`` shows."""
     events, left, raised, stopped, past, before = [], list(answers), None, None, 0, None
 
     def inspect(kind):
@@ -52,7 +54,7 @@ def turn_of(*answers, read=WAITS, reads=None, row=None, since=NOW - 1, numbers=(
             given = read if pr == 1 else (reads or {}).get(pr, {})
             if isinstance(given, list):  # it has one value for each read
                 given = given[min(events.count((kind, pr)), len(given)) - 1]
-            return {**READY, **given}
+            return {**READY, **given, **((full or {}).get(pr, {}) if kind == "inspect" else {})}
         return answer
 
     def batch_open(_, prs, base):
@@ -65,17 +67,26 @@ def turn_of(*answers, read=WAITS, reads=None, row=None, since=NOW - 1, numbers=(
     def write(kind, answer):
         return lambda _, pr, *args: events.append((kind, pr, *args)) or answer
 
+    def review_attempt(_, pr, inspected):
+        assert (pr, inspected["head_sha"]) == (1, HEAD)
+        events.append(("review", pr))
+        if isinstance(attempt, Exception):
+            raise attempt
+        return attempt
+
     gate = SimpleNamespace(**{**dict.fromkeys(_OPERATIONS, pytest.fail), "batch_open": batch_open, "batch_merge": pytest.fail, "batch_abort": pytest.fail,
                               "inspect": inspect("inspect"), "inspect_batch_candidate": inspect("scan"),
                               "merge": write("merge", merge or refused("PR_MERGE_FAILED")), "mark_candidate": write("mark", {"ok": True, "changed": True}),
                               "refresh": write("refresh", refresh or {"ok": True, "head_sha": OTHER})})
+    if attempt is not NOT_OFFERED:
+        gate.review_attempt = review_attempt
     listed = {"main_head_sha": BASE, "head_refs": {}, "labels": {str(pr): ["queue/high"] if pr in high else [] for pr in numbers},
               "queue_label_events": {str(pr): HIGH for pr in high}, **listed}
     facts = listing_facts(listed, list(numbers), QueueRules("owner", recovery_label="recovery"))
     row = deepcopy({"active": {**ACTIVE, "run": [7, 1], "wait_since": since, **(row or {}).get("active", {})}, "parked": {}, **{k: v for k, v in (row or {}).items() if k != "active"}})
     if free:
         row["active"] = None
-    order, saved = sorted(numbers, key=facts.priorities.get), []
+    order, saved = sorted({*numbers} - {*missing}, key=facts.priorities.get), []
     turn = RepositoryTurn("example", CheckedOperations(gate, batching=True), lambda: clock(events), TurnRules(EvidenceRules(True), batching=batching),
                           queued=sorted(numbers, key=facts.priorities.get), base_red=red, base_head=listed["main_head_sha"], withheld={*withheld}, sleep=lambda seconds: None)
     given = {"open_prs": frozenset(numbers), "save": save or (lambda: saved.append(deepcopy(row)) or events.append("save"))}
@@ -83,7 +94,7 @@ def turn_of(*answers, read=WAITS, reads=None, row=None, since=NOW - 1, numbers=(
         for step in (batch_row, elect_row, active_row):
             assert not step(turn, row, facts, order, **given)
         before, past, turn.ended = deepcopy(row), len(events), turn.ended or ended
-        turn.summary["authority_integrity_failed"] = stop
+        turn.active_reason, turn.summary["authority_integrity_failed"] = reason or turn.active_reason, stop
         stopped = overtake_row(turn, row, facts, order, **given)
     except (Unusable, OSError, QueueStateError) as exc:
         raised = exc
@@ -222,10 +233,70 @@ def test_a_refusal_gives_nobody_the_turn(caplog):
         assert lost.raised and lost.turn.ended and lost.active == 1 and lost.calls[-1][0] == "open"
 
 
-@pytest.mark.parametrize("options", [{"numbers": (1, 2, 3)}, {"read": MARKED}, {"row": {"serial_due": 1}}, {"row": {"serial_due": 3}}, {"row": {"pending_splits": [[1]]}}], ids=str)
-def test_one_that_nobody_reviews_keeps_the_turn(options):
+@pytest.mark.parametrize(("since", "active"), [(LATE, None), (LATE + 1, 1)])
+def test_one_that_nobody_reviews_loses_the_turn_after_an_hour(since, active, caplog):
+    caplog.set_level(logging.INFO)
+    seen = turn_of(numbers=(1, 2, 3), reads={2: WAITS}, since=since)
+    assert (seen.active, seen.row["parked"], seen.turn.ended, seen.stopped, seen.decision) == (active, {}, False, False, "too_few_ready")
+    assert ("automerge: example#1 released after 3600s without a review, #3 can go" in caplog.messages) == (active is None)
+    if active is None:
+        assert (seen.turn.active_reason, seen.order[0], seen.saved[-1], "clear_candidates" in seen.row) == ("-", 3, seen.row, False)
+    ahead = turn_of(numbers=(1, 2, 9), reads={9: {"refresh_first": True, **WAITS}}, since=since)
+    assert (ahead.active, ahead.refreshed) == (active, [] if active is None else [9])
+    assert turn_of(since=since).batch == [2, 3, 4]  # a batch comes first
+    moved = turn_of(numbers=(1, 2), row={"active": {"progress": ["CI_RUN_QUEUED", NOW - 1]}}, since=since)
+    assert moved.active == 1  # its CI did something in this hour
+
+
+@pytest.mark.parametrize("reason", ["waiting_ci", "merging"])
+def test_only_the_wait_for_a_review_can_end_so(reason):
+    assert turn_of(numbers=(1, 2), since=LATE, reason=reason).active == 1
+
+
+@pytest.mark.parametrize(("attempt", "active"), [
+    ({"ok": True, "recovery_action": None}, None), ({"ok": True, "recovery_action": "none"}, None), ({"ok": True, "recovery_action": "wait"}, 1),
+    (refused("X"), 1), (OSError("lost"), 1), (QueueStateError("X"), 1), ({"ok": 1}, 1)], ids=str)
+def test_no_release_while_a_review_can_run(attempt, active):
+    seen = turn_of(numbers=(1, 2), since=LATE, attempt=attempt)
+    assert (seen.active, seen.calls[-1]) == (active, ("review", 1))
+    assert (seen.raised, seen.turn.ended) == (attempt if isinstance(attempt, QueueStateError) else None, False)
+
+
+@pytest.mark.parametrize(("options", "reason", "due"), [
+    ({"row": {"serial_due": 1}}, "active_owed", 1), ({"row": {"serial_due": 3}}, "debt", 3), ({"row": {"pending_splits": [[1]]}}, "active_suspect", None),
+    ({"read": MARKED}, "full_run_active", None)], ids=str)
+def test_a_release_for_what_no_batch_can_pass(options, reason, due):
     seen = turn_of(**options, since=LATE)
-    assert (seen.active, seen.asked, seen.turn.ended, seen.row["parked"], seen.order[0]) == (1, [], False, {}, 1)
+    assert (seen.asked, seen.active, seen.decision, seen.row.get("serial_due")) == ([], None, reason, due)
+    assert seen.row.get("clear_candidates") == ([1] if reason == "full_run_active" else None)
+    assert seen.scanned[-3:] == [2, 3, 4] or due
+    for others in ({"missing": (2,)}, {"row": {"serial_due": 2, "pending_splits": [[2]]}}):  # with no turn, or never alone
+        assert turn_of(numbers=(1, 2), since=LATE, **others).active == 1
+
+
+@pytest.mark.parametrize("read", [{"ci_accepted_profile": "checks/c2"}, {"ci_state": "pending", "ci_review_accepted": True}], ids=str)
+def test_a_full_run_that_is_not_proven_keeps_the_turn(read):
+    seen = turn_of(read=MARKED | read, since=LATE)
+    assert (seen.events, seen.active, seen.decision) == ([], 1, "full_run_active")
+
+
+@pytest.mark.parametrize(("options", "active", "inspected"), [
+    ({"high": (1,), "full": {2: {"merge_eligible": True}}}, None, [2]), ({"high": (1,)}, 1, [2]),  # it still needs its own full run
+    ({"high": (1,), "row": {"serial_due": 1, "pending_splits": [[2]]}, "numbers": (1, 2, 3), "full": {3: {"merge_eligible": True}}}, None, [3]),
+    ({"high": (1, 2)}, None, []), ({}, None, [])], ids=str)
+def test_a_high_one_gives_the_turn_only_to_one_that_can_go(options, active, inspected):
+    seen = turn_of(**{"numbers": (1, 2), "since": LATE, **options})
+    assert (seen.active, [event[1] for event in seen.calls if event[0] == "inspect"]) == (active, inspected)
+
+
+def test_a_stop_code_of_the_one_that_can_go_ends_the_turn():
+    seen = turn_of(numbers=(1, 2), since=LATE, high=(1,), full={2: refused("INTERNAL_ERROR")})
+    assert (seen.stopped, seen.turn.ended, seen.active, seen.results) == (True, True, 1, [(2, "INTERNAL_ERROR")])
+
+
+def test_a_low_one_does_not_get_the_turn():
+    low = turn_of(refused("EXAMPLE", 2), numbers=(1, 2, 3, 4, 5), high=(1,), withheld=(5,), full={5: {"merge_eligible": True}}, since=LATE)
+    assert (low.asked, low.active, [event[1] for event in low.calls if event[0] == "inspect"]) == ([[2, 3, 4, 5]], 1, [3, 4])
 
 
 def test_a_scan_to_pass_ends_at_a_full_batch_or_after_a_minute(caplog):

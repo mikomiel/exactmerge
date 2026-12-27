@@ -134,7 +134,7 @@ with the usage message of `argparse` and no JSON.
    the branch, [mark](queue-active.md#the-mark) it or [merge](queue-active.md#the-merge) it. The
    rehearsal does not wait between the reads after a refresh. One run makes one election at most,
    so a park or a merge leaves the turn free until the next run. With `coalesce`, a batch can then [pass](queue-batch.md#the-overtake) one that
-   still waits.
+   still waits, or it can [lose the turn](queue-batch.md#the-release).
 
 6. **Renew** the outdated claim of a pull request that [waits](queue-batch.md#the-claim-of-a-waiting-one) behind an active one or
    a batch, with `coalesce` only. One run makes one read here, and one refresh at most in all steps.

@@ -1,7 +1,7 @@
 """Open one batch of the pull requests that are ready, without those that the gate refuses.
 
 ``before_mark`` tries this for the active pull request before its own full CI run. ``overtake_row`` lets a larger
-batch pass an active one that waits.
+batch pass an active one that waits, or ends the turn of one that nobody reviews.
 
 A group of a failed batch comes first, and alone. Then come those that the scan found ready, or the
 turn of one that a batch does not help. After the open, or a refusal that a refresh can cure, one stale
@@ -16,8 +16,10 @@ import logging
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
+from .operations import NOT_OFFERED
 from .policy import Unusable
 from .queue_batch import (
+    CI_WAIT_SECONDS,
     _drop_dead_due,
     _drop_due,
     _halt,
@@ -27,6 +29,7 @@ from .queue_batch import (
     _suspects,
 )
 from .queue_evidence import TERMINAL_FAILURE_CONCLUSIONS, mark_needed, refresh_eligible
+from .queue_holds import queue_candidate_clear
 from .queue_order import PRIORITY_HIGH, ListingFacts
 from .queue_parks import CLAIM_ERROR_CODES, park_record
 from .queue_scan import (
@@ -38,8 +41,10 @@ from .queue_scan import (
     no_scan,
     unready_reason,
 )
-from .queue_state import _BATCH, BATCH_MEMBERS, SHA
+from .queue_state import _BATCH, BATCH_MEMBERS, SHA, stall_since
 from .queue_turn import STOP_CODES, RepositoryTurn, failure_record
+
+LOGGER = logging.getLogger(__name__)
 
 #: How many others a batch needs to pass the active pull request, without the low ones.
 MIN_PASSING = 3
@@ -170,10 +175,11 @@ def coalesce(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, num
 
 
 def _open_scanned(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int], base: str,
-                  stale: Stale | None, *, open_prs: Collection[int], save: Callable[[], None]) -> bool:
+                  stale: Stale | None, *, open_prs: Collection[int], save: Callable[[], None], late: bool = False) -> bool:
     """Open a batch of the scan and of low ones, then perhaps refresh one ahead. True for an integrity stop.
 
-    An active pull request that is not ready only waits, and a larger batch passes it.
+    An active pull request that is not ready only waits, and a larger batch passes it. When none opens and it is
+    ``late``, it can lose the turn.
     """
     decision, active = turn.batch_decision, row["active"]
     first, passing = next(iter(decision["ready"]), None), _passing(row, decision["ready"])
@@ -184,6 +190,10 @@ def _open_scanned(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts
     opened = row.get("batch") is not None
     if turn.ended and not opened:
         return stopped
+    if late and not opened:
+        stopped = _release_unreviewed(turn, row, facts, numbers, [pr for pr in decision["ready"] if pr not in low], save)
+        if stopped or row["active"] is None:
+            return stopped
     point = "after_batch" if opened else "overtake" if passing else "refused"
     if first in decision["left_out"].get("PR_REVIEW_NOT_APPROVED", ()):
         read = turn.inspect_candidate(first)
@@ -383,8 +393,9 @@ def overtake_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts,
                  open_prs: Collection[int], save: Callable[[], None]) -> bool:
     """Let one batch pass the active pull request while it waits. True for an integrity stop.
 
-    No batch passes one that must land first or alone: the base would move under it each time. ``scanned`` limits
-    how often the wait costs a scan.
+    One that waited too long for a review can lose the turn too. Then ``row`` has no active record and
+    ``turn.ended`` is not set, so another one can be elected. No batch passes one that must land first or alone:
+    the base would move under it each time. ``scanned`` limits how often the wait costs a scan.
     """
     active, read = row["active"], turn.active_read
     if active is None or turn.ended or turn.rules.batching != "coalesce" or turn.summary["authority_integrity_failed"]:
@@ -401,37 +412,80 @@ def overtake_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts,
     if any(item["pr"] == pr and item.get("reason") == "PR_CANDIDATE_MARKED" for item in turn.summary["results"]):
         decision["reason"] = "candidate_marked"  # its full run has just started
         return False
+    late = turn.active_reason == "waiting_review" and turn.now() - stall_since(active) >= CI_WAIT_SECONDS
+    blocked = None
     if read.get("merge_candidate") is True:
-        decision["reason"] = "full_run_active"
-        return False
+        decision["reason"] = blocked = "full_run_active"
+        # That run can come before the review. After it is green, the mark protects no run.
+        if not (late and read.get("ci_state") == "green"
+                and read.get("ci_accepted_profile") == turn.rules.evidence.full_profile):
+            return False
     if (last := active.get("scanned")) is not None and 0 <= turn.now() - last < PASSING_SCAN_EVERY:
         decision["reason"] = "scan_throttled"
         return False
     _drop_dead_due(turn, row, facts, open_prs, save)
     due = row.get("serial_due")
     if due == pr or pr in _suspects(row):
-        decision["reason"] = "active_owed" if due == pr else "active_suspect"
-        return False
+        decision["reason"] = blocked = "active_owed" if due == pr else "active_suspect"
+        if not late:
+            return False
     active["scanned"] = turn.now()
     save()  # a scan that a crash ends counts too
-    if due is not None:  # nobody is elected now, so only this read can end the debt
+    if due is not None and not blocked:  # nobody is elected now, so only this read can end the debt
         owed = turn.inspect_candidate(due)
         if _stops_at(turn, due, owed):
             return True
         if owed.get("ok") is True and owed.get("blocking_reason") == "PR_REVIEW_CHANGES_REQUESTED":
             _drop_due(turn, row, save, "changes_requested")
         else:
-            decision["reason"] = "debt"
-            return False
+            decision["reason"] = blocked = "debt"
+            if not late:
+                return False
     turn.batch_decision, reads = None, {}
     stop, _, stale = _scan(turn, row, facts, save, reads)
     if stop is not None:
         return _halt(turn, *stop)
     decision = turn.batch_decision
-    decision["reason"] = None
+    decision["reason"] = blocked
     if decision["scan_cut"] == "clock":
         _log(turn, "batch_scan_cut", logging.INFO, head_pr=pr, inspected=len(reads), ready=len(decision["ready"]))
-    return _open_scanned(turn, row, facts, numbers, turn.base_head, stale, open_prs=open_prs, save=save)
+    if blocked:
+        return _release_unreviewed(turn, row, facts, numbers, decision["ready"], save)
+    return _open_scanned(turn, row, facts, numbers, turn.base_head, stale, open_prs=open_prs, save=save, late=late)
+
+
+def _release_unreviewed(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int],
+                        ready: list[int], save: Callable[[], None]) -> bool:
+    """End the turn of the active pull request for one of ``ready``. True for an integrity stop.
+
+    It is no park, and ``serial_due`` stays. A high one gives the turn only to another high one, or to one that can
+    merge now: the election would take the high one again.
+    """
+    active, priorities = row["active"], facts.priorities | turn.priorities
+    high = priorities[active["pr"]] == PRIORITY_HIGH
+    for pr in ready:
+        if not _eligible(row, facts, numbers, pr):
+            continue
+        if not high or priorities[pr] == PRIORITY_HIGH:
+            break
+        read = turn.inspect(pr)
+        if _stops_at(turn, pr, read):
+            return True
+        if _lands_now(turn, read):
+            break
+    else:
+        return False
+    attempt = turn.review_attempt(active["pr"], turn.active_read)
+    # A review can run in another process. A question that failed does not show that none runs.
+    if attempt.get("recovery_action") == "wait" or attempt.get("ok") is not True and attempt.get("code") != NOT_OFFERED:
+        return False
+    LOGGER.info("automerge: %s#%s released after %ds without a review, #%s can go",
+                turn.name, active["pr"], turn.now() - stall_since(active), pr)
+    queue_candidate_clear(turn, row, active["pr"], turn.active_read)
+    row["active"], turn.active_reason = None, "-"
+    _give_turn(turn, numbers, pr)
+    save()
+    return False
 
 
 def _rotate(row: dict[str, Any], group: list[int], save: Callable[[], None]) -> None:
