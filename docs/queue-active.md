@@ -8,7 +8,7 @@ branch, [mark](#the-mark) or [merge](#the-merge) the pull request, and ask the g
 
 It does nothing after an earlier step ended the turn, while the row has a `batch`, or when the listing cannot show the
 [branches](queue-order.md#the-listing). Then the active record stays as it is, and its times go
-on. So no later refresh, mark or merge can follow in that pass.
+on. So no later refresh, mark or merge of it can follow in that pass.
 
 While only a [recovery](queue-election.md#a-red-base-branch) can have the turn, any other active
 pull request loses it without a read. The step tries one time to clear the candidate mark, and a
@@ -137,7 +137,8 @@ that cannot read the pull request at its start, or finds that it waits for a rev
 ## The refresh
 
 The step calls [`refresh`](executor-operations.md#a-refresh) with the head and base of its read. One turn makes one call
-at most, also when the call fails. A [refresh ahead](queue-batch.md#the-refresh-ahead) counts too. There are two kinds.
+at most, also when the call fails. A [refresh ahead](queue-batch.md#the-refresh-ahead) counts too. When this step makes no call, the claim of a [waiting one](queue-batch.md#the-claim-of-a-waiting-one)
+can get the refresh. There are two kinds.
 
 | Kind | When | Limit |
 | --- | --- | --- |

@@ -71,7 +71,7 @@ One JSON object.
 | `stopped` | `true` after an integrity stop |
 | `results` | the result records, in the order they came |
 | `elected` | only after an election: a list with `{pr, tier}` ([readiness](queue-election.md#who-wins)) |
-| `error` | only after a [batch](queue-batch.md#results-and-log) step halted with a code that it does not try again by itself, or met a fault at the open. Such a code can need a person. After an abort in the same turn, `BATCH_ORPHAN_UNTRUSTED` is here too, but it needs no person: the listing is older than the abort, and the next pass goes on |
+| `error` | only after a [batch](queue-batch.md#results-and-log) step halted with a code that it does not try again by itself, or met a fault at the open, or after the read of step 6 gave a stop code. Such a code can need a person. After an abort in the same turn, `BATCH_ORPHAN_UNTRUSTED` is here too, but it needs no person: the listing is older than the abort, and the next pass goes on |
 | `batch_decision` | only when the [batch scan](queue-batch.md#the-scan), a [group](queue-batch.md#the-groups-of-a-failed-batch) or the try [before a mark](queue-batch.md#before-a-mark) made a decision: who is ready, why each other one is not, and why no batch opened |
 | `operations` | the writes, each with `operation` and its arguments. `pr` is there for a write to one pull request |
 | `messages` | the log lines of the run, in order |
@@ -96,7 +96,7 @@ with the usage message of `argparse` and no JSON.
    `RERUN_NOT_RED` stops the next question. Without a usable `main_head_sha`, the step asks
    and stores nothing. Each answer and each error is only logged: the step adds no result
    record and does not stop the turn. An absent member is silent. An answer can show a
-   [red base branch](queue-election.md#a-red-base-branch), which limits steps 4 and 5.
+   [red base branch](queue-election.md#a-red-base-branch), which limits steps 3 to 6.
 
 2. **Prepare** the row from the listing. The [staging](queue-election.md#staging) pull
    requests leave the turn first. Then, in this order:
@@ -119,7 +119,7 @@ with the usage message of `argparse` and no JSON.
    runs the [groups](queue-batch.md#the-groups-of-a-failed-batch) of a failed batch or [scans](queue-batch.md#the-scan), and can
    [open](queue-batch.md#the-open) a batch. The listing key `head_shas` can [end a park](queue-batch.md#a-parked-one-with-a-new-head) here, and one
    [refresh ahead](queue-batch.md#the-refresh-ahead) can follow the open or its refusal. When it keeps, merges or opens a batch or halts,
-   steps 4 and 5 do nothing. After a refusal of an open that [names no member](queue-batch.md#the-open), the log has
+   steps 4 and 5 do nothing, but step 6 can run. After a refusal of an open that [names no member](queue-batch.md#the-open), the log has
    `batch_halted` too, but steps 4 and 5 run. Step 5 can also open a batch, [before a mark](queue-batch.md#before-a-mark).
 
 4. **Elect** the next active pull request, when the row has none. The
@@ -134,18 +134,21 @@ with the usage message of `argparse` and no JSON.
    rehearsal does not wait between the reads after a refresh. One run makes one election at most,
    so a park or a merge leaves the turn free until the next run.
 
-6. **Publish** the [queue status](queue-status.md) of the queued order, with the active
+6. **Renew** the outdated claim of a pull request that [waits](queue-batch.md#the-claim-of-a-waiting-one) behind an active one or
+   a batch, with `coalesce` only. One run makes one read here, and one refresh at most in all steps.
+
+7. **Publish** the [queue status](queue-status.md) of the queued order, with the active
    reason `-` and no eligible reasons. The order is made when step 2 starts. A pull request
    that step 2 gave no turn is not in it and keeps its published record. One that the
    election could not read stays in the published order. One that step 4 or 5 found draft,
    closed or merged leaves it, but not one with a park that did not change. An integrity stop
-   in step 2, 3, 4 or 5 skips this step. It adds no result record.
+   in step 2, 3, 4, 5 or 6 skips this step. It adds no result record.
 
 ## Result records and stop codes
 
 A result record is `{pr, outcome, reason, code, claim_error, authority_integrity_failed}`.
 The last three are present only when they apply. Steps 4 and 5 can add `hold_reason`,
-`comment_rereview` and the keys of `review_attempt` and `rerun_lost`, and step 5 `refresh_refused` and `detail`. After a refresh the `outcome` is
+`comment_rereview` and the keys of `review_attempt` and `rerun_lost`, step 5 `refresh_refused` and `detail`, and step 6 `refresh_refused`. After a refresh the `outcome` is
 `refreshed`, with the `head_sha` of the answer. It has a `reason` only for a stop code of a read or of the mark after it.
 When the try of a batch before that mark opened a batch or halted, there is no record of the refresh. After a merge it is
 `merged`, with the [approval keys](queue-active.md#what-it-reads) of the read. A member of a merged

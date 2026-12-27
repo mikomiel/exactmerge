@@ -20,12 +20,13 @@ With `coalesce`, the queue does not ask for the merge of one member of a failed 
 | --- | --- |
 | `off` | The default. A recorded batch is followed |
 | `drain` | Also, a staging pull request without a record stops the queue |
-| `coalesce` | As `drain`. On a [red base branch](queue-election.md#a-red-base-branch) only a recovery gets a turn. In a free turn the [groups](#the-groups-of-a-failed-batch) run, or else the [scan](#the-scan), and a batch can [open](#the-open). An active pull request tries a batch [before its mark](#before-a-mark) |
+| `coalesce` | As `drain`. On a [red base branch](queue-election.md#a-red-base-branch) only a recovery gets a turn. In a free turn the [groups](#the-groups-of-a-failed-batch) run, or else the [scan](#the-scan), and a batch can [open](#the-open). An active pull request tries a batch [before its mark](#before-a-mark). The claim of a [waiting one](#the-claim-of-a-waiting-one) can be renewed |
 
 ## The rules
 
 The first rule that fits decides. "Halt" and "wait" keep the record and end the turn: no pull
-request is elected, followed, refreshed, marked or merged. The status texts are still published.
+request is elected, followed, marked or merged. The claim of a [waiting one](#the-claim-of-a-waiting-one) can still be renewed,
+and the status texts are still published. A stop code ends the pass: then neither follows.
 
 | The step sees | Effect |
 | --- | --- |
@@ -254,7 +255,7 @@ Some pull requests cannot get a review before a refresh: `refresh_first` is `tru
 these that is not ready and has no `queue_hold`. Nothing else in the read stops the refresh of one with `refresh_first`. A parked one counts
 only when the read shows a new head or no head.
 
-The first row that fits decides. After a halt nothing is refreshed.
+The first row that fits decides. After a halt none of them applies.
 
 | After the [open](#the-open) | Effect |
 | --- | --- |
@@ -262,7 +263,7 @@ The first row that fits decides. After a halt nothing is refreshed.
 | a batch opened | `refresh` for the one that the scan kept |
 | no batch opened, no pull request is active, the one that was first has the priority high now, and the kept one is before it in the queue | The kept one gets the priority high too. The election still takes the one that is more ready |
 
-One turn makes one refresh at most, together with the one of the [active pull request](queue-active.md#the-refresh). It counts
+One turn makes one refresh at most, together with the one of the [active pull request](queue-active.md#the-refresh) and of a [waiting claim](#the-claim-of-a-waiting-one). It counts
 before the call, whatever comes of it. So the active one can wait for the next turn.
 
 [Before a mark](#before-a-mark), the first one of the group is the owed one when it is ready, and else the active one. So with an owed one
@@ -274,6 +275,32 @@ can ask again. For an outdated claim, `PR_REFRESH_NOT_ELIGIBLE` and `PR_CLAIM_UN
 `claim_unavailable`: its author must renew the claim. An answer with `ok` `true` that changes nothing gives a new refresh in
 each such turn. A `renovate_hold` in the read does not stop the refresh, and a [consent](queue-holds.md#consent) does not move
 with it: the next run asks if it still covers the head.
+
+### The claim of a waiting one
+
+An active pull request or a batch can keep the turn for a long time. An outdated claim behind it would be found only
+later. So with `coalesce`, `repair_row` in `merge_guard/queue_coalesce.py` runs after the step of the active pull request, also after a halt or a wait.
+It reads one waiting pull request in each turn, as the scan does. The read is not done when one of these is true:
+
+- there is no active pull request and no batch after the other steps. The next election or scan reads the queue,
+- the refresh of the turn is used, or a stop code ended the pass,
+- the listing cannot show the branches, or the turn is only for a [recovery](queue-election.md#a-red-base-branch),
+- nobody waits. The active one, the staging pull request, a member of the batch, a number in `pending_splits`, a draft, one that is held, parked or `low_withheld`, and one with no turn in this run do not count.
+
+The turns go round by number: the next one is the lowest number above `review_ahead` of the [state](queue-state.md), else the lowest
+of all. `review_ahead` then gets this number, whatever the read shows. The priority does not count, because a high one that waits would
+take each turn. The place is saved with a new park or with the texts, not before the read. A run that is cut off reads the same one
+again. A caller must save the row also after a stop code.
+
+A refresh follows only when the read has the claim error `PR_CLAIM_OUTDATED_HEAD` and no `queue_hold`. `refresh_first` alone is not enough.
+Without `refresh_first`, `mergeable` `false` or the `blocking_reason` `PR_REVIEW_CHANGES_REQUESTED` stops it too. With `refresh_first` `true`
+these two do not count, as in the scan: such a head needs a refresh before any review. No other value of the read stops it, also not
+`pr_state` or `renovate_hold`. So the gate must refuse a pull request that is closed or merged. The park and the consent are as for the
+[refresh ahead](#the-refresh-ahead). An answer with `ok` `true` that changes nothing gives a new refresh each time that the round comes
+back to this pull request.
+
+The refresh adds a [result record](queue-rehearsal.md#result-records-and-stop-codes), and an error is one too. The read adds a record only for a stop code. A
+stop code ends the pass. The status texts of the same run show a new park.
 
 ## The turn alone
 
@@ -386,7 +413,7 @@ in `dropped`. A halt at the open has the name of the refusal. An abort that leav
 because no later pass removes it.
 
 `park_released` has the reason and the two heads of a park that [ended early](#a-parked-one-with-a-new-head).
-`refresh_ahead` has the `point` (`after_batch` or `refused`), the old head, the base, the `head` of the answer, and the `code` or `null`.
+`refresh_ahead` has the `point` (`after_batch`, `refused`, or `queued` for a [waiting claim](#the-claim-of-a-waiting-one)), the old head, the base, the `head` of the answer, and the `code` or `null`.
 
 `batch_rerun` says that a rerun started. After the abort of a [red or slow batch](#a-red-or-slow-batch) comes one of these
 warnings: `batch_bisected` with the two groups, `suspect_red` with the count, `batch_parked`, or `suspect_requeued` when

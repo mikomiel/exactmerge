@@ -5,7 +5,8 @@
 A group of a failed batch comes first, and alone. Then come those that the scan found ready, or the
 turn of one that a batch does not help. After the open, or a refusal that a refresh can cure, one stale
 pull request is refreshed ahead of its review. The gate checks each member again. After an open with an
-unknown outcome the pass ends, so the queue never asks for a second batch. ``docs/queue-batch.md`` has the rules.
+unknown outcome the pass ends, so the queue never asks for a second batch. ``repair_row`` renews the claim of
+one that waits behind the active one or a batch. ``docs/queue-batch.md`` has the rules.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from .queue_scan import (
     Stale,
     fill_low,
     moved_parks,
+    needs_refresh_ahead,
     no_scan,
     unready_reason,
 )
@@ -36,6 +38,8 @@ _SHARED_FAULTS = frozenset({
     "ORIGIN_MAIN_INVALID", "REMOTE_HEAD_FAILED"})
 #: After one of these no member is to blame, and the turn ends.
 _NOBODY = STOP_CODES | _SHARED_FAULTS | {"EXPECTED_REFS_CHANGED"}
+#: The gate cannot renew the claim, so its author must act.
+_CLAIM_LOST = ("PR_REFRESH_NOT_ELIGIBLE", "PR_CLAIM_UNAVAILABLE")
 
 
 def _record(turn: RepositoryTurn, answer: Mapping[str, Any], group: list[int], base: str,
@@ -61,7 +65,8 @@ def _stops_at(turn: RepositoryTurn, pr: int, read: Mapping[str, Any]) -> bool:
     """Whether ``read`` has a stop code. The pass then ends."""
     if read.get("ok") is True or read.get("code") not in turn.rules.stop_codes:
         return False
-    turn.batch_decision["reason"] = read["code"]
+    if turn.batch_decision is not None:  # a repair needs no scan
+        turn.batch_decision["reason"] = read["code"]
     return _halt(turn, pr, read["code"])
 
 
@@ -181,28 +186,66 @@ def _open_scanned(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts
 
 def _refresh_ahead(turn: RepositoryTurn, row: dict[str, Any], stale: Stale | None, point: str,
                    save: Callable[[], None]) -> bool:
-    """Refresh ``stale`` before its review, when the turn has its refresh left. True for an integrity stop.
-
-    A failure ends nothing. Only an outdated claim that the gate cannot renew is parked: its author must act,
-    and each scan would try it again.
-    """
+    """Refresh ``stale`` before its review, when the turn has its refresh left. True for an integrity stop."""
     if stale is None or turn.refreshed:
         return False
-    (pr, read), turn.refreshed = stale, True  # also for an error: it does not prove that nothing was written
-    try:
-        answer = turn.gate.refresh(turn.name, pr, read.get("head_sha"), read.get("base_sha"))
-    except Exception as exc:  # noqa: BLE001 - the open batch or the election goes on
-        answer = {"ok": False, "code": failure_record(pr, exc)["reason"]}
-    code = None if answer["ok"] else answer["code"]
-    _log(turn, "refresh_ahead", logging.INFO, pr=pr, point=point, old_head=read.get("head_sha"),
-         head=answer.get("head_sha"), base_sha=read.get("base_sha"), code=code)
-    if read.get("claim_error") == "PR_CLAIM_OUTDATED_HEAD" and code in ("PR_REFRESH_NOT_ELIGIBLE", "PR_CLAIM_UNAVAILABLE"):
-        row["parked"][str(pr)] = park_record(read, "claim_unavailable", turn.now)
-        save()
+    code, *_ = _refresh_waiting(turn, row, *stale, point, save)
     if code not in turn.rules.stop_codes:
         return False
     turn.batch_decision["reason"] = code
-    return _halt(turn, pr, code)
+    return _halt(turn, stale[0], code)
+
+
+def _refresh_waiting(turn: RepositoryTurn, row: dict[str, Any], pr: int, read: Mapping[str, Any], point: str,
+                     save: Callable[[], None]) -> tuple[str | None, Any, dict[str, Any]]:
+    """Use the refresh of the turn for ``pr``. The code of a failure or None, the head of the answer, and the record of an error.
+
+    A failure ends nothing here. Only an outdated claim that the gate cannot renew is parked: its author must act,
+    and the queue would try it again.
+    """
+    turn.refreshed, failed = True, {}  # also for an error: it does not prove that nothing was written
+    try:
+        answer = turn.gate.refresh(turn.name, pr, read.get("head_sha"), read.get("base_sha"))
+    except Exception as exc:  # noqa: BLE001 - the open batch or the election goes on
+        failed = failure_record(pr, exc)
+        answer = {"ok": False, "code": failed["reason"]}
+    code = None if answer["ok"] else answer["code"]
+    _log(turn, "refresh_ahead", logging.INFO, pr=pr, point=point, old_head=read.get("head_sha"),
+         head=answer.get("head_sha"), base_sha=read.get("base_sha"), code=code)
+    if read.get("claim_error") == "PR_CLAIM_OUTDATED_HEAD" and code in _CLAIM_LOST:
+        row["parked"][str(pr)] = park_record(read, "claim_unavailable", turn.now)
+        save()
+    return code, answer.get("head_sha"), failed
+
+
+def repair_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int], *,
+               open_prs: Collection[int], save: Callable[[], None]) -> bool:
+    """Renew the outdated claim of one that waits behind the active one or a batch. True for an integrity stop.
+
+    Often no scan reads the queue then. So one read for each turn goes round it, and ``review_ahead`` keeps the place.
+    It runs also when ``turn.ended`` is set. In a free turn the next election reads the queue.
+    """
+    batch = row.get("batch") or {}
+    busy = {record["pr"] for record in (row["active"], batch, *batch.get("members", ())) if record}
+    if (not busy or turn.rules.batching != "coalesce" or facts.staging is None or turn.recovery_only or turn.refreshed
+            or turn.summary["authority_integrity_failed"]):
+        return False
+    queued, taken, last = turn.queued or [], busy | _suspects(row) | turn.withheld, row.get("review_ahead", 0)
+    waiting = [pr for pr in queued if pr not in taken and _eligible(row, facts, queued, pr)]
+    if not waiting:
+        return False
+    # By number and not by priority: with one read, a high one that waits would take each turn.
+    pr = row["review_ahead"] = min(waiting, key=lambda number: (number <= last, number))
+    read = turn.inspect_candidate(pr)
+    if _stops_at(turn, pr, read):
+        return True
+    if read.get("claim_error") != "PR_CLAIM_OUTDATED_HEAD" or not needs_refresh_ahead(read):
+        return False
+    code, head, failed = _refresh_waiting(turn, row, pr, read, "queued", save)
+    if code is None:
+        return turn.record({"pr": pr, "outcome": "refreshed", **({"head_sha": str(head)} if head else {})})
+    lost = {"reason": "PR_CLAIM_UNAVAILABLE", "claim_error": "PR_CLAIM_OUTDATED_HEAD", "refresh_refused": code}
+    return turn.record({"pr": pr, "outcome": "retained", **failed, **(lost if code in _CLAIM_LOST else {"reason": code})})
 
 
 def run_split(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int], *,
