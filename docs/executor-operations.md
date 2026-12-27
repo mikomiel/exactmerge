@@ -30,15 +30,34 @@ wrapper answers `{"ok": false, "code": "OPERATION_NOT_OFFERED"}`.
 | `rerun_lost_main(repository)` | Run the CI of the base branch head again, only for a proven loss and within its own limit | `settled`, `rerun_started`, and for the log `run_id`, `head_sha`, `basis`, `rerun_jobs` |
 | `review_attempt(repository, pull_request, inspected)` | Say what became of the last review of this pull request. `inspected` is the answer of `inspect`, unchanged. It starts no review | `recovery_action`, and for the log `review_error`, `review_error_detail` |
 | `batch_abort(repository, pull_request, expected_branch, expected_head)` | Close the staging pull request of a [batch](queue-batch.md) and delete its branch, only at this branch and head. Prove that this queue made it. Refuse one that is merged | `branch_left`: `true` when the branch stays |
+| `batch_merge(repository, pull_request, expected_head, expected_base)` | Merge the staging pull request of a batch only at this head and base. See [below](#the-merge-of-a-batch) | `origin_main_sha`, `members_closed`, `member_branches_deleted`, `members_skipped`, `recovered`, `tree_tested` |
 
-A later release adds the operations that open and merge a batch. An adapter then offers all
-three batch writes or none.
+A later release adds the operation that opens a batch. An adapter offers all batch writes or none.
 
 A refusal of `batch_abort` does not prove that nothing was written. The code says what is known:
 `EXPECTED_REFS_CHANGED` only for a batch that is merged. `BATCH_OWNERSHIP_UNPROVEN` for one that
 this queue did not make, or whose branch or head is not the expected one. This is also the code for
 a closed one when another writer moved the branch. For one that is already closed, remove what is
 left and answer `ok` `true`.
+
+### The merge of a batch
+
+Check again the head, the base, the holds, the CI, each member and the tree. Then merge, close the
+members and delete their branches, but only a member whose head is still the one in the batch. When the
+batch is merged already, prove that merge, do the rest and answer `ok` `true` with `recovered` `true`.
+
+| Key | Meaning |
+| --- | --- |
+| `origin_main_sha` | the head of the base branch after the merge |
+| `members_closed`, `members_skipped` | the numbers of the members that are closed, and of those that you left alone |
+| `member_branches_deleted` | the names of the branches |
+| `tree_tested` | `false` when the base moved during the merge, so the CI did not test the result |
+
+A refusal does not prove that nothing was written. The code says what is known:
+
+- For an unknown result use one of the codes [that never abort](queue-batch.md#the-merge), for example
+  `PR_MERGE_FAILED`. After any other code the queue can ask for `batch_abort`.
+- `PR_MERGE_REFUSED`: this request merged nothing. An earlier one can have merged the batch.
 
 ### A refresh
 

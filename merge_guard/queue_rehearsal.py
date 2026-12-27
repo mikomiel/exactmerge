@@ -38,7 +38,7 @@ from .queue_status import descriptions, publish
 from .queue_turn import BATCHING, RepositoryTurn, TurnRules
 
 _SECTIONS = ("inspect", "consent_preserved", "mark_candidate", "queue_status", "refresh", "rerun_lost",
-             "rerun_lost_main", "review_attempt", "batch_abort")
+             "rerun_lost_main", "review_attempt", "batch_abort", "batch_merge")
 
 
 def publish_row(turn, row, facts, numbers, *, open_prs, save) -> bool:
@@ -103,6 +103,12 @@ class RecordedGate:
         self.operations.append({"operation": "batch_abort", "pr": pull_request,
                                 "branch": expected_branch, "head": expected_head})
         return self.answers.get("batch_abort", {}).get(
+            str(pull_request), {"ok": False, "code": "REHEARSAL_WRITE_REFUSED"})
+
+    def batch_merge(self, repository, pull_request, expected_head, expected_base):
+        self.operations.append({"operation": "batch_merge", "pr": pull_request,
+                                "expected_head": expected_head, "expected_base": expected_base})
+        return self.answers.get("batch_merge", {}).get(
             str(pull_request), {"ok": False, "code": "REHEARSAL_WRITE_REFUSED"})
 
     def queue_status(self, repository, descriptions, published):
@@ -204,7 +210,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--marks-candidates", action="store_true",
                         help="CI runs in full only on a marked merge candidate")
     parser.add_argument("--batching", choices=BATCHING, default="off",
-                        help="'drain' follows an open batch and opens none (default: off)")
+                        help="each value follows a recorded batch; see docs/queue-batch.md (default: off)")
     parser.add_argument("--recovery-label", metavar="NAME",
                         help="marks what can merge into a red base branch (default: none)")
     parser.add_argument("--now", type=float, metavar="SECONDS", help="default: the clock")

@@ -48,8 +48,8 @@ Each section is optional and has the pull request number, as a text, as its key.
 - A recorded `queue_status` answer with `"ok": true` needs `published`. Its keys are numbers
   of the descriptions, as text, and each value is `[SHA, text]` or `null`. Any other form
   counts as a failed call.
-- `batch_abort` has its answer by the number of the staging pull request. It is noted in
-  `operations`, but without an answer it is refused with `REHEARSAL_WRITE_REFUSED`.
+- `batch_abort` and `batch_merge` have their answers by the number of the staging pull request. Each call is
+  noted in `operations`, but without an answer it is refused with `REHEARSAL_WRITE_REFUSED`.
 - `merge` is always refused with `REHEARSAL_WRITE_REFUSED`. So is a `refresh` without an answer in the
   section `refresh`. Each `refresh` is noted in `operations`, with its `expected_head` and `expected_base`.
 
@@ -107,8 +107,9 @@ with the usage message of `argparse` and no JSON.
       request is only removed from the list. Without the option, the list is emptied with no
       write.
 
-3. **Follow the batch** that the row records. The [step](queue-batch.md) keeps it, aborts it or
-   halts. In a free turn it [cleans up](queue-batch.md#the-clean-up). When it keeps the batch or halts, steps 4 and 5 do nothing.
+3. **Follow the batch** that the row records. The [step](queue-batch.md) keeps it, merges it, aborts it or
+   halts. In a free turn it [cleans up](queue-batch.md#the-clean-up). When it keeps or merges
+   the batch or halts, steps 4 and 5 do nothing.
 
 4. **Elect** the next active pull request, when the row has none. The
    [election](queue-election.md) reads the candidates, so the answers file needs their
@@ -134,7 +135,8 @@ with the usage message of `argparse` and no JSON.
 A result record is `{pr, outcome, reason, code, claim_error, authority_integrity_failed}`.
 The last three are present only when they apply. Steps 4 and 5 can add `hold_reason`,
 `comment_rereview` and the keys of `review_attempt` and `rerun_lost`, and step 5 `refresh_refused`. After a refresh the `outcome` is
-`refreshed`, with the `head_sha` of the answer and no `reason`. `code` is in a
+`refreshed`, with the `head_sha` of the answer and no `reason`. A member of a merged
+[batch](queue-batch.md#the-merge) has the `outcome` `merged` and `staging_pr`. `code` is in a
 `RENOVATE_CONSENT_STALE` record, as the hold reason in upper case, and in a `PR_STUCK` record. A failed operation gives the `outcome`
 `retained`. Its `reason` is the code of an
 [`OperationRefused`](executor-operations.md#errors), else `CANDIDATE_ERROR:` and the type

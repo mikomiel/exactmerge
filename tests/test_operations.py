@@ -178,3 +178,12 @@ def test_batch_abort_checks_its_arguments():
     for position, bad in ((0, "A"), (1, 0), (2, ""), (2, None), (3, "x"), (3, None)):
         with pytest.raises(Unusable, match="operations_input_unusable"):
             CheckedOperations(gate).batch_abort(*call[:position], bad, *call[position + 1:])
+
+
+def test_batch_merge_checks_its_arguments():
+    call = ("example", 9, HEAD, BASE)
+    gate = Gate(batch_merge=lambda *arguments: {"ok": True, "got": arguments})
+    assert CheckedOperations(gate).batch_merge(*call)["got"] == call
+    for position, bad in ((0, "A"), (1, 0), (2, "x"), (2, None), (3, "x"), (3, None)):
+        with pytest.raises(Unusable, match="operations_input_unusable"):
+            CheckedOperations(gate).batch_merge(*call[:position], bad, *call[position + 1:])

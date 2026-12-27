@@ -11,7 +11,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from .operations import GateOperations, OperationRefused
+from .operations import GateOperations, OperationRefused, Record
 from .queue_evidence import EvidenceRules
 from .queue_parks import CLAIM_ERROR_CODES
 from .queue_state import QueueStateError
@@ -77,6 +77,8 @@ class RepositoryTurn:
     nothing is elected or followed, but the texts are still published. It is not an integrity stop.
     ``refreshed`` says that the one refresh of the turn was asked for, whatever came of it.
     ``base_red`` is set when the CI of the base branch is known to have failed.
+    ``base_head`` is the head of the base branch, from the listing or from a later merge of the turn.
+    None when it is not known, and before the row is prepared.
     """
 
     name: str
@@ -90,6 +92,7 @@ class RepositoryTurn:
     ended: bool = False
     refreshed: bool = False
     base_red: bool = False
+    base_head: str | None = None
 
     @property
     def recovery_only(self) -> bool:
@@ -102,6 +105,16 @@ class RepositoryTurn:
             return dict(self.gate.inspect(self.name, pull_request))
         except Exception as exc:  # noqa: BLE001 - any adapter error is one failed read
             return {"ok": False, "code": failure_record(pull_request, exc)["reason"]}
+
+    def batch_write(self, write: Callable[..., Record], *arguments: Any) -> Record:
+        """The answer of a batch write. A refusal that was raised is an answer too.
+
+        Any other error passes and ends the pass, so no other write follows an unknown outcome.
+        """
+        try:
+            return write(self.name, *arguments)
+        except OperationRefused as exc:
+            return {"ok": False, "code": exc.code}
 
     def record(self, result: dict[str, Any]) -> bool:
         """Add ``result`` to the summary. True for a code after which the pass must stop."""

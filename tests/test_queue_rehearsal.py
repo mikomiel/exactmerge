@@ -160,6 +160,10 @@ def test_the_command_asks_for_a_rerun_only_with_a_recorded_answer(tmp_path, caps
         assert ("1" in report["after"]["parked"], report["messages"] == []) == (parked, parked)
 
 
+BATCH = {"pr": 9, "branch": "mq/main/staging-1", "base": "a" * 40, "head": "b" * 40, "tree": "c" * 40, "run": [None, None],
+         "members": [{"pr": 1, "head": "c" * 40, "base": "a" * 40, "claim": "d" * 64, "review": "none"}], "wait_since": 1, "rerun_used": False}
+
+
 @pytest.mark.parametrize(("state", "aborts", "results", "error"), [
     ("open", {}, ["BATCH_WAIT"], None),
     ("closed", {}, ["REHEARSAL_WRITE_REFUSED"], "REHEARSAL_WRITE_REFUSED"),
@@ -167,13 +171,10 @@ def test_the_command_asks_for_a_rerun_only_with_a_recorded_answer(tmp_path, caps
     ("closed", {"9": {}}, None, "queue_answers_unusable"),
 ])
 def test_the_command_follows_a_batch(tmp_path, capsys, state, aborts, results, error):
-    member = {"pr": 1, "head": "c" * 40, "base": "a" * 40, "claim": "d" * 64, "review": "none"}
-    batch = {"pr": 9, "branch": "mq/main/staging-1", "base": "a" * 40, "head": "b" * 40, "tree": "c" * 40,
-             "run": [None, None], "members": [member], "wait_since": 1, "rerun_used": False}
     listing = {"ok": True, "pull_requests": [1, 9], "head_refs": {"9": "mq/main/staging-1"}}
     read = {"ok": True, "pr_state": state, "head_sha": "b" * 40, "base_sha": "a" * 40}
     answers, row = {"ok": True, "inspect": {"9": read}, "batch_abort": aborts}, {"active": None, "parked": {}}
-    code, report = run(tmp_path, capsys, answers, listing, {**row, "batch": batch})
+    code, report = run(tmp_path, capsys, answers, listing, {**row, "batch": BATCH})
     assert (code, report.get("error")) == (0 if results else 2, error)
     if results:
         assert [item["reason"] for item in report["results"]] == results
@@ -185,6 +186,28 @@ def test_the_command_follows_a_batch(tmp_path, capsys, state, aborts, results, e
     reasons = [run(tmp_path, capsys, answers, listing, row, extra)[1]["results"][0]["reason"]
                for extra in ((), ("--batching", "drain"))]
     assert reasons == ["REHEARSAL_ANSWER_MISSING", "BATCH_ORPHAN_UNTRUSTED"]
+
+
+@pytest.mark.parametrize(("read", "merges", "results", "landed"), [
+    ({"ci_state": "green"}, {}, [(9, "REHEARSAL_WRITE_REFUSED")], False),
+    ({"ci_state": "green"}, {"1": {"ok": True}}, [(9, "REHEARSAL_WRITE_REFUSED")], False),
+    ({"ci_state": "green"}, {"9": {"ok": True, "origin_main_sha": "e" * 40}}, [(1, None)], True),
+    ({"pr_state": "merged"}, {"9": {"ok": True}}, [(1, None)], True),
+    ({"ci_state": "green"}, {"9": {"ok": 1}}, None, False),
+])
+def test_the_command_merges_a_batch_only_with_a_recorded_answer(tmp_path, capsys, read, merges, results, landed):
+    listing = {"ok": True, "pull_requests": [1, 2, 9], "head_refs": {"9": "mq/main/staging-1"}, "main_head_sha": "a" * 40}
+    read = {"ok": True, "pr_state": "open", "head_sha": "b" * 40, "base_sha": "a" * 40, **read}
+    answers = {"ok": True, "inspect": {"9": read}, "batch_merge": merges}
+    code, report = run(tmp_path, capsys, answers, listing, {"active": None, "parked": {}, "batch": BATCH})
+    if results is None:
+        assert (code, report) == (2, {"error": "queue_answers_unusable"})
+        return
+    assert [(item["pr"], item.get("reason")) for item in report["results"]] == results
+    write, status = report["operations"]
+    assert write == {"operation": "batch_merge", "pr": 9, "expected_head": "b" * 40, "expected_base": "a" * 40}
+    assert list(status["descriptions"]) == (["2"] if landed else ["1", "2"])  # a member that landed left the queue
+    assert (report["after"]["batch"] is None) is landed and not report["stopped"]
 
 
 def test_a_refresh_needs_a_recorded_answer(tmp_path, capsys):
@@ -248,8 +271,9 @@ def test_a_state_that_grows_above_the_limit_is_refused(tmp_path, capsys):
     (LISTING, {"ok": True, "rerun_lost": []}, ROW, "queue_answers_unusable"),
     (LISTING, {"ok": True, "refresh": []}, ROW, "queue_answers_unusable"),
     (LISTING, {"ok": True, "batch_abort": []}, ROW, "queue_answers_unusable"),
+    (LISTING, {"ok": True, "batch_merge": []}, ROW, "queue_answers_unusable"),
     (LISTING, {"ok": True}, {}, "AUTOMERGE_STATE_INVALID"),
-], ids=["listing", "not-json", "not-ok", "wrong-type", "wrong-status-type", "wrong-rerun-type", "wrong-refresh-type", "wrong-abort-type", "state"])
+], ids=["listing", "not-json", "not-ok", "wrong-type", "wrong-status-type", "wrong-rerun-type", "wrong-refresh-type", "wrong-abort-type", "wrong-merge-type", "state"])
 def test_the_command_refuses_a_damaged_file(tmp_path, capsys, listing, answers, row, error):
     assert run(tmp_path, capsys, answers, listing, row) == (2, {"error": error})
 
