@@ -278,9 +278,9 @@ def executor_lock(
 
 def write_private(path: Path, payload: bytes) -> None:
     """Replace a private file atomically. The caller holds ``executor_lock``."""
-    _private_directory(path.parent)
     temporary = None
     try:
+        _private_directory(path.parent)
         fd, temporary = tempfile.mkstemp(prefix=".automerge-", dir=path.parent)
         os.fchmod(fd, 0o600)
         with os.fdopen(fd, "wb") as handle:

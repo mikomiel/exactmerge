@@ -15,6 +15,7 @@ import sys
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +31,7 @@ from .queue_active import active_row
 from .queue_batch import batch_row
 from .queue_coalesce import overtake_row, repair_row
 from .queue_evidence import EvidenceRules
+from .queue_guard import GuardedOperations, PassYield, check_guard, enter_pass
 from .queue_order import QueueRules, _read_listing, listing_facts, queue_row
 from .queue_prepare import prepare_row
 from .queue_rerun import rerun_base_row
@@ -192,6 +194,10 @@ def _read_answers(source: str) -> dict[str, Any]:
     if not all(isinstance(answers.get(section, {}), dict) for section in _SECTIONS) or not isinstance(
             answers.get("batch_open", []), list):
         raise AnswerUnusable
+    guard = answers.get("guard", [])
+    if not (isinstance(guard, list) and all(hold is None or isinstance(hold, list) and len(hold) == 2 and all(
+            isinstance(text, str) for text in hold) for hold in guard)):
+        raise AnswerUnusable
     return answers
 
 
@@ -200,9 +206,9 @@ def _rehearse(args: argparse.Namespace, state: dict[str, Any], before: dict[str,
     facts = listing_facts(listed, numbers, QueueRules(args.operator, recovery_label=args.recovery_label))
     row = queue_row(state, args.source)
     gate = RecordedGate(answers)
+    now = time.time if args.now is None else lambda: args.now
     turn = RepositoryTurn(
-        args.source, CheckedOperations(gate, batching=args.batching != "off"),
-        time.time if args.now is None else lambda: args.now,
+        args.source, CheckedOperations(gate, batching=args.batching != "off"), now,
         TurnRules(EvidenceRules(args.marks_candidates), executor_login=args.executor, batching=args.batching),
         sleep=lambda _: None)
     # Renovate comes after the others inside each priority.
@@ -211,10 +217,22 @@ def _rehearse(args: argparse.Namespace, state: dict[str, Any], before: dict[str,
     def save() -> None:  # a state that a real queue could not write is a refusal here too
         encoded_state(state, args.repository)
 
+    extra: dict[str, Any] = {}
     with _captured_log() as messages:
-        stopped = any(step(turn, row, facts, ordered, open_prs=frozenset(numbers), save=save)
-                      for step in STEPS)
-    extra = {key: turn.summary[key] for key in ("elected", "error") if key in turn.summary}
+        try:
+            if "guard" in answers:  # also start a pass; only the row of --from gets its steps
+                left = iter(answers["guard"])
+                check = partial(check_guard, lambda: next(left, None), state, save)
+                turn.gate = GuardedOperations(turn.gate, partial(check, now))
+                check()
+                extra["order"] = enter_pass(state, args.repository, now, now)
+            stopped = any(step(turn, row, facts, ordered, open_prs=frozenset(numbers), save=save)
+                          for step in STEPS)
+        except PassYield as hold:
+            stopped, extra["hold"] = False, {"reason": hold.reason, "detail": hold.detail}
+    if "guard" in answers:
+        extra |= {"cursor": state["cursor"], "last_pass": state.get("last_pass")}
+    extra |= {key: turn.summary[key] for key in ("elected", "error") if key in turn.summary}
     if turn.batch_decision is not None:
         extra["batch_decision"] = turn.batch_decision
     return {"from": args.source, "stopped": stopped, "results": turn.summary["results"], **extra,

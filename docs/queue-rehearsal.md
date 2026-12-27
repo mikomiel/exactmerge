@@ -58,6 +58,10 @@ Each section is optional. Most have the pull request number, as a text, as their
 - `merge` and `refresh` without an answer in the section of that name are refused with
   `REHEARSAL_WRITE_REFUSED`. Each call is noted in `operations`, with its `expected_head` and
   `expected_base`. A merge in the output is thus only the recorded answer, and no proof that a gate would merge.
+- `guard` is a list with the answers of the [guard](queue-guard.md), one for each check in order. Each is `null` or
+  `[reason, detail]`. After the last one, the guard does not hold. With this section, also an empty one, the run
+  also [starts a pass](queue-guard.md#the-start-of-a-pass): a gap of more than 300 seconds after `last_pass` changes the
+  waits. Only the row of `--from` gets its steps. Without this section there is no guard and no start of a pass.
 
 The answers pass the same [checks](executor-operations.md#errors) as those of an adapter.
 
@@ -74,6 +78,9 @@ One JSON object.
 | `error` | only after a [batch](queue-batch.md#results-and-log) step halted with a code that it does not try again by itself, or met a fault at the open, or after the read of step 6 gave a stop code. Such a code can need a person. After an abort in the same turn, `BATCH_ORPHAN_UNTRUSTED` is here too, but it needs no person: the listing is older than the abort, and the next pass goes on |
 | `batch_decision` | only when the [batch scan](queue-batch.md#the-scan), a [group](queue-batch.md#the-groups-of-a-failed-batch), the try [before a mark](queue-batch.md#before-a-mark) or the [overtake](queue-batch.md#the-overtake) made a decision: who is ready, why each other one is not, and why no batch opened |
 | `operations` | the writes, each with `operation` and its arguments. `pr` is there for a write to one pull request |
+| `hold` | only when the guard held: `{reason, detail}`. `operations` then ends there, and `after` is the row that was saved. `results` has no record of the pull request that the step was working on |
+| `order` | only after the start of a pass: the names of `--repository` in the order of their turns |
+| `cursor`, `last_pass` | only with a `guard`: these fields of the state after the run |
 | `messages` | the log lines of the run, in order |
 | `before`, `after` | the row before and after the run |
 

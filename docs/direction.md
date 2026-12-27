@@ -60,8 +60,8 @@ here changes it.
   [who can get a review before its turn](queue-review.md). A
   [rehearsal](queue-rehearsal.md) shows the first steps of a queue on recorded data, with
   [the rules of a hold](queue-holds.md), [an election](queue-election.md),
-  [the active pull request](queue-active.md), [a recorded batch](queue-batch.md) and
-  [the queue status](queue-status.md).
+  [the active pull request](queue-active.md), [a recorded batch](queue-batch.md),
+  [the queue status](queue-status.md) and [a guard before each write but the status texts](queue-guard.md).
 - **Other forges**: the work on the queue is for Forgejo first. The code of the queue names
   no forge, and it reaches the forge only through [one interface](executor-operations.md), so
   that a later GitLab adapter can use the same rules. There is no GitLab adapter and no date
