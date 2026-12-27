@@ -250,7 +250,7 @@ give `queue_inspection_unusable`. The rehearsal gives `queue_listing_unusable` a
 | `operations_answer_unusable` | The answer of the adapter has no usable `ok` or `code`. The outcome is unknown. The detail names the operation | Read the pull request again before a second write, then correct the adapter |
 | `queue_listing_unusable` | The listing cannot be read, is above 4 MiB, is not a JSON object with `ok` true or has a pull request number that is no positive integer | Get a new listing. Check the adapter |
 | `queue_inspection_unusable` | The file given as `--inspected` cannot be read, is above 4 MiB, is not a JSON object with `ok` of `true`, or has a list or an object in a key that is looked up in a set of texts, for example `blocking_reason` or `ci_run_conclusion`. Other wrong values are compared as they are and are not refused | Give the unchanged answer of a successful `inspect` |
-| `queue_answers_unusable` | The file given as `--answers` cannot be read, is above 4 MiB, is not a JSON object with `ok` of `true`, has a section that is not an object, has a `batch_abort` answer without a usable `ok` or `code`, or has a value that is too deep to log | Correct the answers file |
+| `queue_answers_unusable` | The file given as `--answers` cannot be read, is above 4 MiB, is not a JSON object with `ok` of `true`, has a section that is not an object, has a `batch_abort` or `batch_merge` answer without a usable `ok` or `code`, or has a value that is too deep to log | Correct the answers file |
 
 ## Release actions
 

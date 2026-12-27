@@ -28,12 +28,15 @@ OPEN = {"ok": True, "pr_state": "open", "head_sha": HEAD, "base_sha": BASE, "ci_
 ACTIVE = {"pr": 1, "head": OTHER, "base": BASE, "run": [None, None], "wait_since": 99990, "started": True}
 MOVED, UNREAD, GONE = {"main": OTHER}, {"refs": None}, {"refs": {"1": "task/x"}, "pulls": [1]}
 ORPHAN, UNPROVEN = "BATCH_ORPHAN_UNTRUSTED", {"ok": False, "code": "BATCH_OWNERSHIP_UNPROVEN"}
-CLOSED, UNKNOWN = {"pr_state": "closed"}, "PR_STATE_UNKNOWN"
+CLOSED, UNKNOWN, ABSENT = {"pr_state": "closed"}, "PR_STATE_UNKNOWN", "OPERATION_NOT_OFFERED"
 
 
 def turn_of(read=None, *, abort=None, batch=BATCH, active=None, batching="off", main=BASE, pulls=(1, 9),
             refs=(("1", "task/x"), ("9", BRANCH))):
-    """One turn. Number 1 is ready, so it is elected or followed as soon as something lets it."""
+    """One turn. Number 1 is ready, so it is elected or followed as soon as something lets it.
+
+    The adapter does not offer ``batch_merge``, so its code shows where the step asks for the merge.
+    """
     calls, saved, raised, stopped = [], [], None, False
 
     def answered(call, answer):
@@ -43,7 +46,7 @@ def turn_of(read=None, *, abort=None, batch=BATCH, active=None, batching="off", 
             raise answer
         return answer
 
-    reads = {1: {**OPEN, "head_sha": OTHER}, 9: read if isinstance(read, Exception) else {**OPEN, **(read or {})}}
+    reads = {1: {**OPEN, "head_sha": OTHER}, 9: read if isinstance(read, Exception) else {**OPEN, "ci_state": "pending", **(read or {})}}
     gate = SimpleNamespace(**dict.fromkeys(_OPERATIONS, pytest.fail))
     gate.inspect = lambda _, pr: answered(pr, reads[pr])
     gate.batch_abort = lambda *given: answered(given, abort or {"ok": True})
@@ -71,7 +74,9 @@ def turn_of(read=None, *, abort=None, batch=BATCH, active=None, batching="off", 
 @pytest.mark.parametrize(("read", "options", "reason", "aborted"), [
     # One reason alone. No reason: the batch is cleared, and number 1 gets the turn.
     *[(read, {}, "BATCH_WAIT", False) for read in (
-        {}, {"pr_state": "draft"}, {"ci_state": "red", "ci_run_conclusion": "failure"}, {"base_sha": None}, {"pr_state": "merged"})],
+        {}, {"pr_state": "draft"}, {"ci_state": "red", "ci_run_conclusion": "failure"}, {"base_sha": None},
+        {"ci_state": None, "ci_run_conclusion": "success"}, {"ci_state": "GREEN"}, {"ci_state": True})],
+    *[(read, {}, ABSENT, False) for read in ({"ci_state": "green"}, {"ci_state": "green", "pr_state": "draft"}, {"pr_state": "merged"})],
     ({}, {"main": None}, "BATCH_WAIT", False),
     (CLOSED, {}, None, True),
     ({"queue_hold": True}, {}, "BATCH_HELD", False),
@@ -88,7 +93,7 @@ def turn_of(read=None, *, abort=None, batch=BATCH, active=None, batching="off", 
     (CLOSED, {"refs": {"9": BRANCH + "2"}}, ORPHAN, False),
     (CLOSED, {"refs": {"9": BRANCH, "8": BRANCH}}, ORPHAN, False),
     ({"ok": False, "code": "EXAMPLE", **CLOSED}, MOVED, "EXAMPLE", False),
-    ({"pr_state": "merged", "queue_hold": True, "base_sha": OTHER}, {**MOVED, **GONE}, "BATCH_WAIT", False),
+    ({"pr_state": "merged", "queue_hold": True, "base_sha": OTHER}, {**MOVED, **GONE}, ABSENT, False),
     ({"pr_state": "merged", "head_sha": OTHER}, MOVED, ORPHAN, False),
     ({**CLOSED, "head_sha": OTHER, "queue_hold": True}, GONE, None, True),
     ({"queue_hold": True}, {**MOVED, **GONE}, UNKNOWN, False),
@@ -96,6 +101,10 @@ def turn_of(read=None, *, abort=None, batch=BATCH, active=None, batching="off", 
     ({"queue_hold": True, "head_sha": OTHER, "base_sha": OTHER}, MOVED, "BATCH_HELD", False),
     ({"head_sha": OTHER}, MOVED, None, True),
     ({"head_sha": OTHER, "base_sha": OTHER}, {}, ORPHAN, False),
+    # A green one that an earlier rule stops is not merged.
+    *[({"ci_state": "green", **read}, options, reason, aborted) for read, options, reason, aborted in (
+        ({"queue_hold": True}, {}, "BATCH_HELD", False), ({"head_sha": OTHER}, {}, ORPHAN, False), ({}, GONE, UNKNOWN, False),
+        ({}, MOVED, None, True), ({"base_sha": OTHER}, {}, None, True), ({"pr_state": None}, {}, UNKNOWN, False))],
 ])
 @pytest.mark.parametrize("active", [None, ACTIVE], ids=["free", "beside-an-active-one"])
 def test_the_first_rule_that_fits_decides(read, options, reason, aborted, active):
@@ -226,8 +235,9 @@ def test_only_a_new_run_or_state_moves_the_wait(caplog, record, read, changed):
     row = {"active": None, "parked": {}, "batch": deepcopy(batch), "serial_due": 5, "pending_splits": [[5]]}
     turn = step_of(row, read)
     assert row == {"active": None, "parked": {}, "batch": {**batch, **changed}, "serial_due": 5, "pending_splits": [[5]]}
-    assert (turn.ended, turn.summary["results"]) == (True, [{"pr": 9, "outcome": "retained", "reason": "BATCH_WAIT"}])
-    assert events(caplog) == ([] if "run" not in changed else [{
+    reason = ABSENT if read.get("ci_state") == "green" else "BATCH_WAIT"  # a green run is noted before the merge
+    assert (turn.ended, turn.summary["results"]) == (True, [{"pr": 9, "outcome": "retained", "reason": reason}])
+    assert [event for event in events(caplog) if event["event"] != "batch_halted"] == ([] if "run" not in changed else [{
         "event": "batch_ci_run", "repository": "example", "staging_pr": 9,
         "ci_run_id": changed["run"][0], "ci_run_attempt": changed["run"][1]}])
 

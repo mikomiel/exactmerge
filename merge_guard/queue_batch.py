@@ -1,8 +1,8 @@
-"""The step that follows a recorded batch: the batch stays, or it is aborted.
+"""The step that follows a recorded batch: the batch stays, it is merged, or it is aborted.
 
-While a batch is open, no other pull request of the repository gets a turn. The abort is the
-only write of the step, always with the values of the record. When the turn is free, the step
-removes suspects that left the queue and an owed turn that nobody can take.
+While a batch is open, no other pull request of the repository gets a turn. The merge and the
+abort are the only writes of the step, always with the values of the record. When the turn is
+free, the step removes suspects that left the queue and an owed turn that nobody can take.
 ``docs/queue-batch.md`` has the rules.
 """
 
@@ -13,12 +13,13 @@ import logging
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
-from .operations import OperationRefused
+from .operations import NOT_OFFERED
 from .queue_evidence import TERMINAL_FAILURE_CONCLUSIONS
+from .queue_holds import forget_consent
 from .queue_order import ListingFacts
 from .queue_parks import observed_run
-from .queue_state import note_progress
-from .queue_turn import RepositoryTurn
+from .queue_state import SHA, note_progress, stall_since
+from .queue_turn import STOP_CODES, RepositoryTurn
 
 LOGGER = logging.getLogger(__name__)
 
@@ -27,6 +28,19 @@ _RETRYABLE = frozenset({
     "BATCH_HELD", "CI_API_UNAVAILABLE", "CI_RESULT_AMBIGUOUS", "EXPECTED_REFS_CHANGED", "FORGE_UNAVAILABLE",
     "PR_CI_NOT_GREEN", "PR_CLOSE_UNCONFIRMED", "PR_INSPECT_FAILED", "PR_MERGEABILITY_UNKNOWN",
     "PR_STATE_UNKNOWN", "REMOTE_HEAD_FAILED", "RERUN_RUN_ACTIVE"})
+#: After one of these codes of ``batch_merge`` the batch can never merge as it is.
+_REBUILD = frozenset({
+    "BATCH_MEMBER_CHANGED", "BATCH_MEMBER_ISOLATED", "EXPECTED_REFS_CHANGED", "PR_CLAIM_UNAVAILABLE", "PR_DRAFT",
+    "PR_HOLD_LABELS_UNREADABLE", "PR_RENOVATE_HOLD", "PR_REVIEW_NOT_APPROVED", "PR_SELECTION_MISMATCH"})
+#: After one of these the batch can be merged already, a person holds it, or nobody can abort it.
+#: The queue then never asks for an abort.
+_KEEP = STOP_CODES | {
+    "BATCH_HELD", "BATCH_MERGE_FAILED", "COMMAND_TIMEOUT", "COMMAND_UNAVAILABLE", "MAIN_HISTORY_REWRITTEN",
+    "ORIGIN_MAIN_INVALID", "PR_MERGE_FAILED", NOT_OFFERED}
+CI_WAIT_SECONDS = 3600
+#: The CI run is over when a merge is refused, so ``progress`` is free: it holds this state and
+#: the time of the first refusal.
+_MERGE_REFUSED = "CI_RUN_MISSING"
 #: What the row keeps about the members of a failed batch.
 _SPLIT_KEYS = ("pending_splits", "suspects")
 
@@ -57,10 +71,7 @@ def _abort(turn: RepositoryTurn, row: dict[str, Any], save: Callable[[], None], 
     A refusal keeps the record. So does any other error, which ends the pass: the outcome is unknown.
     """
     batch = row["batch"]
-    try:
-        answer = turn.gate.batch_abort(turn.name, batch["pr"], batch["branch"], batch["head"])
-    except OperationRefused as exc:
-        answer = {"ok": False, "code": exc.code}
+    answer = turn.batch_write(turn.gate.batch_abort, batch["pr"], batch["branch"], batch["head"])
     left: dict[str, Any] = {"branch_left": True} if answer.get("branch_left") is True else {}
     if answer.get("ok") is not True:
         code = str(answer.get("code") or "BATCH_ABORT_FAILED")
@@ -74,6 +85,64 @@ def _abort(turn: RepositoryTurn, row: dict[str, Any], save: Callable[[], None], 
     row["batch"] = None
     save()
     return False
+
+
+def _landed(turn: RepositoryTurn, row: dict[str, Any], numbers: list[int], save: Callable[[], None],
+            answer: Mapping[str, Any], *, recover: bool) -> None:
+    """End the turn of a batch that is merged. Each member landed, also one that is still open."""
+    batch = row["batch"]
+    members = [member["pr"] for member in batch["members"]]
+    for order in (numbers, turn.queued or []):
+        order[:] = [pr for pr in order if pr not in members]
+    if row.get("serial_due") in members:  # only a landing pays the owed turn
+        del row["serial_due"]
+    _forget_suspects(row, members)
+    for pr in members:
+        forget_consent(row, str(pr))
+        turn.record({"pr": pr, "outcome": "merged", "staging_pr": batch["pr"]})
+    if isinstance(head := answer.get("origin_main_sha"), str) and SHA.fullmatch(head):
+        turn.base_head = head
+    row["batch"], turn.ended = None, True
+    save()
+    # An answer that leaves out a member does not prove that it is closed.
+    left = {key: answer[key] if isinstance(answer.get(key), list) else []
+            for key in ("members_closed", "member_branches_deleted", "members_skipped")}
+    incomplete = (bool(left["members_skipped"]) or len(left["member_branches_deleted"]) < len(members)
+                  or any(pr not in left["members_closed"] for pr in members))
+    untested = {"tree_tested": False} if answer.get("tree_tested") is False else {}
+    _log(turn, "batch_merged", logging.WARNING if incomplete or untested else logging.INFO,
+         staging_pr=batch["pr"], members=members, recovered=recover or answer.get("recovered") is True,
+         cleanup_incomplete=incomplete, **left, **untested)
+
+
+def _refused_too_long(turn: RepositoryTurn, batch: dict[str, Any], save: Callable[[], None]) -> bool:
+    """Keep the time of the first refused merge. True when the limit is over."""
+    state, since = batch.get("progress") or (None, 0)
+    if state != _MERGE_REFUSED or since < batch["wait_since"]:  # older than the run, so no refusal
+        batch["progress"] = [_MERGE_REFUSED, turn.now()]
+        save()
+    return turn.now() - stall_since(batch) >= CI_WAIT_SECONDS
+
+
+def _merge(turn: RepositoryTurn, row: dict[str, Any], numbers: list[int], save: Callable[[], None], *,
+           recover: bool = False) -> bool:
+    """Merge the recorded batch, or with ``recover`` finish one that is merged. True for an integrity stop.
+
+    ``recover`` never aborts, and neither does a code that leaves the outcome unknown.
+    """
+    batch = row["batch"]
+    answer = turn.batch_write(turn.gate.batch_merge, batch["pr"], batch["head"], batch["base"])
+    if answer.get("ok") is True:
+        _landed(turn, row, numbers, save, answer, recover=recover)
+        return False
+    code = str(answer.get("code") or "BATCH_MERGE_FAILED")
+    if recover or code in _KEEP or code in turn.rules.stop_codes:
+        return _halt(turn, batch["pr"], code)
+    if code in _REBUILD:
+        return _abort(turn, row, save, f"rebuild:{code}")
+    if _refused_too_long(turn, batch, save):
+        return _abort(turn, row, save, f"merge_refused:{code}")
+    return _halt(turn, batch["pr"], code)
 
 
 def _note_run(turn: RepositoryTurn, batch: dict[str, Any], inspected: Mapping[str, Any],
@@ -93,7 +162,7 @@ def _note_run(turn: RepositoryTurn, batch: dict[str, Any], inspected: Mapping[st
         _log(turn, "batch_ci_run", logging.INFO, staging_pr=batch["pr"], ci_run_id=run[0], ci_run_attempt=run[1])
 
 
-def _follow(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, open_prs: Collection[int],
+def _follow(turn: RepositoryTurn, row: dict[str, Any], numbers: list[int], open_prs: Collection[int],
             save: Callable[[], None]) -> bool:
     """Read the staging pull request. The first rule that fits wins. True for an integrity stop."""
     batch = row["batch"]
@@ -103,20 +172,23 @@ def _follow(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, open
         return _halt(turn, pr, str(inspected.get("code") or "PR_INSPECT_FAILED"))
     state, same_head = inspected.get("pr_state"), inspected.get("head_sha") == batch["head"]
     if state == "merged":  # it landed, so an abort is never right
-        return _end(turn, pr, "BATCH_WAIT") if same_head else _halt(turn, pr, "BATCH_ORPHAN_UNTRUSTED")
+        return (_merge(turn, row, numbers, save, recover=True) if same_head
+                else _halt(turn, pr, "BATCH_ORPHAN_UNTRUSTED"))
     if state == "closed":  # a stop in the middle of an abort can leave the branch
         return _abort(turn, row, save, "closed")
     if state not in ("open", "draft") or pr not in open_prs:
         return _halt(turn, pr, "PR_STATE_UNKNOWN")
     if inspected.get("queue_hold"):
         return _halt(turn, pr, "BATCH_HELD")
-    if facts.main_head_sha is not None and facts.main_head_sha != batch["base"]:
+    if turn.base_head is not None and turn.base_head != batch["base"]:
         return _abort(turn, row, save, "main_moved")
     if not same_head:
         return _halt(turn, pr, "BATCH_ORPHAN_UNTRUSTED")
     if (base := inspected.get("base_sha")) and base != batch["base"]:
         return _abort(turn, row, save, "base_mismatch")
     _note_run(turn, batch, inspected, save)
+    if inspected.get("ci_state") == "green":
+        return _merge(turn, row, numbers, save)
     return _end(turn, pr, "BATCH_WAIT")
 
 
@@ -175,7 +247,7 @@ def batch_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, nu
               open_prs: Collection[int], save: Callable[[], None]) -> bool:
     """Follow the batch of ``row``, or clean up when the turn is free. True for an integrity stop.
 
-    ``turn.ended`` is set when the batch stays, when a staging pull request is not the one of
+    ``turn.ended`` is set when the batch stays or is merged, when a staging pull request is not the one of
     the record, and when the branches could not be read.
     """
     batch = row.get("batch")
@@ -193,7 +265,7 @@ def batch_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, nu
     orphan = next((item[0] for item in facts.staging.items() if item != recorded), None)
     if orphan is not None:
         return _halt(turn, orphan, "BATCH_ORPHAN_UNTRUSTED")
-    if batch is not None and _follow(turn, row, facts, open_prs, save):
+    if batch is not None and _follow(turn, row, numbers, open_prs, save):
         return True
     if not turn.ended and row["active"] is None:
         _clean_up(turn, row, facts, open_prs, save)

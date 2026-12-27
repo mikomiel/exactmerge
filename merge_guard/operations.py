@@ -91,6 +91,9 @@ class OptionalOperations(Protocol):
     def batch_abort(self, repository: str, pull_request: int, expected_branch: str,
                     expected_head: str) -> Record: ...
 
+    def batch_merge(self, repository: str, pull_request: int, expected_head: str,
+                    expected_base: str) -> Record: ...
+
 
 NOT_OFFERED = "OPERATION_NOT_OFFERED"
 
@@ -199,6 +202,13 @@ class CheckedOperations:
             raise _unusable_input("expected branch")
         return self._record(OptionalOperations.batch_abort, key, number, expected_branch,
                             _sha("expected head", expected_head))
+
+    def batch_merge(self, repository: str, pull_request: int, expected_head: str,
+                    expected_base: str) -> Record:
+        return self._record(OptionalOperations.batch_merge,
+                            _repository(repository), _number(pull_request),
+                            _sha("expected head", expected_head),
+                            _sha("expected base", expected_base))
 
     def _call(self, declared: Callable[..., Any], *arguments: Any) -> Any:
         member = self._members[declared.__name__]

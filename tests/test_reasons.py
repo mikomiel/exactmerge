@@ -54,7 +54,8 @@ NOT_A_CODE = {
     "recovery_action", "review_error", "review_error_detail", "head_sha", "rerun_jobs", "run_id",
     # A write, log events and abort reasons of a batch: docs/queue-batch.md has them.
     "batch_abort", "batch_aborted", "batch_ci_run", "batch_halted", "base_mismatch", "main_moved",
-    "serial_due_dropped",
+    "batch_merge", "batch_merged", "member_branches_deleted", "members_closed", "members_skipped",
+    "merge_refused", "serial_due_dropped",
     # A field of the queue state: docs/queue-state.md has it.
     "pending_splits",
     # Trusted-context check labels in `merge_guard/engine.py`.

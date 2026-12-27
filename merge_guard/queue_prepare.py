@@ -94,12 +94,14 @@ def prepare_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, 
 
     ``numbers`` are the pull requests that can still get a turn. The step takes out those
     that cannot, first the staging pull requests. ``open_prs`` are all that
-    the listing showed. ``turn.queued`` and ``turn.skipped`` get the order and what has no turn.
+    the listing showed. ``turn.queued`` and ``turn.skipped`` get the order and what has no turn,
+    and ``turn.base_head`` the head of the base branch.
     """
     if turn.summary["authority_integrity_failed"]:
         return True
     # A batch owns its staging pull request: it has no turn, no place and no record of its own.
     numbers[:] = [number for number in numbers if number not in (facts.staging or ())]
+    turn.base_head = facts.main_head_sha
     turn.queued = slot_order(numbers, facts.renovate, row, facts.priorities, facts.rules)
     note_bypass(turn, row, numbers)
     for key in list(row["parked"]):

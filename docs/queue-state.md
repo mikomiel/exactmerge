@@ -117,7 +117,7 @@ In `review`, the first item is a number or `null`. The verdict is `REQUEST_CHANG
 | `progress` | `[state, time]` | optional |
 
 In the batch `progress`, the state is `CI_RUN_MISSING`, `CI_RUN_QUEUED` or
-`CI_RUN_IN_PROGRESS`.
+`CI_RUN_IN_PROGRESS`. After a refused merge it holds the time from which the [limit of a refusal](queue-batch.md#the-merge) counts.
 
 | Member field | Type | Presence |
 | --- | --- | --- |
