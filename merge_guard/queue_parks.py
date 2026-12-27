@@ -238,6 +238,15 @@ def park_reason(result: Mapping[str, Any], inspected: Mapping[str, Any]) -> str 
     return None
 
 
+def inspection_hold(pr: int, inspected: Mapping[str, Any]) -> tuple[dict[str, Any], str] | None:
+    """The result and the park reason for a hold that the pull request itself shows."""
+    if inspected.get("queue_hold"):
+        return {"pr": pr, "outcome": "retained", "reason": QUEUE_HOLD_RESULT}, AUTHOR_HOLD
+    if isinstance(hold := inspected.get("renovate_hold"), str) and hold in RENOVATE_HOLD_REASONS:
+        return {"pr": pr, "outcome": "retained", "reason": "PR_RENOVATE_HOLD", "hold_reason": hold}, hold
+    return None
+
+
 def releases_early(parked: Mapping[str, Any], inspected: Mapping[str, Any]) -> bool:
     """Whether the cause of a park is proven gone, so the park can end before the turn.
 

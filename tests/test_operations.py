@@ -148,3 +148,15 @@ def test_an_exception_of_the_adapter_passes(name):
 def test_consent_is_preserved_only_for_true(answer, preserved):
     checked = CheckedOperations(Gate(answer))
     assert checked.consent_preserved(*CALLS["consent_preserved"]) is preserved
+
+
+@pytest.mark.parametrize("member", [None, "text"])
+def test_an_absent_optional_member_is_not_offered(member):
+    call = ("example", 1, {"ok": True})
+    absent = CheckedOperations(Gate(review_attempt=member)).review_attempt(*call)
+    assert absent == {"ok": False, "code": "OPERATION_NOT_OFFERED"}
+    offered = CheckedOperations(Gate(review_attempt=lambda *arguments: {"ok": True, "got": arguments}))
+    assert offered.review_attempt(*call)["got"] == call
+    for bad in (("A", *call[1:]), ("example", 0, {}), ("example", 1, [])):
+        with pytest.raises(Unusable, match="operations_input_unusable"):
+            offered.review_attempt(*bad)

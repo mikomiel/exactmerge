@@ -84,6 +84,8 @@ class OptionalOperations(Protocol):
 
     def rerun_lost_main(self, repository: str) -> Record: ...
 
+    def review_attempt(self, repository: str, pull_request: int, inspected: Record) -> Record: ...
+
 
 NOT_OFFERED = "OPERATION_NOT_OFFERED"
 
@@ -175,6 +177,12 @@ class CheckedOperations:
 
     def rerun_lost_main(self, repository: str) -> Record:
         return self._record(OptionalOperations.rerun_lost_main, _repository(repository))
+
+    def review_attempt(self, repository: str, pull_request: int, inspected: Record) -> Record:
+        key, number = _repository(repository), _number(pull_request)
+        if not isinstance(inspected, Mapping):
+            raise _unusable_input("inspected")
+        return self._record(OptionalOperations.review_attempt, key, number, inspected)
 
     def _call(self, declared: Callable[..., Any], *arguments: Any) -> Any:
         member = self._members[declared.__name__]
