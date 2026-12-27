@@ -70,8 +70,8 @@ def publish(turn: RepositoryTurn, row: dict[str, Any], described: dict[int, tupl
         row["published"] = preserved
         return True
     # After a lost release the record cannot prove that a held text is still shown.
-    known = ({key: pair for key, pair in before.items() if described[int(key)][0] != QUEUE_HELD}
-             if reassert_held else before)
+    held = {pr for pr, (text, _) in described.items() if reassert_held and text == QUEUE_HELD}
+    known = {key: pair for key, pair in before.items() if int(key) not in held}
     result: dict[str, Any]
     try:
         result = turn.gate.queue_status(turn.name, described, known)
@@ -81,9 +81,11 @@ def publish(turn: RepositoryTurn, row: dict[str, Any], described: dict[int, tupl
         # Nothing was attempted, so the record stays for the next pass.
         LOGGER.warning("automerge queue status not published: %s %s", turn.name, result.get("code"))
         return False
-    failed = sorted((pr for pr, pair in result["published"].items() if pair is None), key=int)
+    # Only an answer for the pull request itself proves its write.
+    written = {str(pr): result["published"].get(str(pr)) for pr in described}
+    failed = sorted((pr for pr, pair in written.items() if pair is None), key=int)
     # A finished pull request leaves the record even when its last write failed.
-    published = {**preserved, **{pr: pair for pr, pair in result["published"].items()
+    published = {**preserved, **{pr: pair for pr, pair in written.items()
                                  if pair is not None and int(pr) not in finished}}
     for pr in failed:
         previous = before.get(pr)

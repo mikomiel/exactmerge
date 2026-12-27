@@ -23,7 +23,7 @@ order, and checks the answer. It does not check the authority to write: the adap
 
 In the answer of `queue_status`, `published` maps the pull request number as a string to a
 `[head, description]` pair, or to `None` for a write that is not proven. An absent key
-differs from `None`.
+counts as `None`.
 
 The repository key is a short name of the adapter, not `owner/name`. It has lower-case
 letters and digits, with single dots or with hyphens between them. The wrapper checks the

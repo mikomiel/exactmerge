@@ -63,6 +63,8 @@ def publish(row, described, answer=None, **options):
 NEW = {1: ("new", None)}
 OLD, HELD, DONE = [A, "old"], [A, qs.QUEUE_HELD], [A, qs.QUEUE_DONE]
 UNPROVEN = {"ok": True, "published": {"1": None, "2": None}}
+#: No answer for 1, and one for a pull request that has no text.
+PARTIAL = {"ok": True, "published": {"2": [B, "new"], "9": [B, "new"]}}
 
 
 @pytest.mark.parametrize(("before", "described", "options", "answer", "ok", "known", "after"), [
@@ -78,8 +80,12 @@ UNPROVEN = {"ok": True, "published": {"1": None, "2": None}}
     ({"1": OLD}, NEW, {}, OperationRefused("EXAMPLE"), False, {"1": OLD}, {"1": OLD}),
     ({"1": OLD}, NEW, {}, OperationRefused("EXAMPLE", claim_error=["x"]), False, {"1": OLD}, {"1": OLD}),
     ({"1": OLD}, NEW, {"retain_published": [1]}, UNPROVEN, False, {"1": OLD}, {}),
+    ({"1": HELD, "2": OLD}, {**NEW, 2: ("new", None)}, {}, PARTIAL, False, {"1": HELD, "2": OLD},
+     {"1": HELD, "2": [B, "new"]}),
+    ({"1": HELD, "2": HELD}, {1: (qs.QUEUE_HELD, None)}, {"reassert_held": True, "retain_published": [2]}, None,
+     True, {"2": HELD}, {"1": [B, qs.QUEUE_HELD], "2": HELD}),
 ], ids=["first", "done", "retained", "reassert", "release", "unproven", "failed-release", "refused", "raised",
-        "claim-not-text", "retained-with-new-text"])
+        "claim-not-text", "retained-with-new-text", "no-answer-for-one", "reassert-beside-retained"])
 def test_what_is_published_and_kept(before, described, options, answer, ok, known, after):
     result, sent, record = publish({"published": before}, described, answer, **options)
     assert (result, sent[0][1], record) == (ok, known, after)

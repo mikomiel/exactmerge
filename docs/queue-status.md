@@ -52,9 +52,11 @@ then removed, also when this write is not proven.
 
 A refused call, an error of the adapter and an unproven write are logged and do not end
 the pass. Damaged queue state does. A successful answer must have `published` as an
-object. The wrapper does not check this, and an answer without it ends the pass.
+object. The wrapper does not check this, and an answer without it ends the pass. The
+rehearsal refuses such a recorded answer, so there it is only a failed call.
 
 - A refused or failed call changes nothing in the record.
+- A write is unproven when the answer has `None` or nothing for the pull request.
 - An unproven write of one pull request leaves no record, so the next pass writes it again.
 - An unproven write over a `held` text keeps the `held` record. The next pass then knows
   that the hold can still show.
