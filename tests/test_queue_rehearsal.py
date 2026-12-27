@@ -114,9 +114,10 @@ def test_one_with_no_turn_keeps_its_published_record(tmp_path, capsys):
     read = {"ok": True, "head_sha": "b" * 40, "base_sha": "c" * 40, "ci_state": "green", "review_state": "approved"}
     answers = {"ok": True, "inspect": {"1": read, "2": {"ok": False, "code": "EXAMPLE"}}}
     report = run(tmp_path, capsys, answers, listing, row)[1]
-    assert report["results"] == [{"pr": 2, "outcome": "retained", "reason": "EXAMPLE"}]
+    refused = {"pr": 1, "outcome": "retained", "reason": "REHEARSAL_WRITE_REFUSED"}
+    assert report["results"] == [{"pr": 2, "outcome": "retained", "reason": "EXAMPLE"}, refused]
     assert report["after"]["published"]["2"] == old
-    assert list(report["operations"][0]["descriptions"]) == ["1"]
+    assert list(report["operations"][-1]["descriptions"]) == ["1"]
 
 
 def test_the_command_elects(tmp_path, capsys):
@@ -129,13 +130,14 @@ def test_the_command_elects(tmp_path, capsys):
     report = run(tmp_path, capsys, answers, listing, {"active": None, "parked": {}})[1]
     assert report["elected"] == [{"pr": 2, "tier": 0}] and report["after"]["active"]["pr"] == 2
     assert report["results"] == [{"pr": 1, "outcome": "retained", "reason": "REVIEW_EXECUTION_FAILED",
-                                  "recovery_action": "operator", "comment_rereview": True}]
-    texts = {number: text for number, (text, _) in report["operations"][0]["descriptions"].items()}
+                                  "recovery_action": "operator", "comment_rereview": True},
+                                 {"pr": 2, "outcome": "retained", "reason": "REHEARSAL_WRITE_REFUSED"}]
+    texts = {number: text for number, (text, _) in report["operations"][-1]["descriptions"].items()}
     assert texts == {"1": "queue=parked reason=review_execution_failed owner=operator pos=-",
                      "2": "queue=active reason=- owner=queue pos=1"}
     del answers["review_attempt"]  # not offered: 1 waits, with no park and no record
     report = run(tmp_path, capsys, answers, listing, {"active": None, "parked": {}})[1]
-    assert (report["results"], report["after"]["parked"]) == ([], {})
+    assert ([item["pr"] for item in report["results"]], report["after"]["parked"]) == ([2], {})
 
 
 def test_the_command_follows_the_active_one(tmp_path, capsys):
@@ -223,6 +225,22 @@ def test_a_refresh_needs_a_recorded_answer(tmp_path, capsys):
             {"operation": "refresh", "pr": 1, "expected_head": "b" * 40, "expected_base": "c" * 40}]
 
 
+def test_a_merge_needs_a_recorded_answer_and_a_list_shows_a_second_read(tmp_path, capsys):
+    read = {"ok": True, "head_sha": "b" * 40, "base_sha": "c" * 40, "ci_state": "green", "review_state": "approved"}
+    moved, listing = {**read, "head_sha": "d" * 40}, {**LISTING, "head_refs": {}}
+    row = {"active": None, "parked": {}, "published": {"1": ["b" * 40, "x"]}}
+    for reads, section, outcome in (([read, moved], {"1": {"ok": True}}, "merged"), ([read, moved], {"2": {"ok": True}}, "retained"),
+                                    ([read, {**moved, "queue_hold": True}], {"1": {"ok": True}}, None)):
+        report = run(tmp_path, capsys, {"ok": True, "inspect": {"1": reads}, "merge": section}, listing, row)[1]
+        *writes, status = report["operations"]
+        assert writes == ([{"operation": "merge", "pr": 1, "expected_head": "d" * 40, "expected_base": "c" * 40}] if outcome else [])
+        assert report["results"][0]["outcome"] == (outcome or "retained")
+        assert (status["descriptions"]["1"][0].split()[0] == "queue=done") == (outcome == "merged")
+        assert (report["after"]["active"] is None) == (outcome != "retained")
+    report = run(tmp_path, capsys, {"ok": True, "inspect": {"1": []}, "merge": {"1": {"ok": True}}}, listing, row)[1]
+    assert report["results"][0]["reason"] == "CANDIDATE_ERROR:Unusable"  # an empty list is a damaged answer
+
+
 def test_the_command_marks_and_does_not_wait(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr("merge_guard.queue_land.REFRESHED_RUN_POLL_SECONDS", -1)  # a real wait fails
     old = {"ok": True, "head_sha": "b" * 40, "base_sha": "c" * 40, "ci_state": "green", "ci_run_conclusion": "success",
@@ -258,7 +276,8 @@ def test_the_command_shows_who_is_ready_for_a_batch(tmp_path, capsys):
     row = {"active": None, "parked": {}}
     report = run(tmp_path, capsys, answers, listing, row, ("--batching", "coalesce"))[1]
     assert report["batch_decision"] == {"reason": None, "ready": [1, 3], "left_out": {"held": [2]}, "scan_cut": None}
-    assert [item["operation"] for item in report["operations"]] == ["queue_status"]
+    # The scan writes nothing. The merge is the one of the pull request that the election then takes.
+    assert [(item["operation"], item.get("pr")) for item in report["operations"]] == [("merge", 1), ("queue_status", None)]
     assert "batch_decision" not in run(tmp_path, capsys, answers, listing, row)[1]
 
 
@@ -298,10 +317,11 @@ def test_a_state_that_grows_above_the_limit_is_refused(tmp_path, capsys):
     (LISTING, {"ok": True, "queue_status": []}, ROW, "queue_answers_unusable"),
     (LISTING, {"ok": True, "rerun_lost": []}, ROW, "queue_answers_unusable"),
     (LISTING, {"ok": True, "refresh": []}, ROW, "queue_answers_unusable"),
+    (LISTING, {"ok": True, "merge": []}, ROW, "queue_answers_unusable"),
     (LISTING, {"ok": True, "batch_abort": []}, ROW, "queue_answers_unusable"),
     (LISTING, {"ok": True, "batch_merge": []}, ROW, "queue_answers_unusable"),
     (LISTING, {"ok": True}, {}, "AUTOMERGE_STATE_INVALID"),
-], ids=["listing", "not-json", "not-ok", "wrong-type", "wrong-status-type", "wrong-rerun-type", "wrong-refresh-type", "wrong-abort-type", "wrong-merge-type", "state"])
+], ids=["listing", "not-json", "not-ok", "wrong-type", "wrong-status-type", "wrong-rerun-type", "wrong-refresh-type", "wrong-merge-type", "wrong-abort-type", "wrong-batch-merge-type", "state"])
 def test_the_command_refuses_a_damaged_file(tmp_path, capsys, listing, answers, row, error):
     assert run(tmp_path, capsys, answers, listing, row) == (2, {"error": error})
 
