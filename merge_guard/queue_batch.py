@@ -1,7 +1,8 @@
-"""The step that follows a recorded batch: the batch stays, it is merged, or it is aborted.
+"""The step that follows a recorded batch: the batch stays, it is merged, split or aborted.
 
-While a batch is open, no other pull request of the repository gets a turn. The merge and the
-abort are the only writes of the step, always with the values of the record. When the turn is
+While a batch is open, no other pull request of the repository gets a turn. The merge, the
+abort and the rerun of lost CI are the only writes of the step, always with the values of the
+record. A batch that failed is split into smaller groups, to find the bad member. When the turn is
 free, the step removes suspects that left the queue and an owed turn that nobody can take. With
 ``coalesce`` it then says which pull requests are ready to land together.
 ``docs/queue-batch.md`` has the rules.
@@ -39,9 +40,15 @@ _REBUILD = frozenset({
 _KEEP = STOP_CODES | {
     "BATCH_HELD", "BATCH_MERGE_FAILED", "COMMAND_TIMEOUT", "COMMAND_UNAVAILABLE", "MAIN_HISTORY_REWRITTEN",
     "ORIGIN_MAIN_INVALID", "PR_MERGE_FAILED", NOT_OFFERED}
+#: The gate runs no CI again, so the failed run is the result of the batch.
+_NO_RERUN = frozenset({"RERUN_NOT_LOST", "RERUN_LIMIT_REACHED", "RERUN_NOT_RED", NOT_OFFERED})
 CI_WAIT_SECONDS = 3600
-#: The CI run is over when a merge is refused, so ``progress`` is free: it holds this state and
-#: the time of the first refusal.
+#: One failed run of a batch with one member can come from the environment.
+SOLO_RED_LIMIT = 2
+#: As many groups as the state can hold.
+MAX_SPLITS = 16
+#: The CI run is over when a merge or a rerun is refused, so ``progress`` is free: it holds this
+#: state and the time of the first refusal.
 _MERGE_REFUSED = "CI_RUN_MISSING"
 #: What the row keeps about the members of a failed batch.
 _SPLIT_KEYS = ("pending_splits", "suspects")
@@ -65,6 +72,10 @@ def _halt(turn: RepositoryTurn, pr: int, code: str) -> bool:
         turn.summary["error"] = code
     _log(turn, "batch_halted", logging.WARNING, pr=pr, code=code, retryable=retryable)
     return stop
+
+
+def _stops(turn: RepositoryTurn, code: str) -> bool:
+    return code in STOP_CODES or code in turn.rules.stop_codes
 
 
 def _abort(turn: RepositoryTurn, row: dict[str, Any], save: Callable[[], None], reason: str) -> bool:
@@ -98,7 +109,7 @@ def _landed(turn: RepositoryTurn, row: dict[str, Any], numbers: list[int], save:
         order[:] = [pr for pr in order if pr not in members]
     if row.get("serial_due") in members:  # only a landing pays the owed turn
         del row["serial_due"]
-    _forget_suspects(row, members)
+    _forget_suspects(turn, row, members)
     for pr in members:
         forget_consent(row, str(pr))
         turn.record({"pr": pr, "outcome": "merged", "staging_pr": batch["pr"]})
@@ -118,11 +129,15 @@ def _landed(turn: RepositoryTurn, row: dict[str, Any], numbers: list[int], save:
 
 
 def _refused_too_long(turn: RepositoryTurn, batch: dict[str, Any], save: Callable[[], None]) -> bool:
-    """Keep the time of the first refused merge. True when the limit is over."""
+    """Keep the time of the first refused merge or rerun. True when the limit is over."""
     state, since = batch.get("progress") or (None, 0)
     if state != _MERGE_REFUSED or since < batch["wait_since"]:  # older than the run, so no refusal
         batch["progress"] = [_MERGE_REFUSED, turn.now()]
         save()
+    return _waited_too_long(turn, batch)
+
+
+def _waited_too_long(turn: RepositoryTurn, batch: Mapping[str, Any]) -> bool:
     return turn.now() - stall_since(batch) >= CI_WAIT_SECONDS
 
 
@@ -138,7 +153,7 @@ def _merge(turn: RepositoryTurn, row: dict[str, Any], numbers: list[int], save: 
         _landed(turn, row, numbers, save, answer, recover=recover)
         return False
     code = str(answer.get("code") or "BATCH_MERGE_FAILED")
-    if recover or code in _KEEP or code in turn.rules.stop_codes:
+    if recover or code in _KEEP or _stops(turn, code):
         return _halt(turn, batch["pr"], code)
     if code in _REBUILD:
         return _abort(turn, row, save, f"rebuild:{code}")
@@ -164,6 +179,69 @@ def _note_run(turn: RepositoryTurn, batch: dict[str, Any], inspected: Mapping[st
         _log(turn, "batch_ci_run", logging.INFO, staging_pr=batch["pr"], ci_run_id=run[0], ci_run_attempt=run[1])
 
 
+def _solo_red(turn: RepositoryTurn, row: dict[str, Any], member: Mapping[str, Any],
+              code: str) -> tuple[str, dict[str, Any]]:
+    """Count a failed run of the only member, and park it at the limit. The event for the log."""
+    batch, pr = row["batch"], member["pr"]
+    head, counted, _, reds = row.get("suspects", {}).get(str(pr), (member["head"], None, None, 0))
+    if counted != batch["pr"]:  # a refused abort repeats this call
+        reds = reds + 1 if head == member["head"] else 1
+        row.setdefault("suspects", {})[str(pr)] = [member["head"], batch["pr"], batch["run"][0], reds]
+        if reds >= SOLO_RED_LIMIT:  # only a new head ends ``stuck``: its own narrow run is no proof
+            row["parked"][str(pr)] = {
+                "reason": "stuck", "code": code, "head": member["head"], "base": member["base"],
+                "run": list(batch["run"]), "review": [None, None], "claim_sha": member["claim"], "since": turn.now()}
+    if reds < SOLO_RED_LIMIT:
+        return "suspect_red", {"pr": pr, "reds": reds, "code": code}
+    return "batch_parked", {"pr": pr, "reason": "stuck", "code": code}
+
+
+def _split(turn: RepositoryTurn, row: dict[str, Any], save: Callable[[], None], *, stalled: bool = False,
+           refused: str | None = None) -> bool:
+    """Record the suspects of a failed batch, then abort it. True for an integrity stop.
+
+    The record comes first: a refused abort loses no suspect, and its repeat counts nothing. ``refused`` is
+    the code of a rerun that was refused for too long. It proves nothing about a member, so nothing is counted.
+    """
+    batch = row["batch"]
+    members = [member["pr"] for member in batch["members"]]
+    others = [[pr for pr in group if pr not in members] for group in row.get("pending_splits", ())]
+    if half := len(members) // 2:
+        left, right = members[:half], members[half:]
+        event, fields = "batch_bisected", {"left": left, "right": right}
+        _set_splits(turn, row, [left, right, *others])
+    else:
+        event, fields = (("suspect_requeued", {"pr": members[0], "code": refused}) if refused else
+                         _solo_red(turn, row, batch["members"][0], "BATCH_CI_STALLED" if stalled else "BATCH_CI_FAILED"))
+        # After the count: the entry of a group over the limit goes with it.
+        _set_splits(turn, row, [*others, members])
+    save()
+    stop = _abort(turn, row, save, f"rerun_refused:{refused}" if refused else "ci_stalled" if stalled else "red_ci")
+    if row["batch"] is None:
+        _log(turn, event, logging.WARNING, staging_pr=batch["pr"], **fields)
+    return stop
+
+
+def _failed(turn: RepositoryTurn, row: dict[str, Any], save: Callable[[], None]) -> bool:
+    """Ask once for the rerun of lost CI, else split the batch. True for an integrity stop."""
+    batch = row["batch"]
+    if batch["rerun_used"]:
+        return _split(turn, row, save)
+    answer = turn.batch_write(turn.gate.rerun_lost, batch["pr"])
+    if answer.get("ok") is True:
+        batch.update(rerun_used=True, wait_since=turn.now())
+        save()
+        _log(turn, "batch_rerun", logging.INFO, staging_pr=batch["pr"], ci_run_id=batch["run"][0],
+             ci_run_attempt=batch["run"][1])
+        return _end(turn, batch["pr"], "BATCH_WAIT")
+    code = str(answer.get("code") or "RERUN_FAILED")
+    if code in _NO_RERUN:
+        return _split(turn, row, save)
+    if _stops(turn, code) or not _refused_too_long(turn, batch, save):
+        return _halt(turn, batch["pr"], code)
+    return _split(turn, row, save, refused=code)
+
+
 def _follow(turn: RepositoryTurn, row: dict[str, Any], numbers: list[int], open_prs: Collection[int],
             save: Callable[[], None]) -> bool:
     """Read the staging pull request. The first rule that fits wins. True for an integrity stop."""
@@ -171,7 +249,12 @@ def _follow(turn: RepositoryTurn, row: dict[str, Any], numbers: list[int], open_
     pr = batch["pr"]
     inspected: Mapping[str, Any] = turn.inspect(pr)
     if inspected.get("ok") is not True:
-        return _halt(turn, pr, str(inspected.get("code") or "PR_INSPECT_FAILED"))
+        code = str(inspected.get("code") or "PR_INSPECT_FAILED")
+        # A read that raised says nothing about the batch, so it never splits.
+        if (pr in open_prs and not _stops(turn, code) and not code.startswith("CANDIDATE_ERROR:")
+                and _waited_too_long(turn, batch)):
+            return _split(turn, row, save, stalled=True)
+        return _halt(turn, pr, code)
     state, same_head = inspected.get("pr_state"), inspected.get("head_sha") == batch["head"]
     if state == "merged":  # it landed, so an abort is never right
         return (_merge(turn, row, numbers, save, recover=True) if same_head
@@ -191,6 +274,10 @@ def _follow(turn: RepositoryTurn, row: dict[str, Any], numbers: list[int], open_
     _note_run(turn, batch, inspected, save)
     if inspected.get("ci_state") == "green":
         return _merge(turn, row, numbers, save)
+    if inspected.get("ci_state") == "red" or inspected.get("ci_run_conclusion") in TERMINAL_FAILURE_CONCLUSIONS:
+        return _failed(turn, row, save)
+    if _waited_too_long(turn, batch):
+        return _split(turn, row, save, stalled=True)
     return _end(turn, pr, "BATCH_WAIT")
 
 
@@ -199,9 +286,12 @@ def _suspects(row: Mapping[str, Any]) -> set[int]:
     return {pr for group in row.get("pending_splits", ()) for pr in group}
 
 
-def _set_splits(row: dict[str, Any], groups: list[list[int]]) -> None:
-    """Store the groups that have a member, and only the ``suspects`` entries of their members."""
-    row["pending_splits"] = [group for group in groups if group]
+def _set_splits(turn: RepositoryTurn, row: dict[str, Any], groups: list[list[int]]) -> None:
+    """Store the first groups that have a member, and only the ``suspects`` entries of their members."""
+    groups = [group for group in groups if group]
+    for dropped in groups[MAX_SPLITS:]:
+        _log(turn, "split_dropped", logging.WARNING, members=dropped, reason="group_limit")
+    row["pending_splits"] = groups[:MAX_SPLITS]
     kept = _suspects(row)
     row["suspects"] = {key: entry for key, entry in row.get("suspects", {}).items() if int(key) in kept}
     for key in _SPLIT_KEYS:
@@ -209,11 +299,11 @@ def _set_splits(row: dict[str, Any], groups: list[list[int]]) -> None:
             del row[key]
 
 
-def _forget_suspects(row: dict[str, Any], gone: Collection[int]) -> bool:
+def _forget_suspects(turn: RepositoryTurn, row: dict[str, Any], gone: Collection[int]) -> bool:
     """Take ``gone`` out of the groups. True when the row changed."""
     if _suspects(row).isdisjoint(gone):
         return False
-    _set_splits(row, [[pr for pr in group if pr not in gone] for group in row["pending_splits"]])
+    _set_splits(turn, row, [[pr for pr in group if pr not in gone] for group in row["pending_splits"]])
     return True
 
 
@@ -241,7 +331,7 @@ def _clean_up(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, op
     _drop_dead_due(turn, row, facts, open_prs, save)
     # ``open_prs`` still has one that landed in this pass.
     landed = {result["pr"] for result in turn.summary["results"] if result.get("outcome") == "merged"}
-    if _forget_suspects(row, landed | {pr for pr in _suspects(row) if pr not in open_prs}):
+    if _forget_suspects(turn, row, landed | {pr for pr in _suspects(row) if pr not in open_prs}):
         save()
 
 

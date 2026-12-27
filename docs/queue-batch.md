@@ -3,7 +3,7 @@
 A batch lands several pull requests together through one staging pull request.
 `merge_guard/queue_batch.py` follows the `batch` that the [state](queue-state.md#batch-and-member)
 of a repository records. Only the [rehearsal](queue-rehearsal.md) runs it, and the interface can
-still change. The step merges or aborts a batch and says [who is ready](#the-scan) for the next one, but it opens none. The
+still change. The step merges, splits or aborts a batch and says [who is ready](#the-scan) for the next one, but it opens none. The
 [batch preview](cli.md#the-batch-preview) is another function.
 
 **Do not use batching outside the rehearsal yet.** The rules that stop a member of a failed batch
@@ -31,7 +31,8 @@ request is elected, followed, refreshed, marked or merged. The status texts are 
 | no batch, and an active pull request | Nothing |
 | a staging pull request that does not have the number and the branch of the record | Halt with `BATCH_ORPHAN_UNTRUSTED` |
 | no batch | The [clean-up](#the-clean-up), and with `coalesce` the [scan](#the-scan) |
-| a failed `inspect` of the staging pull request | Halt with its code |
+| a failed `inspect` of a listed staging pull request, [after the limit](#the-ci-run-and-the-wait) | [Split](#a-red-or-slow-batch). With a [stop code](queue-rehearsal.md#result-records-and-stop-codes), or after an error of the adapter without a code: halt |
+| another failed `inspect` | Halt with its code |
 | `merged` | [Recover](#the-merge). With another head: halt with `BATCH_ORPHAN_UNTRUSTED` |
 | `closed` | Abort, to remove what is left |
 | a `pr_state` other than `open` and `draft`, or no place in the listing | Halt with `PR_STATE_UNKNOWN` |
@@ -39,11 +40,14 @@ request is elected, followed, refreshed, marked or merged. The status texts are 
 | a base branch that moved: its known head is not the recorded base | Abort |
 | another head | Halt with `BATCH_ORPHAN_UNTRUSTED` |
 | another `base_sha` | Abort |
-| all else | Note the [CI run](#the-ci-run-and-the-wait). Then [merge](#the-merge) when `ci_state` is `green`, else wait |
+| all else | Note the [CI run](#the-ci-run-and-the-wait). Then the next four rows decide |
+| `ci_state` `green` | [Merge](#the-merge) |
+| `ci_state` `red`, or a failed `ci_run_conclusion` | [Rerun or split](#a-red-or-slow-batch) |
+| a wait that is over the limit | [Split](#a-red-or-slow-batch) |
+| no result yet | Wait |
 
 A batch thus comes before an active pull request in the same row. To end an orphan, a person closes
-that pull request. "Wait" has the result `BATCH_WAIT`. The step does not act
-on a run that failed or is too slow yet, so such a batch waits with no time limit.
+that pull request. "Wait" has the result `BATCH_WAIT`.
 
 A [red base branch](queue-election.md#a-red-base-branch) does not stop the merge: the CI of the batch
 passed on this base, and the batch can be the repair.
@@ -62,7 +66,7 @@ A refusal keeps the record and halts with its code, but these codes can also [ab
 | Code | Effect |
 | --- | --- |
 | `EXPECTED_REFS_CHANGED`, `BATCH_MEMBER_CHANGED`, `BATCH_MEMBER_ISOLATED`, `PR_REVIEW_NOT_APPROVED`, `PR_HOLD_LABELS_UNREADABLE`, `PR_RENOVATE_HOLD`, `PR_DRAFT`, `PR_CLAIM_UNAVAILABLE`, `PR_SELECTION_MISMATCH` | Abort now: this batch can never merge |
-| a [stop code](queue-rehearsal.md#result-records-and-stop-codes), `BATCH_HELD`, `BATCH_MERGE_FAILED`, `COMMAND_TIMEOUT`, `COMMAND_UNAVAILABLE`, `MAIN_HISTORY_REWRITTEN`, `ORIGIN_MAIN_INVALID`, `PR_MERGE_FAILED`, `OPERATION_NOT_OFFERED` | Never abort: the batch can be merged, a person holds it, or the gate has no abort |
+| a [stop code](queue-rehearsal.md#result-records-and-stop-codes), `BATCH_HELD`, `BATCH_MERGE_FAILED`, `COMMAND_TIMEOUT`, `COMMAND_UNAVAILABLE`, `MAIN_HISTORY_REWRITTEN`, `ORIGIN_MAIN_INVALID`, `PR_MERGE_FAILED`, `OPERATION_NOT_OFFERED` | This answer never leads to an abort: the batch can be merged, a person holds it, or the gate has no abort |
 | any other, also `PR_MERGE_REFUSED` | Try again in each run. Abort 3600 seconds after the first refusal |
 
 `progress` holds the time from which the limit counts, with the state `CI_RUN_MISSING`. A new run, or another
@@ -73,9 +77,43 @@ the first refusal can abort at once.
 `PR_MERGE_REFUSED` does not say that the batch is open: an earlier request can have merged it. Then the abort
 is refused, the record stays, and the next run recovers the batch. A recovery never aborts.
 
+A [failed read after the limit](#a-red-or-slow-batch) is another rule, and it comes first. It can abort a batch that
+was green or held in the last read, or that had a merge with an unknown result.
+
+## A red or slow batch
+
+A failed run does not say which member is bad. So the queue first asks one time for the
+[rerun of lost CI](executor-operations.md#what-each-operation-does), with the number of the staging pull request:
+
+| Answer of `rerun_lost` | Effect |
+| --- | --- |
+| `ok` `true` | Wait, with a new limit. `rerun_used` is `true` from now on, so the next red run splits with no question |
+| `RERUN_NOT_LOST`, `RERUN_LIMIT_REACHED`, `RERUN_NOT_RED`, `OPERATION_NOT_OFFERED` | Split now: the red run counts |
+| a stop code | Halt |
+| any other code | Halt, and ask again in each run. Split 3600 seconds after the first refusal, but nothing counts. The limit works as [for a merge](#the-merge) |
+| an error that is no `OperationRefused` | The outcome is unknown: the pass ends and the record stays |
+
+A gate that offers no rerun thus splits a batch also after a failure by chance.
+
+A split changes the row first and saves it. Then it [aborts](#the-abort) the batch. So a refused abort loses no
+suspect. The next run reads the batch again and follows the rules from the start. It counts nothing twice.
+
+- **Two or more members** become two groups at the start of `pending_splits`, in the order of the batch. The first
+  has half of them, rounded down: 3 members give 1 and 2. They leave each other group. Nobody is blamed.
+- **One member** goes to the end of `pending_splits` as its own group. `suspects` counts its red and slow runs, one for each
+  staging pull request, and only for the same head. A new head starts again at 1. The second one
+  parks it with [`stuck`](queue-parks.md#end-of-a-park) and the code `BATCH_CI_FAILED` or `BATCH_CI_STALLED`.
+
+A failed read after the limit counts as a slow run, whatever the last read showed. So a forge that gives no
+answer for a long time can count against a good member. The abort of a batch that landed is refused, and a
+later run recovers it. That removes the count. The park has its usual end.
+
+The state holds 16 groups. The last ones over this limit are dropped, with their `suspects`, and the log
+names them. The queue then forgets that these failed. No step runs a group again yet.
+
 ## The CI run and the wait
 
-The record keeps the time from which a later release counts the longest wait for CI. Two things move it:
+The limit for a batch is 3600 seconds from the time that the record keeps. Two things move it:
 
 - **A new run.** Another `ci_run_id` or `ci_run_attempt` replaces `run`, and `wait_since` is the time of
   the read. A read without the run is not a new run, as for the
@@ -95,7 +133,7 @@ It runs only in a free turn: no active pull request, and no batch or one that th
 - `pending_splits` has the groups of a failed batch, and `suspects` the failures of each member. A pull request
   leaves both when it landed in this pass or is not in the listing. A draft, a hold or a park does not remove
   it: it can come back, and its own narrow run is weak evidence.
-- With `off` and no batch, both are removed and `serial_due` stays.
+- With `off` and no batch, only this: `pending_splits` and `suspects` are removed, and `serial_due` stays.
 
 ## The scan
 
@@ -157,8 +195,12 @@ the record stays.
 A code that a later pass cannot end alone is also in `error` of the summary. The log has
 `batch_halted` with the code, `batch_ci_run` with a new run, `serial_due_dropped` with the reason (also
 `changes_requested`), and `batch_aborted` with the reason `closed`, `main_moved`, `base_mismatch`,
-`rebuild:CODE` or `merge_refused:CODE`. An abort that leaves the branch is a warning, because no later pass
+`rebuild:CODE`, `merge_refused:CODE`, `red_ci`, `ci_stalled` or `rerun_refused:CODE`. An abort that leaves the branch is a warning, because no later pass
 removes it.
+
+`batch_rerun` says that a rerun started. After the abort of a [red or slow batch](#a-red-or-slow-batch) comes one of these
+warnings: `batch_bisected` with the two groups, `suspect_red` with the count, `batch_parked`, or `suspect_requeued` when
+nothing counted. `split_dropped` names a group over the limit.
 
 `batch_merged` has the lists of the answer. It is a warning with `tree_tested` `false`, and with
 `cleanup_incomplete`: the answer skips a member, or does not show that each one is closed and its branch deleted.
