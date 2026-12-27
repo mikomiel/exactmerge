@@ -269,16 +269,30 @@ def test_the_command_obeys_a_red_base(tmp_path, capsys, extra, elected):
     assert list(report["operations"][-1]["descriptions"]) == ["1", "2"] and not report["stopped"]
 
 
-def test_the_command_shows_who_is_ready_for_a_batch(tmp_path, capsys):
+def test_the_command_opens_a_batch_only_with_a_recorded_answer(tmp_path, capsys, monkeypatch):
     read = {"ok": True, "head_sha": "b" * 40, "base_sha": "c" * 40, "ci_state": "green", "review_state": "approved"}
     listing = {"ok": True, "pull_requests": [1, 2, 3], "head_refs": {}}
     answers = {"ok": True, "inspect": dict.fromkeys("123", read), "inspect_batch_candidate": {"2": {**read, "queue_hold": True}}}
     row = {"active": None, "parked": {}}
     report = run(tmp_path, capsys, answers, listing, row, ("--batching", "coalesce"))[1]
-    assert report["batch_decision"] == {"reason": None, "ready": [1, 3], "left_out": {"held": [2]}, "scan_cut": None}
-    # The scan writes nothing. The merge is the one of the pull request that the election then takes.
-    assert [(item["operation"], item.get("pr")) for item in report["operations"]] == [("merge", 1), ("queue_status", None)]
+    assert report["batch_decision"] == {"reason": "REHEARSAL_WRITE_REFUSED", "ready": [1, 3], "left_out": {"held": [2]}, "scan_cut": None}
+    # The merge is the one of the pull request that the election then takes.
+    asked = {"operation": "batch_open", "pull_requests": [1, 3], "expected_base": "c" * 40}
+    assert report["operations"][0] == asked and not report["after"].get("batch")
+    assert [(item["operation"], item.get("pr")) for item in report["operations"][1:]] == [("merge", 1), ("queue_status", None)]
     assert "batch_decision" not in run(tmp_path, capsys, answers, listing, row)[1]
+    # One answer for each call, in order.
+    members = [{**BATCH["members"][0], "pr": pr, "head": str(pr) * 40} for pr in (1, 2)]
+    made = {"ok": True, "pr": 9, "branch": BATCH["branch"], "base_sha": "c" * 40, "head_sha": "b" * 40, "tree_sha": "d" * 40, "members": members}
+    answers |= {"inspect_batch_candidate": {}, "batch_open": [{"ok": False, "code": "PR_DRAFT", "member_pr": 3}, made]}
+    report = run(tmp_path, capsys, answers, listing, row, ("--batching", "coalesce"))[1]
+    assert [item.get("pull_requests") for item in report["operations"]] == [[1, 2, 3], [1, 2], None]
+    assert (report["after"]["batch"]["pr"], report["after"]["active"], report["results"]) == (9, None, [])
+    answers["batch_open"] = [{**made, "members": []}]
+    assert run(tmp_path, capsys, answers, listing, row, ("--batching", "coalesce")) == (2, {"error": "queue_answers_unusable"})
+    monkeypatch.setattr(qr.RecordedGate, "batch_abort", None)  # batching needs all three writes
+    assert run(tmp_path, capsys, answers, listing, row, ("--batching", "drain"))[0] == 2
+    assert run(tmp_path, capsys, answers, listing, row)[0] == 0
 
 
 def test_the_published_order_is_the_one_from_before_the_step(tmp_path, capsys, monkeypatch):
@@ -320,8 +334,9 @@ def test_a_state_that_grows_above_the_limit_is_refused(tmp_path, capsys):
     (LISTING, {"ok": True, "merge": []}, ROW, "queue_answers_unusable"),
     (LISTING, {"ok": True, "batch_abort": []}, ROW, "queue_answers_unusable"),
     (LISTING, {"ok": True, "batch_merge": []}, ROW, "queue_answers_unusable"),
+    (LISTING, {"ok": True, "batch_open": {}}, ROW, "queue_answers_unusable"),
     (LISTING, {"ok": True}, {}, "AUTOMERGE_STATE_INVALID"),
-], ids=["listing", "not-json", "not-ok", "wrong-type", "wrong-status-type", "wrong-rerun-type", "wrong-refresh-type", "wrong-merge-type", "wrong-abort-type", "wrong-batch-merge-type", "state"])
+], ids=["listing", "not-json", "not-ok", "wrong-type", "wrong-status-type", "wrong-rerun-type", "wrong-refresh-type", "wrong-merge-type", "wrong-abort-type", "wrong-batch-merge-type", "wrong-open-type", "state"])
 def test_the_command_refuses_a_damaged_file(tmp_path, capsys, listing, answers, row, error):
     assert run(tmp_path, capsys, answers, listing, row) == (2, {"error": error})
 

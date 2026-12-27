@@ -30,6 +30,8 @@ MAX_BYTES = 256 * 1024
 #: directory must take the same lock.
 LOCK_FILE_NAME = "automerge.lock"
 STAGING_BRANCH_PREFIX = "mq/main/staging-"
+#: The most members of one batch.
+BATCH_MEMBERS = 8
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 QUEUE_CODE = re.compile(r"[A-Z][A-Z0-9_]{0,63}\Z")
 HOLD_ID = re.compile(r"[A-Za-z0-9._:+-]{1,128}\Z")
@@ -126,7 +128,7 @@ _MEMBER = _object({"pr": _number, "head": _sha, "base": _sha, "claim": _matches(
 
 
 def _members(value: Any) -> bool:
-    return (_list(_MEMBER, 1, 8)(value)
+    return (_list(_MEMBER, 1, BATCH_MEMBERS)(value)
             and all(len({member[key] for member in value}) == len(value) for key in ("pr", "head")))
 
 
@@ -159,7 +161,7 @@ _ROW = _object(
      "clear_candidates": _unique(_list(_number)),
      AUTHOR_REVIEW_RERUNS: _by_number(_unique(_list(_sha))),
      "batch": _or_none(_BATCH),
-     "pending_splits": _list(_unique(_list(_number, 1, 8)), most=16)})
+     "pending_splits": _list(_unique(_list(_number, 1, BATCH_MEMBERS)), most=16)})
 _STATE = _object(
     {"version": lambda value: type(value) is int and value == VERSION,
      "repositories": lambda value: isinstance(value, dict) and all(map(_ROW, value.values())),

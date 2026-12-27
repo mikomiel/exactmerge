@@ -12,6 +12,7 @@ from typing import Any
 from .queue_evidence import RENOVATE_HOLD_REASONS, approved
 from .queue_order import RENOVATE_HOLD_LABELS, ListingFacts
 from .queue_parks import CLAIM_ERROR_CODES
+from .queue_state import SHA
 from .queue_turn import RepositoryTurn
 
 #: How many pull requests one scan reads.
@@ -58,15 +59,17 @@ def unready_reason(row: Mapping[str, Any], pr: int, read: Mapping[str, Any], *, 
 
 
 def scan_ready(turn: RepositoryTurn, row: Mapping[str, Any], facts: ListingFacts, suspects: Collection[int],
-               drop_due: Callable[[], None]) -> tuple[int, str] | None:
-    """Fill ``turn.batch_decision``. The pull request and the code after a stop code, else None.
+               drop_due: Callable[[], None]) -> tuple[tuple[int, str] | None, str | None]:
+    """Fill ``turn.batch_decision``. The pull request and the code after a stop code, and the base of the next batch.
+
+    Each is None when there is none. Only with a base can a batch open.
 
     Each of ``suspects`` runs only with its own group, so it is never ready here. ``drop_due`` ends
     the owed turn of one with a requested change.
     """
     if turn.recovery_only:  # no batch opens, and the election takes only a recovery
         turn.batch_decision = {"reason": "main_red", "ready": None, "left_out": {}, "scan_cut": None}
-        return None
+        return None, None
     due, base, reads, cut = row.get("serial_due"), facts.main_head_sha, 0, None
     ready: list[int] = []
     left_out: dict[str, list[int]] = {}
@@ -81,7 +84,7 @@ def scan_ready(turn: RepositoryTurn, row: Mapping[str, Any], facts: ListingFacts
             reads += 1
             read = turn.inspect_candidate(pr)
             if read.get("ok") is not True and read.get("code") in turn.rules.stop_codes:
-                return pr, read["code"]
+                return (pr, read["code"]), None
             try:
                 reason = "suspect" if pr in suspects else unready_reason(row, pr, read, renovate=pr in facts.renovate)
             except TypeError:  # a damaged value can hide a hold
@@ -93,7 +96,7 @@ def scan_ready(turn: RepositoryTurn, row: Mapping[str, Any], facts: ListingFacts
                 base = read.get("base_sha") if base is None else base
                 continue
         left_out.setdefault(reason, []).append(pr)
-    turn.batch_decision = {
-        "reason": "too_few_ready" if len(ready) < 2 else None if isinstance(base, str) else "base_unknown",
-        "ready": ready, "left_out": left_out, "scan_cut": cut}
-    return None
+    known = isinstance(base, str) and SHA.fullmatch(base) is not None
+    reason = "too_few_ready" if len(ready) < 2 else None if known else "base_unknown"
+    turn.batch_decision = {"reason": reason, "ready": ready, "left_out": left_out, "scan_cut": cut}
+    return None, base if reason is None else None

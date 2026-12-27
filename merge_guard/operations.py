@@ -90,6 +90,8 @@ class OptionalOperations(Protocol):
 
     def inspect_batch_candidate(self, repository: str, pull_request: int) -> Record: ...
 
+    def batch_open(self, repository: str, pull_requests: list[int], expected_base: str) -> Record: ...
+
     def batch_abort(self, repository: str, pull_request: int, expected_branch: str,
                     expected_head: str) -> Record: ...
 
@@ -106,6 +108,7 @@ def _declared(protocol: type) -> list[str]:
 
 
 _OPERATIONS, _OPTIONAL = _declared(GateOperations), _declared(OptionalOperations)
+_BATCH_WRITES = ("batch_abort", "batch_merge", "batch_open")
 
 
 def _unusable_input(label: str) -> Unusable:
@@ -132,14 +135,22 @@ def _sha(label: str, value: Any) -> str:
 
 
 class CheckedOperations:
-    """One adapter behind the input and answer checks. An adapter exception passes through."""
+    """One adapter behind the input and answer checks. An adapter exception passes through.
 
-    def __init__(self, operations: GateOperations) -> None:
+    With ``batching`` an adapter without all batch writes is refused.
+    """
+
+    def __init__(self, operations: GateOperations, *, batching: bool = False) -> None:
         self._members = {name: getattr(operations, name, None) for name in _OPERATIONS}
         absent = [name for name, member in self._members.items() if not callable(member)]
         if absent:
             raise Unusable(f"operations_incomplete: {', '.join(absent)}")
         self._members |= {name: getattr(operations, name, None) for name in _OPTIONAL}
+        absent = [name for name in _BATCH_WRITES if not callable(self._members[name])]
+        if absent and batching:
+            raise Unusable(f"operations_incomplete: {', '.join(absent)}")
+        if absent:  # never open a batch that this adapter cannot finish
+            self._members["batch_open"] = None
 
     def candidates(self, repository: str) -> Record:
         return self._record(GateOperations.candidates, _repository(repository))
@@ -199,6 +210,15 @@ class CheckedOperations:
 
     def inspect_batch_candidate(self, repository: str, pull_request: int) -> Record:
         return self._record(OptionalOperations.inspect_batch_candidate, _repository(repository), _number(pull_request))
+
+    def batch_open(self, repository: str, pull_requests: list[int], expected_base: str) -> Record:
+        key = _repository(repository)
+        if not isinstance(pull_requests, list) or not pull_requests:
+            raise _unusable_input("pull requests")
+        numbers = [_number(number) for number in pull_requests]
+        if len(set(numbers)) != len(numbers):
+            raise _unusable_input("pull requests")
+        return self._record(OptionalOperations.batch_open, key, numbers, _sha("expected base", expected_base))
 
     def batch_abort(self, repository: str, pull_request: int, expected_branch: str,
                     expected_head: str) -> Record:

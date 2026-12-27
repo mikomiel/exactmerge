@@ -106,6 +106,12 @@ class RecordedGate:
         self.operations.append({"operation": "mark_candidate", "pr": pull_request, "candidate": candidate})
         return self.answers.get("mark_candidate", {}).get(str(pull_request), {"ok": True, "changed": True})
 
+    def batch_open(self, repository, pull_requests, expected_base):
+        self.operations.append({"operation": "batch_open", "pull_requests": pull_requests,
+                                "expected_base": expected_base})
+        left = self.answers.get("batch_open")  # one answer for each call, in order
+        return left.pop(0) if left else {"ok": False, "code": "REHEARSAL_WRITE_REFUSED"}
+
     def batch_abort(self, repository, pull_request, expected_branch, expected_head):
         self.operations.append({"operation": "batch_abort", "pr": pull_request,
                                 "branch": expected_branch, "head": expected_head})
@@ -182,7 +188,8 @@ def _captured_log() -> Iterator[list[str]]:
 
 def _read_answers(source: str) -> dict[str, Any]:
     answers = read_answer(source)
-    if not all(isinstance(answers.get(section, {}), dict) for section in _SECTIONS):
+    if not all(isinstance(answers.get(section, {}), dict) for section in _SECTIONS) or not isinstance(
+            answers.get("batch_open", []), list):
         raise AnswerUnusable
     return answers
 
@@ -193,7 +200,8 @@ def _rehearse(args: argparse.Namespace, state: dict[str, Any], before: dict[str,
     row = queue_row(state, args.source)
     gate = RecordedGate(answers)
     turn = RepositoryTurn(
-        args.source, CheckedOperations(gate), time.time if args.now is None else lambda: args.now,
+        args.source, CheckedOperations(gate, batching=args.batching != "off"),
+        time.time if args.now is None else lambda: args.now,
         TurnRules(EvidenceRules(args.marks_candidates), executor_login=args.executor, batching=args.batching),
         sleep=lambda _: None)
     # Renovate comes after the others inside each priority.

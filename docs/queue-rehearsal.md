@@ -32,7 +32,7 @@ is none. `--now` is the time of the run; without it the clock gives it.
  "mark_candidate": {"7": {"ok": false, "code": "EXAMPLE_REFUSED"}}}
 ```
 
-Each section is optional and has the pull request number, as a text, as its key.
+Each section is optional. Most have the pull request number, as a text, as their key.
 
 - A read with no recorded answer is refused with `REHEARSAL_ANSWER_MISSING`.
 - An `inspect` value can also be a list that is not empty. Each read takes the next answer, and the last one
@@ -53,6 +53,8 @@ Each section is optional and has the pull request number, as a text, as its key.
   counts as a failed call.
 - `batch_abort` and `batch_merge` have their answers by the number of the staging pull request. Each call is
   noted in `operations`, but without an answer it is refused with `REHEARSAL_WRITE_REFUSED`.
+- `batch_open` is a list: each call takes the next answer. Each call is noted in `operations` with `pull_requests` and
+  `expected_base`. Without an answer it is refused with `REHEARSAL_WRITE_REFUSED`.
 - `merge` and `refresh` without an answer in the section of that name are refused with
   `REHEARSAL_WRITE_REFUSED`. Each call is noted in `operations`, with its `expected_head` and
   `expected_base`. A merge in the output is thus only the recorded answer, and no proof that a gate would merge.
@@ -69,7 +71,7 @@ One JSON object.
 | `stopped` | `true` after an integrity stop |
 | `results` | the result records, in the order they came |
 | `elected` | only after an election: a list with `{pr, tier}` ([readiness](queue-election.md#who-wins)) |
-| `error` | only after a [batch](queue-batch.md#results-and-log) halted with a code that a later pass cannot end alone |
+| `error` | only after a [batch](queue-batch.md#results-and-log) step met a code that a later pass cannot end alone, or a fault at the open |
 | `batch_decision` | only when the [batch scan](queue-batch.md#the-scan) made a decision: who is ready, and why each other one is not |
 | `operations` | the writes, each with `operation` and its arguments. `pr` is there for a write to one pull request |
 | `messages` | the log lines of the run, in order |
@@ -114,7 +116,8 @@ with the usage message of `argparse` and no JSON.
 
 3. **Follow the batch** that the row records. The [step](queue-batch.md) keeps it, merges it, splits it, aborts it or
    halts. In a free turn it [cleans up](queue-batch.md#the-clean-up), and with `coalesce` it
-   [scans](queue-batch.md#the-scan). When it keeps or merges the batch or halts, steps 4 and 5 do nothing.
+   [scans](queue-batch.md#the-scan) and can [open](queue-batch.md#the-open) a batch. When it keeps, merges or opens
+   a batch or halts, steps 4 and 5 do nothing.
 
 4. **Elect** the next active pull request, when the row has none. The
    [election](queue-election.md) reads the candidates, so the answers file needs their
