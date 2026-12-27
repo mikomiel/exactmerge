@@ -393,8 +393,10 @@ def overtake_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts,
                  open_prs: Collection[int], save: Callable[[], None]) -> bool:
     """Let one batch pass the active pull request while it waits. True for an integrity stop.
 
-    One that waited too long for a review can lose the turn too. Then ``row`` has no active record and
-    ``turn.ended`` is not set, so another one can be elected. No batch passes one that must land first or alone:
+    One that waited too long for a review can lose the turn too. Then ``row`` has no active record,
+    ``turn.ended`` stays false, and the chosen ready pull request gets ``PRIORITY_HIGH`` in ``turn.priorities``
+    (in memory only, not persisted in ``row``) for a caller that runs another election on the same ``turn``
+    (single-turn ``queue_rehearsal.STEPS`` does not re-elect). No batch passes one that must land first or alone:
     the base would move under it each time. ``scanned`` limits how often the wait costs a scan.
     """
     active, read = row["active"], turn.active_read
@@ -459,7 +461,8 @@ def _release_unreviewed(turn: RepositoryTurn, row: dict[str, Any], facts: Listin
     """End the turn of the active pull request for one of ``ready``. True for an integrity stop.
 
     It is no park, and ``serial_due`` stays. A high one gives the turn only to another high one, or to one that can
-    merge now: the election would take the high one again.
+    merge now: the election would take the high one again. The priority boost lives only in ``turn.priorities``
+    and ``numbers`` for a same-pass re-election by a multi-turn caller; it is not saved in ``row``.
     """
     active, priorities = row["active"], facts.priorities | turn.priorities
     high = priorities[active["pr"]] == PRIORITY_HIGH

@@ -382,7 +382,7 @@ The queue starts no review. So a pull request that nobody reviews could keep the
 when all of these are true:
 
 - It waits for a review, and 3600 seconds passed since the start of its CI wait or the last change of its run state.
-- [The overtake](#the-overtake) got to its scan, no batch opened, and the turn did not halt. A row there with a link to this section scans
+- [The overtake](#the-overtake) got to its scan, no batch opened, and the turn did not end (an integrity stop, a shared fault or a moved base ends it; a nameless refusal at the open logs `batch_halted` but leaves the turn open). A row there with a link to this section scans
   too when the pull request waited so long.
 - As a merge candidate it has `ci_state` `green` and the full profile in `ci_accepted_profile`.
 - The scan found a ready one that is no suspect and not low, that the gate did not refuse in this turn, and that the prepare step could read.
@@ -391,9 +391,7 @@ when all of these are true:
 - [`review_attempt`](executor-operations.md#what-each-operation-does) does not show that a review runs. An absent operation counts as no
   review. After `recovery_action` `wait`, a refusal or an error, the pull request keeps the turn.
 
-The release is no park. The active record ends, and the one that was found gets the priority high. With `--marks-candidates`, the mark of a merge
-candidate waits in `clear_candidates`. `serial_due` stays. The turn does not end, but one [rehearsal](queue-rehearsal.md#the-steps) makes no second election. The released one keeps its
-place in the queue, so a later election can take it again.
+The release is no park. The active record ends, and the one that was found gets the priority high in `turn.priorities` and moves to the front of `numbers` for a caller that runs another election on the same turn. That priority boost is in memory only and is not saved in the state row. With `--marks-candidates`, the mark of a merge candidate waits in `clear_candidates`. `serial_due` stays. One single-turn [rehearsal](queue-rehearsal.md#the-steps) runs `elect_row` before `overtake_row` and makes no second election, so a later standalone rehearsal reads the listing priorities again and can re-elect the released pull request until a multi-turn runner re-elects within the same pass.
 
 Known risk: an adapter without `review_attempt` cannot show that a review runs. Then a slow review does not stop the release.
 
