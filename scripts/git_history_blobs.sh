@@ -8,13 +8,13 @@ if [ "$(git rev-parse --is-shallow-repository)" != "false" ]; then
 fi
 
 # A blob can hold NUL bytes, so Python reads the objects. One Git process reads
-# all of them. It gets one object ID and gives one answer, so no pipe fills up.
-# It reports a missing object in its output and goes on: check every answer.
+# all of them. It gets the object IDs from a file, so it ends after the last
+# answer and a short one cannot block. It reports a missing object in its output
+# and goes on: check every answer.
 exec python3 -I - <<'PY'
 import subprocess
 import sys
-
-PIPE = subprocess.PIPE
+import tempfile
 
 
 def refuse():
@@ -22,14 +22,14 @@ def refuse():
     raise SystemExit(2)
 
 
-with (
-    subprocess.Popen(["git", "rev-list", "--objects", "--no-object-names", "HEAD"], stdout=PIPE) as listing,
-    subprocess.Popen(["git", "cat-file", "--batch"], stdin=PIPE, stdout=PIPE) as reader,
-):
-    for line in listing.stdout:
-        oid = line.strip()
-        reader.stdin.write(oid + b"\n")
-        reader.stdin.flush()
+listing = subprocess.run(["git", "rev-list", "--objects", "--no-object-names", "HEAD"], stdout=subprocess.PIPE)
+if listing.returncode:
+    refuse()
+ids = tempfile.TemporaryFile()
+ids.write(listing.stdout)
+ids.seek(0)
+with subprocess.Popen(["git", "cat-file", "--batch"], stdin=ids, stdout=subprocess.PIPE) as reader:
+    for oid in listing.stdout.split():
         header = reader.stdout.readline().split()
         if len(header) != 3 or header[0] != oid or header[1] not in (b"blob", b"commit", b"tree", b"tag"):
             refuse()
@@ -40,6 +40,6 @@ with (
             refuse()
         if header[1] == b"blob":
             sys.stdout.buffer.write(answer)
-if listing.returncode or reader.returncode:
+if reader.returncode:
     refuse()
 PY

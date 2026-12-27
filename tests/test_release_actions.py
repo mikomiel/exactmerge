@@ -13,7 +13,11 @@ import io
 import json
 import os
 import re
+import signal
 import subprocess
+import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -519,34 +523,52 @@ def test_a_release_that_does_not_become_immutable_fails(github):
 REAL_API = finalize._api  # the `github` fixture replaces it
 
 
-def _gh(monkeypatch, stdout="", error=None):
-    """Replace `gh`, and give the command and the time limit of each call."""
-    calls = []
+SLEEP = "import time; time.sleep(60)"
 
-    def run(command, **options):
-        calls.append((command, options["timeout"]))
-        if error == "timeout":
-            raise subprocess.TimeoutExpired(command, options["timeout"])
+
+def _gh(monkeypatch, script="", error=None, cap=60):
+    """Run the Python *script* in place of `gh`, and record each command, time limit, child and timer.
+
+    *cap* shortens the wait of a test. The script still sees the real time limit.
+    """
+    calls, limits, children, timers = [], [], [], []
+    popen, timer = subprocess.Popen, threading.Timer
+
+    def child(command, **options):
+        calls.append(command)
         if error:
             raise error
-        return subprocess.CompletedProcess(command, 0, stdout, "")
+        children.append(popen([sys.executable, "-c", script], **options))
+        return children[-1]
 
-    monkeypatch.setattr(finalize.subprocess, "run", run)
-    return calls
+    def clock(limit, stop):
+        limits.append(limit)
+        timers.append(timer(min(limit, cap), stop))
+        return timers[-1]
+
+    monkeypatch.setattr(finalize.subprocess, "Popen", child)
+    monkeypatch.setattr(finalize.threading, "Timer", clock)
+    return calls, limits, children, timers
+
+
+def _says(text: str) -> str:
+    return f"import sys; sys.stdout.write({text!r})"
 
 
 def test_every_github_call_names_the_host_and_has_a_time_limit(monkeypatch):
-    calls = _gh(monkeypatch)
+    calls, limits, _, timers = _gh(monkeypatch)
     finalize._api("repos/o/r")
     finalize._api("--method", "POST", "--input", "file", "url")
-    assert [command[:4] for command, _ in calls] == [["gh", "api", "--hostname", "github.com"]] * 2
-    assert [limit for _, limit in calls] == [60, 600]
+    assert [command[:4] for command in calls] == [["gh", "api", "--hostname", "github.com"]] * 2
+    assert limits == [60, 600]
+    # A timer that still runs delays the end of the script until the time limit.
+    assert [timer.finished.is_set() for timer in timers] == [True, True]
 
 
 @pytest.mark.parametrize(
     "answer",
-    [{"error": "timeout"}, {"error": FileNotFoundError("gh")}, {"stdout": "<html>"},
-     {"stdout": "[" * 100_000}],
+    [{"script": SLEEP, "cap": 0.2}, {"error": FileNotFoundError("gh")},
+     {"script": _says("<html>")}, {"script": _says("[" * 100_000)}],
     ids=["no answer", "no gh", "not JSON", "too deep"],
 )
 def test_a_github_call_without_a_usable_answer_is_refused(monkeypatch, answer):
@@ -555,8 +577,47 @@ def test_a_github_call_without_a_usable_answer_is_refused(monkeypatch, answer):
         finalize._api("repos/o/r")
 
 
+@pytest.mark.parametrize(
+    "script",
+    [SLEEP,
+     # A child of `gh` that holds stdout open.
+     f"import subprocess, sys; subprocess.Popen([sys.executable, '-c', {SLEEP!r}]); {SLEEP}"],
+    ids=["gh", "child of gh"],
+)
+def test_the_time_limit_kills_gh_and_its_children(monkeypatch, script):
+    _, _, children, _ = _gh(monkeypatch, script, cap=1)
+    start = time.monotonic()
+    with pytest.raises(finalize.Refused, match="no answer in 60 seconds"):
+        finalize._api("repos/o/r")
+    assert time.monotonic() - start < 30
+    assert children[0].returncode == -signal.SIGKILL
+
+
+def test_a_github_answer_up_to_the_size_limit_is_read(monkeypatch):
+    monkeypatch.setattr(finalize, "API_BYTES", 1024)
+    _gh(monkeypatch, _says("[]".ljust(1024)))
+    assert finalize._api("repos/o/r") == []
+
+
+def test_a_github_answer_over_the_size_limit_stops_gh(monkeypatch):
+    monkeypatch.setattr(finalize, "API_BYTES", 1024)
+    # The child does not end by itself, so only a kill ends it before the time limit.
+    script = f"{_says('[]'.ljust(1025))}; sys.stdout.flush(); {SLEEP}"
+    _, _, children, _ = _gh(monkeypatch, script)
+    refusal = "github_failed: repos/o/r: the answer is larger than 1024 bytes"
+    with pytest.raises(finalize.Refused, match=refusal):
+        finalize._api("repos/o/r")
+    assert children[0].returncode == -signal.SIGKILL
+
+
+def test_a_failed_github_call_gives_the_message_of_gh(monkeypatch):
+    _gh(monkeypatch, "import sys; sys.exit('gh: Not Found (HTTP 404)')")
+    with pytest.raises(finalize.Refused, match=r"github_failed: repos/o/r: gh: Not Found"):
+        finalize._api("repos/o/r")
+
+
 def test_a_publish_without_an_answer_says_that_the_result_is_unknown(github, monkeypatch):
-    _gh(monkeypatch, error="timeout")
+    _gh(monkeypatch, SLEEP, cap=0.2)
     monkeypatch.setattr(
         finalize, "_api", lambda *args: (REAL_API if "PATCH" in args else github)(*args))
     with pytest.raises(finalize.Refused, match="the result of publishing v1.0.0 is unknown"):
