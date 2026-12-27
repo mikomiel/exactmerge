@@ -157,6 +157,7 @@ def _judged(turn: RepositoryTurn, active: dict[str, Any], inspected: Mapping[str
         active.update(wait_since=turn.now(), started=False)
         return rerun, None, True
     # A new mark starts a run that the forge does not show at once, and a park would clear the mark.
+    # The step that sets the mark must start this wait again.
     if (park == "evidence_unavailable" and inspected.get("merge_candidate") is True
             and turn.now() - active["wait_since"] < CI_START_WAIT_SECONDS):
         return result, None, True

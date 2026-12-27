@@ -78,7 +78,7 @@ These checks are for a pull request that can go on. The first row that fits wins
 | --- | --- |
 | `renovate_hold` that is a list or an object | `CANDIDATE_ERROR:TypeError`, as for each other error in these checks |
 | a run on an older base that a refresh can repair, or a [mark that is due](queue-evidence.md#functions). Not for a run on an older base when a review comes before the refresh | The step ends: a refresh or a mark is next |
-| `ci_state` not `green`. Not for a successful run with `CI_PROFILE_INSUFFICIENT`, or a review that comes before a refresh | A record with the `blocking_reason`, or `PR_CI_NOT_GREEN` |
+| `ci_state` not `green`. Not for `CI_PROFILE_INSUFFICIENT` without a failed run, or a review that comes before a refresh | A record with the `blocking_reason`, or `PR_CI_NOT_GREEN` |
 | `mergeable` `false`, or `null` | `PR_NOT_MERGEABLE`, with the 60 seconds as above, or `PR_MERGEABILITY_UNKNOWN` |
 | `review_state` `approved` | The step ends: a mark or a merge is next |
 | `claim_error` `PR_CLAIM_OUTDATED_HEAD`, and `refreshed` is not this head | The step ends: a refresh is next |
@@ -89,13 +89,19 @@ The [result gives the park](queue-parks.md#result-of-a-pass-to-park-reason), wit
 
 - `ci_failed` first asks for a [rerun](#lost-ci).
 - `evidence_unavailable` waits for the first 1200 seconds of the CI wait when `merge_candidate` is
-  `true`. The run of a new mark is not there at once, and a park would clear the mark.
+  `true`. The run of a new mark is not there at once, and a park would clear the mark. The step
+  that sets a mark must start the CI wait again. This version sets no mark.
 - `PR_MERGEABILITY_UNKNOWN` waits. After 3600 seconds of the CI wait it is parked as
   `mergeability_unknown`, with `PR_STALLED` in the record.
 - An error in these checks waits too. After the same time it is parked as `gate_blocked`, with
   `CANDIDATE_STALLED`.
 - Any other result without a park counts for [stuck](queue-parks.md#the-stuck-counter). After 10
   passes with the same code the record has `PR_STUCK` and that `code`.
+
+The three time limits above all measure the CI wait, not the time since the condition was first read.
+A new head, a new run or a [rerun](#lost-ci) starts the CI wait. The wait for a review does not. So a
+pull request that waited longer than the limit for a review can be parked at the first such read. A
+later run of the queue can take it again at the [end of the park](queue-parks.md#end-of-a-park).
 
 A stop code ends the turn before a park and before the question for a [rerun](#lost-ci). The active record stays.
 
