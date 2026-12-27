@@ -1,4 +1,4 @@
-"""Low ones in a batch and the early end of a park: no park ends without proof."""
+"""Low ones in a batch, the early end of a park and the refresh ahead: no park ends without proof, and no turn refreshes twice."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import logging
 import pytest
 import test_queue_before_mark as marking
 from test_queue_coalesce import (
+    BASE,
     HEAD,
     OTHER,
     PARK,
@@ -17,11 +18,19 @@ from test_queue_coalesce import (
 )
 from test_queue_split import CHANGES, FIVE, RED, scanned, splits
 
+from merge_guard.operations import OperationRefused
 from merge_guard.queue_order import QueueRules, listing_facts
+from merge_guard.queue_state import QueueStateError
 
 MOVED = {"row": {"parked": {"2": PARK}}, "head_shas": {"2": HEAD}}
-FIRST = {"refresh_first": True}
+OUTDATED, FIRST = {"claim_error": "PR_CLAIM_OUTDATED_HEAD"}, {"refresh_first": True}
+STALE = {"blocking_reason": "CI_BASE_STALE", "ci_state": "pending"}
+DONE = {"ok": True, "head_sha": OTHER}
 UNAPPROVED = refused("PR_REVIEW_NOT_APPROVED", 1)
+
+
+def refreshed(seen):
+    return [event[1:] for event in seen.events if isinstance(event, tuple) and event[0] == "refresh"]
 
 
 def test_a_new_head_ends_a_park_before_the_batch(caplog):
@@ -58,7 +67,7 @@ def test_a_read_that_proves_too_little_keeps_the_park(read):
     ({"ci_state": "pending", "ci_run_conclusion": None}, "ci_not_green"), ({"ci_state": "unavailable", "ci_run_conclusion": "failure"}, "ci_not_green"),
     (FIRST, "refresh_first")], ids=str)
 def test_a_new_head_that_only_waits_is_no_longer_parked(read, reason):
-    seen = turn_of(**MOVED, reads={2: read})
+    seen = turn_of(**MOVED, reads={2: read}, refresh=[DONE])
     assert (seen.asked, seen.row["parked"], seen.decision["left_out"]) == ([[1, 3]], {}, {reason: [2]})
 
 
@@ -122,6 +131,100 @@ def test_a_stop_code_of_a_low_one_ends_the_pass():
 def test_a_refused_low_one_leaves_alone_and_none_gets_the_turn(answers, asked, active):
     seen = turn_of(*answers, numbers=(1, 2, 3, 4), withheld=(3, 4))
     assert (seen.asked, seen.active, seen.turn.priorities) == (asked, active, {active: 0} if active else {})
+
+
+@pytest.mark.parametrize("read", [FIRST, OUTDATED, OUTDATED | {"mergeable": None}], ids=str)
+def test_the_first_stale_one_is_refreshed_after_the_batch(caplog, read):
+    caplog.set_level(logging.INFO)
+    seen = turn_of(numbers=FIVE, reads={2: UNREADY, 3: read, 4: FIRST}, refresh=[DONE])
+    assert (seen.asked, refreshed(seen), seen.stopped, seen.results) == ([[1, 5]], [(3, HEAD, BASE)], False, [])
+    assert seen.events[-3:-1] == ["open", seen.row] and seen.turn.refreshed and seen.row["parked"] == {}
+    assert logged(caplog)[-1] == {"event": "refresh_ahead", "repository": "example", "pr": 3, "point": "after_batch", "old_head": HEAD, "head": OTHER, "base_sha": BASE, "code": None}
+
+
+@pytest.mark.parametrize("read", [
+    {}, UNREADY, {"refresh_first": 1} | UNREADY, FIRST | {"queue_hold": True}, FIRST | {"ok": False, "code": "X"}, OUTDATED | {"mergeable": False},
+    OUTDATED | CHANGES, {"claim_error": "PR_CLAIM_MISSING"}, OUTDATED | {"queue_hold": True}], ids=str)
+def test_no_other_one_is_refreshed_ahead(read):
+    assert refreshed(turn_of(reads={3: read})) == []
+
+
+@pytest.mark.parametrize("options", [
+    {"reads": {2: FIRST, 3: UNREADY}}, {"reads": {3: FIRST, 1: RED}, "high": (1,)}, {"reads": {3: FIRST}, "answers": [refused("EXAMPLE", 2)]},
+    {"reads": {3: FIRST}, "answers": [refused("EXAMPLE")]}, {"reads": {3: FIRST}, "answers": [refused("GATE_LOCK_BUSY")]}, {"reads": {3: FIRST}, "answers": [OSError()]},
+], ids=["too-few", "solo", "refused", "unnamed", "halt", "unknown"])
+def test_without_a_batch_nothing_is_refreshed_ahead(options):
+    seen = turn_of(*options.get("answers", ()), **{key: value for key, value in options.items() if key != "answers"})
+    assert seen.batch is None and not seen.turn.refreshed
+
+
+def test_a_parked_one_with_a_new_head_can_be_refreshed_ahead():
+    seen = turn_of(**MOVED, reads={2: OUTDATED}, refresh=[DONE])
+    assert (refreshed(seen), seen.row["parked"]) == ([(2, HEAD, BASE)], {"2": PARK})
+
+
+@pytest.mark.parametrize(("answer", "read", "parked", "code"), [
+    (refused("PR_EXAMPLE"), OUTDATED, False, "PR_EXAMPLE"), (OSError(), OUTDATED, False, "CANDIDATE_ERROR:OSError"), ({"ok": 1}, FIRST, False, "CANDIDATE_ERROR:Unusable"),
+    *[(answer, read, read is OUTDATED, code) for code in ("PR_REFRESH_NOT_ELIGIBLE", "PR_CLAIM_UNAVAILABLE")
+      for answer in (refused(code), OperationRefused(code)) for read in (OUTDATED, FIRST)],
+    (DONE, OUTDATED | {"head_sha": None}, False, "CANDIDATE_ERROR:Unusable")], ids=str)
+def test_a_failed_refresh_ahead_ends_nothing(caplog, answer, read, parked, code):
+    caplog.set_level(logging.INFO)
+    seen = turn_of(reads={3: read}, refresh=[answer])
+    assert (seen.batch, seen.stopped, seen.raised, seen.results, seen.turn.refreshed) == ([1, 2], False, None, [], True)
+    assert {key: (park["reason"], park["head"]) for key, park in seen.row["parked"].items()} == ({"3": ("claim_unavailable", HEAD)} if parked else {})
+    assert logged(caplog)[-1]["code"] == code and [event for event in seen.events if isinstance(event, dict)][-1] == seen.row
+
+
+def test_a_stop_code_and_a_damaged_state_of_a_refresh_ahead_end_the_pass():
+    seen = turn_of(reads={3: FIRST}, refresh=[refused("INTERNAL_ERROR")])
+    assert (seen.stopped, seen.results, seen.decision["reason"], seen.batch) == (True, [(3, "INTERNAL_ERROR")], "INTERNAL_ERROR", [1, 2])
+    assert isinstance(turn_of(reads={3: FIRST}, refresh=[QueueStateError("X")]).raised, QueueStateError)
+
+
+@pytest.mark.parametrize(("answers", "options", "refresh", "point"), [
+    ([UNAPPROVED], {"reads": {1: [{}, STALE], 4: FIRST}}, 1, "after_batch"), ([UNAPPROVED], {"reads": {1: [{}, STALE]}, "numbers": (1, 2)}, 1, "refused"),
+    ([UNAPPROVED], {"reads": {1: [{}, STALE | {"ci_run_conclusion": "failure"}], 4: FIRST}}, 4, "after_batch"),
+    *[([UNAPPROVED], {"reads": {1: [{}, read], 4: FIRST}}, 4, "after_batch") for read in ({}, STALE | {"ok": False, "code": "X"}, {"blocking_reason": []})],
+    ([UNAPPROVED], {"reads": {1: [{}, UNREADY]}, "numbers": (1, 2)}, None, None),
+    ([refused("PR_REVIEW_NOT_APPROVED", 2)], {"reads": {1: [{}, STALE], 2: [{}, STALE], 4: FIRST}}, 4, "after_batch"),  # not the first one
+    ([refused("PR_DRAFT", 1)], {"reads": {1: [{}, STALE], 4: FIRST}}, 4, "after_batch"),  # not for its review
+])
+def test_a_refresh_cures_the_first_one_that_was_refused_for_its_review(caplog, answers, options, refresh, point):
+    caplog.set_level(logging.INFO)
+    seen = turn_of(*answers, **{"numbers": (1, 2, 3, 4), **options}, refresh=[DONE])
+    assert refreshed(seen) == ([(refresh, HEAD, BASE)] if refresh else [])
+    assert [item["point"] for item in logged(caplog) if item["event"] == "refresh_ahead"] == ([point] if point else [])
+
+
+def test_a_stop_code_of_the_read_for_a_cure_ends_the_pass():
+    seen = turn_of(UNAPPROVED, reads={1: [{}, refused("INTERNAL_ERROR")]}, numbers=(1, 2))
+    assert (seen.stopped, seen.active, seen.results, seen.decision["reason"]) == (True, None, [(1, "INTERNAL_ERROR")], "INTERNAL_ERROR")
+
+
+@pytest.mark.parametrize(("answers", "reads", "raised"), [
+    ([refused("EXAMPLE", 3)], {1: FIRST, 4: UNREADY}, {1, 2}), ([refused("EXAMPLE", 3)], {1: UNREADY, 4: FIRST}, {2}),  # 4 is after 2
+    ([refused("PR_REVIEW_NOT_APPROVED", 2)], {1: FIRST, 4: UNREADY}, {3}),  # number 2 has no turn any more
+])
+def test_a_stale_one_before_the_first_stays_level_with_it(answers, reads, raised):
+    seen = turn_of(*answers, numbers=(1, 2, 3, 4), reads=reads)
+    assert seen.turn.priorities == dict.fromkeys(raised, 0) and seen.batch is None
+
+
+def test_the_refresh_of_a_turn_is_shared_with_the_active_one():
+    after = marking.turn_of(reads={1: marking.POINTS["after a refresh"], 3: FIRST})
+    assert [call[:2] for call in after.calls if call[0] == "refresh"] == [("refresh", 1)] and after.asked == [[1, 2]]
+    ahead = marking.turn_of(UNAPPROVED, active=None, numbers=(1, 2), reads={1: [{}, STALE], 2: [{}, STALE]})
+    assert [call[:2] for call in ahead.calls if call[0] == "refresh"] == [("refresh", 1)] and ahead.active == 2
+    level = marking.turn_of(UNAPPROVED, row={"serial_due": 3}, reads={2: FIRST})
+    assert (level.asked, level.turn.priorities, level.active) == ([[3, 1]], {3: 0}, 1)  # an active one has the turn already
+
+
+def test_the_active_one_can_be_refreshed_ahead_and_is_then_marked():
+    consent = {"1": [HEAD, "renovate_major"]}
+    seen = marking.turn_of(UNAPPROVED, numbers=(1, 2), reads={1: [{}, STALE]}, row={"consented": consent})
+    assert (seen.calls[-2:], seen.active) == ([("refresh", 1, HEAD, BASE), marking.MARK], 1)
+    assert seen.row["consented"] == consent  # it does not move, also with a head in the answer
 
 
 def test_the_listing_gives_only_usable_heads():

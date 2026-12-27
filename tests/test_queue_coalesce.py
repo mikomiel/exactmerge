@@ -38,19 +38,26 @@ def refused(code, pr=None, key="member_pr"):
 
 
 def turn_of(*answers, numbers=(1, 2, 3), row=None, reads=None, later=None, high=(), batching="coalesce", red=False, stops=(), save=None,
-            full=None, marks=False, withheld=(), unread=(), clock=lambda events: 100, **listed):
+            full=None, marks=False, withheld=(), unread=(), refresh=(), clock=lambda events: 100, **listed):
     """One turn. ``answers`` are those of ``batch_open``; without one it opens what it is asked for. ``later`` changes the reads after it.
 
     A list in ``reads`` has one value for each read of a pull request, and ``full`` has the values that only ``inspect`` gives.
-    The prepare step could not read those in ``unread``.
+    The prepare step could not read those in ``unread``. ``refresh`` has the answers of that write, and without one it fails the test.
     """
-    asked, events, left, raised, stopped = [], [], list(answers), None, False
+    asked, events, left, raised, stopped, refreshes = [], [], list(answers), None, False, list(refresh)
 
     def batch_open(repository, prs, base):
         events.append("open")
         asked.append(prs)
         assert (repository, base) == ("example", listed["main_head_sha"] or BASE)
         answer = left.pop(0) if left else opened(prs, base_sha=base)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    def refresh_branch(_, *arguments):
+        events.append(("refresh", *arguments))
+        answer = refreshes.pop(0) if refreshes else pytest.fail("a refresh that nobody expects")
         if isinstance(answer, Exception):
             raise answer
         return answer
@@ -65,7 +72,7 @@ def turn_of(*answers, numbers=(1, 2, 3), row=None, reads=None, later=None, high=
 
     gate = SimpleNamespace(**dict.fromkeys(_OPERATIONS, pytest.fail), batch_open=batch_open, batch_merge=pytest.fail, batch_abort=pytest.fail,
                            inspect_batch_candidate=inspect("scan"))
-    gate.inspect = inspect("elect")
+    gate.inspect, gate.refresh = inspect("elect"), refresh_branch
     listed = {"main_head_sha": BASE, "head_refs": {}, "labels": {str(pr): ["queue/high"] if pr in high else [] for pr in numbers},
               "queue_label_events": {str(pr): HIGH for pr in high}, **listed}
     facts = listing_facts(listed, list(numbers), QueueRules("owner"))

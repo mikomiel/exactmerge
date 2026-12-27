@@ -46,7 +46,7 @@ then see `major` or `premerge` before you remove it.
 Each later pass compares the head of a consent:
 
 - **Same head**: the consent stays, and a Renovate hold park ends.
-- **The head of a [refresh](queue-active.md#the-refresh)** by the queue: the consent moved to it with
+- **The head of a [refresh](queue-active.md#the-refresh) of the active one** by the queue: the consent moved to it with
   the refresh, when the gate proved that head. This is then the same head.
 - **Another head**: `consent_preserved` of [the gate](executor-operations.md) decides. With
   `True`, the consent moves to the new head. Else the pull request is parked again with the

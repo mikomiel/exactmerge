@@ -138,7 +138,7 @@ that cannot read the pull request at its start, or finds that it waits for a rev
 ## The refresh
 
 The step calls [`refresh`](executor-operations.md#a-refresh) with the head and base of its read. One turn makes one call
-at most, also when the call fails. There are two kinds.
+at most, also when the call fails. A [refresh ahead](queue-batch.md#the-refresh-ahead) counts too. There are two kinds.
 
 | Kind | When | Limit |
 | --- | --- | --- |
