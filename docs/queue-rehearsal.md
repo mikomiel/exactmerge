@@ -117,9 +117,10 @@ with the usage message of `argparse` and no JSON.
 3. **Follow the batch** that the row records. The [step](queue-batch.md) keeps it, merges it, splits it, aborts it or
    halts. In a free turn it [cleans up](queue-batch.md#the-clean-up), and with `coalesce` it
    runs the [groups](queue-batch.md#the-groups-of-a-failed-batch) of a failed batch or [scans](queue-batch.md#the-scan), and can
-   [open](queue-batch.md#the-open) a batch. When it keeps, merges or opens
-   a batch or halts, steps 4 and 5 do nothing. After a refusal of an open that [names no member](queue-batch.md#the-open),
-   the log has `batch_halted` too, but steps 4 and 5 run. Step 5 can also open a batch, [before a mark](queue-batch.md#before-a-mark).
+   [open](queue-batch.md#the-open) a batch. The listing key `head_shas` can [end a park](queue-batch.md#a-parked-one-with-a-new-head) here.
+   When it keeps, merges or opens a batch or halts, steps 4 and 5 do nothing. After a refusal of an open that
+   [names no member](queue-batch.md#the-open), the log has `batch_halted` too, but steps 4 and 5 run. Step 5 can also
+   open a batch, [before a mark](queue-batch.md#before-a-mark).
 
 4. **Elect** the next active pull request, when the row has none. The
    [election](queue-election.md) reads the candidates, so the answers file needs their

@@ -1,22 +1,25 @@
 """Which waiting pull requests are ready to land together, and why each other one is not.
 
 The scan reads the queue in its order and opens nothing. Ready permits no merge: the gate
-checks each pull request again. ``docs/queue-batch.md`` has the reasons.
+checks each pull request again. Low ones that a deep queue holds back can fill the free places.
+``docs/queue-batch.md`` has the reasons.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import Any
 
 from .queue_evidence import RENOVATE_HOLD_REASONS, approved
 from .queue_order import RENOVATE_HOLD_LABELS, ListingFacts
 from .queue_parks import CLAIM_ERROR_CODES
-from .queue_state import SHA
+from .queue_state import BATCH_MEMBERS, SHA
 from .queue_turn import RepositoryTurn
 
 #: How many pull requests one scan reads.
 SCAN_READS = 16
+#: The limits of ``fill_low``.
+LOW_READS, LOW_SECONDS = 10, 30
 
 
 def unready_reason(row: Mapping[str, Any], pr: int, read: Mapping[str, Any], *, renovate: bool) -> str | None:
@@ -58,25 +61,34 @@ def unready_reason(row: Mapping[str, Any], pr: int, read: Mapping[str, Any], *, 
     return None
 
 
+def moved_parks(row: Mapping[str, Any], facts: ListingFacts, numbers: Iterable[int]) -> set[int]:
+    """The parked ones of ``numbers`` that the listing shows with another head. A new head ends no Renovate hold."""
+    return {pr for pr in numbers if (park := row["parked"].get(str(pr))) is not None
+            and park["reason"] not in RENOVATE_HOLD_REASONS and facts.heads.get(pr, park["head"]) != park["head"]}
+
+
 def no_scan(reason: str | None = None) -> dict[str, Any]:
     """A ``batch_decision`` without a scan."""
     return {"reason": reason, "ready": None, "left_out": {}, "scan_cut": None}
 
 
 def scan_ready(turn: RepositoryTurn, row: Mapping[str, Any], facts: ListingFacts, suspects: Collection[int],
-               drop_due: Callable[[], None], reads: dict[int, Mapping[str, Any]]) -> tuple[tuple[int, str] | None, str | None]:
+               drop_due: Callable[[], None], release: Callable[[int, Mapping[str, Any]], bool],
+               reads: dict[int, Mapping[str, Any]]) -> tuple[tuple[int, str] | None, str | None]:
     """Fill ``turn.batch_decision``. The pull request and the code after a stop code, and the base of the next batch.
 
     Each is None when there is none. Only with a base can a batch open.
 
     Each of ``suspects`` runs only with its own group, so it is never ready here. ``drop_due`` ends
-    the owed turn of one with a requested change. ``reads`` gets each answer. One that it has at the
+    the owed turn of one with a requested change. ``release`` ends the park of one with a new head when the
+    read permits it, and says whether it did. ``reads`` gets each answer. One that it has at the
     start is ready and is not read again: the active pull request.
     """
     if turn.recovery_only:  # no batch opens, and the election takes only a recovery
         turn.batch_decision = no_scan("main_red")
         return None, None
     due, cut, ready = row.get("serial_due"), None, list(reads)
+    moved = moved_parks(row, facts, turn.queued or ())
     base = facts.main_head_sha or next((read.get("base_sha") for read in reads.values()), None)
     left_out: dict[str, list[int]] = {}
     for pr in sorted(turn.queued or (), key=lambda number: number != due):
@@ -85,15 +97,16 @@ def scan_ready(turn: RepositoryTurn, row: Mapping[str, Any], facts: ListingFacts
         # A suspect with the owed turn is read, only to see a requested change.
         reason = ("suspect" if pr in suspects and pr != due else "draft" if pr in facts.drafts
                   else "held" if pr in facts.holds else "low_withheld" if pr in turn.withheld
-                  else "parked" if str(pr) in row["parked"] else None)
+                  else "parked" if str(pr) in row["parked"] and pr not in moved else None)
         if reason is None and len(reads) >= SCAN_READS:
             reason, cut = "not_read", "inspection_limit"
         if reason is None:
             reads[pr] = read = turn.inspect_candidate(pr)
             if read.get("ok") is not True and read.get("code") in turn.rules.stop_codes:
                 return (pr, read["code"]), None
+            parked = pr in moved and not release(pr, read)
             try:
-                reason = "suspect" if pr in suspects else unready_reason(row, pr, read, renovate=pr in facts.renovate)
+                reason = "parked" if parked else "suspect" if pr in suspects else unready_reason(row, pr, read, renovate=pr in facts.renovate)
             except TypeError:  # a damaged value can hide a hold
                 reason = "unreadable"
             if pr == due and read.get("ok") is True and read.get("blocking_reason") == "PR_REVIEW_CHANGES_REQUESTED":
@@ -107,3 +120,26 @@ def scan_ready(turn: RepositoryTurn, row: Mapping[str, Any], facts: ListingFacts
     reason = "too_few_ready" if len(ready) < 2 else None if known else "base_unknown"
     turn.batch_decision = {"reason": reason, "ready": ready, "left_out": left_out, "scan_cut": cut}
     return None, base if reason is None else None
+
+
+def fill_low(turn: RepositoryTurn, row: Mapping[str, Any], facts: ListingFacts) -> tuple[tuple[int, str] | None, set[int]]:
+    """Put low ones that are ready last in ``ready``, while places are free. What a stop code ended, and those that it put there."""
+    decision, low, start = turn.batch_decision, set(), turn.now()
+    ready, left_out = decision["ready"], decision["left_out"]
+    waiting = left_out.pop("low_withheld", [])
+    for pr in [pr for pr in waiting if str(pr) not in row["parked"]][:LOW_READS]:
+        if len(ready) >= BATCH_MEMBERS or turn.now() - start >= LOW_SECONDS:
+            break
+        read = turn.inspect_candidate(pr)
+        if read.get("ok") is not True and read.get("code") in turn.rules.stop_codes:
+            turn.batch_decision = None
+            return (pr, read["code"]), low
+        try:
+            if unready_reason(row, pr, read, renovate=pr in facts.renovate) is None:
+                ready.append(pr)
+                low.add(pr)
+        except TypeError:  # a damaged value can hide a hold
+            continue
+    if left := [pr for pr in waiting if pr not in low]:
+        left_out["low_withheld"] = left
+    return None, low
