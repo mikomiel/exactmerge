@@ -71,7 +71,7 @@ One JSON object.
 | `stopped` | `true` after an integrity stop |
 | `results` | the result records, in the order they came |
 | `elected` | only after an election: a list with `{pr, tier}` ([readiness](queue-election.md#who-wins)) |
-| `error` | only after a [batch](queue-batch.md#results-and-log) step halted with a code that it does not try again by itself, or met a fault at the open. Such a code can need a person. `BATCH_ORPHAN_UNTRUSTED` after an abort in the same turn does not: the listing is older than the abort, and the next pass goes on |
+| `error` | only after a [batch](queue-batch.md#results-and-log) step halted with a code that it does not try again by itself, or met a fault at the open. Such a code can need a person. After an abort in the same turn, `BATCH_ORPHAN_UNTRUSTED` is here too, but it needs no person: the listing is older than the abort, and the next pass goes on |
 | `batch_decision` | only when the [batch scan](queue-batch.md#the-scan), a [group](queue-batch.md#the-groups-of-a-failed-batch) or the try [before a mark](queue-batch.md#before-a-mark) made a decision: who is ready, why each other one is not, and why no batch opened |
 | `operations` | the writes, each with `operation` and its arguments. `pr` is there for a write to one pull request |
 | `messages` | the log lines of the run, in order |
@@ -159,8 +159,8 @@ After a result record with a stop code the turn does no more work: `INTERNAL_ERR
 `PR_MERGE_POSTCONDITION_FAILED`, `PR_MERGE_POSTCONDITION_FETCH_FAILED`,
 `REVIEW_SUPERVISOR_INVALID` and `REVIEW_SUPERVISOR_UNAVAILABLE`. The record and the
 summary then have `authority_integrity_failed` `true`. A failed read of a departed pull
-request and a failed clear of a mark add no record. They are only logged, whatever the code. The same
-is true for a failed [read after a refresh](queue-active.md#the-mark): it stops nothing, and nothing is marked.
+request and a failed clear of a mark add no record. They are only logged, whatever the code. A failed
+[read after a refresh](queue-active.md#the-mark) marks nothing. It is only logged too, except of a stop code.
 
 An adapter adds its own codes of this kind in `TurnRules.stop_codes`, and gives
 `TurnRules.executor_login`. It raises `OperationRefused` with a code, and with
