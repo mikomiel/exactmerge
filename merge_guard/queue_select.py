@@ -91,6 +91,8 @@ def _park_change_request(turn: RepositoryTurn, row: dict[str, Any], pr: int, ins
     if turn.record(result):
         return True
     row["parked"][str(pr)] = park_record(inspected, park, turn.now)
+    if (active := row["active"]) is not None and active["pr"] == pr:
+        row["active"] = None
     queue_candidate_clear(turn, row, pr, inspected)
     numbers.remove(pr)
     return False
@@ -138,8 +140,13 @@ def _rank(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, number
         # Before the state: a change to a draft and back must not end a park.
         if parked is not None and not parked_changed(parked, inspected):
             continue
-        if inspected.get("pr_state") in {"draft", "closed", "merged"}:
+        if (state := inspected.get("pr_state")) in {"draft", "closed", "merged"}:
             parks.pop(str(pr), None)
+            if state == "merged":
+                turn.base_head = None
+            if (active := row["active"]) is not None and active["pr"] == pr:
+                row["active"] = None
+                queue_candidate_clear(turn, row, pr, inspected)
             numbers.remove(pr)
             turn.queued.remove(pr)
             continue
@@ -150,6 +157,8 @@ def _rank(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, number
             parks[str(pr)] = {**park_record(inspected, reason, turn.now), "review": [None, None]}
             if reason in CONSENT_REASONS:
                 forget_consent(row, str(pr))
+            if (active := row["active"]) is not None and active["pr"] == pr:
+                row["active"] = None
             queue_candidate_clear(turn, row, pr, inspected)
             if turn.record(result):
                 return True
@@ -166,8 +175,36 @@ def _rank(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, number
     return False
 
 
-def _elect(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int],
-           pr: int, inspected: dict[str, Any]) -> None:
+def _best_unparked(
+    ranked: list[_Ranked],
+    row: Mapping[str, Any],
+    kept_pr: int | None = None,
+    priorities: Mapping[int, int] | None = None,
+) -> _Ranked | None:
+    """Best ranked candidate not parked since it was inspected; a kept one wins over non-high."""
+    best = min((item for item in ranked if str(item[1]) not in row["parked"]),
+               key=lambda item: item[0], default=None)
+    if (best is not None and kept_pr is not None and best[1] != kept_pr
+            and str(kept_pr) not in row["parked"]
+            and (priorities or {}).get(best[1], PRIORITY_NORMAL) != PRIORITY_HIGH):
+        return next((item for item in ranked if item[1] == kept_pr), best)
+    return best
+
+
+def _election_facts(turn: RepositoryTurn, row: Mapping[str, Any], facts: ListingFacts,
+                    numbers: list[int]) -> ListingFacts | None:
+    """``facts`` with raised priorities, or None when a red base leaves no recovery waiting."""
+    if not turn.recovery_only:
+        return replace(facts, priorities=facts.priorities | turn.priorities)
+    waiting = [pr for pr in numbers if pr in facts.recovery and pr not in facts.drafts
+               and pr not in facts.holds and str(pr) not in row["parked"]]
+    if not waiting:
+        return None
+    return replace(facts, priorities={**facts.priorities, **dict.fromkeys(waiting, PRIORITY_HIGH)})
+
+
+def elect_active(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int],
+                 pr: int, inspected: dict[str, Any]) -> None:
     """Make ``pr`` the active pull request and count the slots that it takes."""
     turn.summary.setdefault("elected", []).append({"pr": pr, "tier": readiness(inspected)})
     row["active"] = {"pr": pr, "head": str(inspected.get("head_sha") or ""),
@@ -189,6 +226,33 @@ def _elect(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbe
     turn.election = Election(inspected, agent_slot, normal_slot)
 
 
+def select_candidate(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int], *,
+                     open_prs: Collection[int], save: Callable[[], None],
+                     kept_pr: int | None = None) -> tuple[int | None, dict[str, Any] | None, bool]:
+    """Scan ``numbers`` for the best unparked winner: ``(pr, inspected, stop)``.
+
+    With ``kept_pr`` set, the scan runs even while ``row["active"]`` is set, clears ``row["active"]``
+    and queues the mark clear if the kept pull request is draft, closed, merged or held, and lets
+    the kept one win over a non-high winner when it is ranked.
+    """
+    if (turn.ended or row["active"] is not None and kept_pr is None
+            or row.get("batch") is not None or facts.staging is None):
+        return None, None, False
+    base_priorities = facts.priorities | turn.priorities
+    election_facts = _election_facts(turn, row, facts, numbers)
+    if election_facts is None:
+        turn.ended = True
+        return None, None, False
+    ranked: list[_Ranked] = []
+    if _rank(turn, row, election_facts, numbers, ranked):
+        return None, None, True
+    flush_candidate_clears(turn, row, open_prs=open_prs, save=save)
+    best = _best_unparked(ranked, row, kept_pr, base_priorities)
+    if best is None:
+        return None, None, False
+    return best[1], best[2], False
+
+
 def elect_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int], *,
               open_prs: Collection[int], save: Callable[[], None]) -> bool:
     """Give the free turn of ``row`` to one of ``numbers``. True for an integrity stop.
@@ -199,21 +263,14 @@ def elect_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, nu
     """
     if turn.ended or row["active"] is not None or row.get("batch") is not None or facts.staging is None:
         return False
-    raised = turn.priorities
-    if turn.recovery_only:
-        waiting = [pr for pr in numbers if pr in facts.recovery and pr not in facts.drafts
-                   and pr not in facts.holds and str(pr) not in row["parked"]]
-        if not waiting:
-            turn.ended = True
-            return False
-        raised = dict.fromkeys(waiting, PRIORITY_HIGH)
-    facts = replace(facts, priorities={**facts.priorities, **raised})
-    ranked: list[_Ranked] = []
-    if _rank(turn, row, facts, numbers, ranked):
+    election_facts = _election_facts(turn, row, facts, numbers)
+    if election_facts is None:
+        turn.ended = True
+        return False
+    pr, inspected, stop = select_candidate(turn, row, facts, numbers, open_prs=open_prs, save=save)
+    if stop:
         return True
-    flush_candidate_clears(turn, row, open_prs=open_prs, save=save)
-    if ranked:
-        _, pr, inspected = min(ranked, key=lambda item: item[0])
-        _elect(turn, row, facts, numbers, pr, inspected)
+    if pr is not None and inspected is not None:
+        elect_active(turn, row, election_facts, numbers, pr, inspected)
     save()
     return False
