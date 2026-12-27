@@ -223,12 +223,12 @@ The [rehearsal](queue-rehearsal.md#the-output) shows the decision as `batch_deci
   for a recovery. `active_not_batchable`: see [before a mark](#before-a-mark). `too_few_ready`: less than two. `base_unknown`: the listing does not show the base, and
   the first base in the reads of the ready ones is absent or damaged. `solo_turn`: one gets the
   [turn alone](#the-turn-alone). `split_suspect_alone`: the failed member of a group goes to the election.
-  `gate_refused`: see [the open](#the-open). A code: this code ended the pass or refused the batch. `null`: a batch opened.
+  `gate_refused`: see [the open](#the-open). A code: this code ended the pass, also after the open, or refused the batch. `null`: a batch opened.
 
 ### A parked one with a new head
 
 The scan reads a parked pull request when the [listing](queue-order.md#the-listing) shows another head than the park. A
-Renovate hold never counts. The park ends only when the read shows this too:
+Renovate hold never counts, and a low one that a deep queue withholds is not read. The park ends only when the read shows this too:
 
 - its `head_sha` is a full SHA and is not the head of the park,
 - it has no reason of the table. But a missing CI result, a failed run that is not `red`, or `refresh_first` alone does not keep
@@ -246,6 +246,34 @@ its order until the group has eight, but at most 10, and no new one after 30 sec
 
 Low ones never count for the two that a batch needs. One that the gate refuses leaves alone. When no batch opens, none of them gets the
 turn. A group of a failed batch gets no low one.
+
+### The refresh ahead
+
+Some pull requests cannot get a review before a refresh: `refresh_first` is `true`, or the claim is for an older head
+(`PR_CLAIM_OUTDATED_HEAD`) while `mergeable` is not `false` and `blocking_reason` is not `PR_REVIEW_CHANGES_REQUESTED`. The scan keeps the first of
+these that is not ready and has no `queue_hold`. Nothing else in the read stops the refresh of one with `refresh_first`. A parked one counts
+only when the read shows a new head or no head.
+
+The first row that fits decides. After a halt nothing is refreshed.
+
+| After the [open](#the-open) | Effect |
+| --- | --- |
+| the gate refused the first one of the group that the queue asked for first, with `PR_REVIEW_NOT_APPROVED`, and one more read shows a [successful run on an older base](queue-evidence.md#functions) | [`refresh`](executor-operations.md#a-refresh) for this one: only a new base cures its approval |
+| a batch opened | `refresh` for the one that the scan kept |
+| no batch opened, no pull request is active, the one that was first has the priority high now, and the kept one is before it in the queue | The kept one gets the priority high too. The election still takes the one that is more ready |
+
+One turn makes one refresh at most, together with the one of the [active pull request](queue-active.md#the-refresh). It counts
+before the call, whatever comes of it. So the active one can wait for the next turn.
+
+[Before a mark](#before-a-mark), the first one of the group is the owed one when it is ready, and else the active one. So with an owed one
+that is ready, this refresh is never for the active one, although the active one has the turn. When the active one is refreshed and no batch
+opens, its mark follows in the same turn. A refused refresh of an outdated claim can park it while it stays active, and the mark still follows.
+
+A refusal or an error is only logged, except of a stop code, which ends the pass, and damaged queue state. The next scan
+can ask again. For an outdated claim, `PR_REFRESH_NOT_ELIGIBLE` and `PR_CLAIM_UNAVAILABLE` park the pull request as
+`claim_unavailable`: its author must renew the claim. An answer with `ok` `true` that changes nothing gives a new refresh in
+each such turn. A `renovate_hold` in the read does not stop the refresh, and a [consent](queue-holds.md#consent) does not move
+with it: the next run asks if it still covers the head.
 
 ## The turn alone
 
@@ -278,10 +306,10 @@ first row that fits decides:
 | is not in the listing or could not be read, is a draft, has a hold, is parked or `low_withheld` (but not a suspect), or has a reason of the [scan](#the-scan) in this read | No batch: `active_not_batchable` |
 | is there with a staging pull request that no record names | Halt with `BATCH_ORPHAN_UNTRUSTED` |
 | is a suspect | [Open](#the-open) a batch of this one alone, with no scan |
-| is any other one | [Scan](#the-scan). It is ready and is not read again, but counts as one of the 16 reads. Nobody gets the [turn alone](#the-turn-alone). With two or more ready ones, open a batch, also with [low ones](#low-ones-in-the-free-places) |
+| is any other one | [Scan](#the-scan). It is ready and is not read again, but counts as one of the 16 reads. Nobody gets the [turn alone](#the-turn-alone). With two or more ready ones, open a batch, also with [low ones](#low-ones-in-the-free-places) and a [refresh ahead](#the-refresh-ahead) |
 
 The active one has the turn, also when an owed one is first in the batch. So the [rows of a refusal](#the-open) for the first
-member apply to the active one and to no other. When the batch opens, the active record ends. Then, and after a halt, nothing is marked or
+member apply to the active one and to no other. The [refresh ahead](#the-refresh-ahead) has its own rule. When the batch opens, the active record ends. Then, and after a halt, nothing is marked or
 merged in this turn. An unknown outcome ends the pass. In each other case the mark follows, or the record
 `SUSPECT_NEEDS_FULL_RUN` for a suspect that needs no mark.
 
@@ -296,7 +324,7 @@ In a turn that looked for a batch before the election, the first read does not l
 when the scan gives no `reason` and nobody gets the turn alone. It sends the first eight ready ones, in their order, and
 the base. The first of all has the turn. [Low ones](#low-ones-in-the-free-places) are the last, and "others" and "left" below do not count them.
 
-After `ok` `true` the record is saved before anything else happens, and the turn ends. When the one with the
+After `ok` `true` the record is saved before anything else happens. The turn ends, with at most one [refresh ahead](#the-refresh-ahead). When the one with the
 turn is not in the batch, `serial_due` gets its number, but an older `serial_due` stays. So it is the first in the
 next batch.
 
@@ -358,6 +386,7 @@ in `dropped`. A halt at the open has the name of the refusal. An abort that leav
 because no later pass removes it.
 
 `park_released` has the reason and the two heads of a park that [ended early](#a-parked-one-with-a-new-head).
+`refresh_ahead` has the `point` (`after_batch` or `refused`), the old head, the base, the `head` of the answer, and the `code` or `null`.
 
 `batch_rerun` says that a rerun started. After the abort of a [red or slow batch](#a-red-or-slow-batch) comes one of these
 warnings: `batch_bisected` with the two groups, `suspect_red` with the count, `batch_parked`, or `suspect_requeued` when

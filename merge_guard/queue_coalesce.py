@@ -3,7 +3,8 @@
 ``before_mark`` tries this for the active pull request before its own full CI run.
 
 A group of a failed batch comes first, and alone. Then come those that the scan found ready, or the
-turn of one that a batch does not help. The gate checks each member again. After an open with an
+turn of one that a batch does not help. After the open, or a refusal that a refresh can cure, one stale
+pull request is refreshed ahead of its review. The gate checks each member again. After an open with an
 unknown outcome the pass ends, so the queue never asks for a second batch. ``docs/queue-batch.md`` has the rules.
 """
 
@@ -15,18 +16,19 @@ from typing import Any
 
 from .policy import Unusable
 from .queue_batch import _drop_dead_due, _halt, _log, _release_park, _scan, _suspects
-from .queue_evidence import TERMINAL_FAILURE_CONCLUSIONS, mark_needed
+from .queue_evidence import TERMINAL_FAILURE_CONCLUSIONS, mark_needed, refresh_eligible
 from .queue_order import PRIORITY_HIGH, ListingFacts
-from .queue_parks import CLAIM_ERROR_CODES
+from .queue_parks import CLAIM_ERROR_CODES, park_record
 from .queue_scan import (
     SCAN_READS,
+    Stale,
     fill_low,
     moved_parks,
     no_scan,
     unready_reason,
 )
 from .queue_state import _BATCH, BATCH_MEMBERS, SHA
-from .queue_turn import STOP_CODES, RepositoryTurn
+from .queue_turn import STOP_CODES, RepositoryTurn, failure_record
 
 #: The forge, git or the lock failed for everybody, also when the gate names one member.
 _SHARED_FAULTS = frozenset({
@@ -138,7 +140,7 @@ def _solo_turn(turn: RepositoryTurn, row: Mapping[str, Any], facts: ListingFacts
 
 
 def coalesce(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int], base: str | None,
-             reads: Mapping[int, Mapping[str, Any]], *, open_prs: Collection[int], save: Callable[[], None]) -> bool:
+             reads: Mapping[int, Mapping[str, Any]], stale: Stale | None, *, open_prs: Collection[int], save: Callable[[], None]) -> bool:
     """Open one batch of ``turn.batch_decision``, or leave the turn to the election. True for an integrity stop."""
     if (solo := _solo_turn(turn, row, facts, numbers, reads)) is not None:
         if turn.ended:
@@ -146,16 +148,61 @@ def coalesce(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, num
         _give_turn(turn, numbers, solo)
         turn.batch_decision["reason"] = "solo_turn"
         return False
-    return base is not None and _open_scanned(turn, row, facts, numbers, base, open_prs=open_prs, save=save)
+    return base is not None and _open_scanned(turn, row, facts, numbers, base, stale, open_prs=open_prs, save=save)
 
 
-def _open_scanned(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int], base: str, *,
-                  open_prs: Collection[int], save: Callable[[], None]) -> bool:
-    """Open a batch of the scan and of low ones. True for an integrity stop."""
+def _open_scanned(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int], base: str,
+                  stale: Stale | None, *, open_prs: Collection[int], save: Callable[[], None]) -> bool:
+    """Open a batch of the scan and of low ones, then perhaps refresh one ahead. True for an integrity stop."""
+    decision, active, first = turn.batch_decision, row["active"], turn.batch_decision["ready"][0]
     stop, low = fill_low(turn, row, facts)
     if stop is not None:
         return _halt(turn, *stop)
-    return _open(turn, row, facts, numbers, turn.batch_decision["ready"], base, open_prs=open_prs, save=save, low=low)
+    stopped = _open(turn, row, facts, numbers, decision["ready"], base, open_prs=open_prs, save=save, low=low)
+    opened = row.get("batch") is not None
+    if turn.ended and not opened:
+        return stopped
+    if first in decision["left_out"].get("PR_REVIEW_NOT_APPROVED", ()):
+        read = turn.inspect_candidate(first)
+        if _stops_at(turn, first, read):
+            return True
+        try:  # an approval on an older base reads as approved, so only a refresh cures it
+            if read.get("ok") is True and refresh_eligible(read):
+                return _refresh_ahead(turn, row, (first, read), "after_batch" if opened else "refused", save)
+        except TypeError:  # a damaged value proves nothing
+            pass
+    if opened:
+        return _refresh_ahead(turn, row, stale, "after_batch", save)
+    if (active is None and stale is not None and (facts.priorities | turn.priorities)[first] == PRIORITY_HIGH
+            and turn.queued.index(stale[0]) < turn.queued.index(first)):
+        turn.priorities[stale[0]] = PRIORITY_HIGH  # level with ``first``: one that is more ready still wins
+    return False
+
+
+def _refresh_ahead(turn: RepositoryTurn, row: dict[str, Any], stale: Stale | None, point: str,
+                   save: Callable[[], None]) -> bool:
+    """Refresh ``stale`` before its review, when the turn has its refresh left. True for an integrity stop.
+
+    A failure ends nothing. Only an outdated claim that the gate cannot renew is parked: its author must act,
+    and each scan would try it again.
+    """
+    if stale is None or turn.refreshed:
+        return False
+    (pr, read), turn.refreshed = stale, True  # also for an error: it does not prove that nothing was written
+    try:
+        answer = turn.gate.refresh(turn.name, pr, read.get("head_sha"), read.get("base_sha"))
+    except Exception as exc:  # noqa: BLE001 - the open batch or the election goes on
+        answer = {"ok": False, "code": failure_record(pr, exc)["reason"]}
+    code = None if answer["ok"] else answer["code"]
+    _log(turn, "refresh_ahead", logging.INFO, pr=pr, point=point, old_head=read.get("head_sha"),
+         head=answer.get("head_sha"), base_sha=read.get("base_sha"), code=code)
+    if read.get("claim_error") == "PR_CLAIM_OUTDATED_HEAD" and code in ("PR_REFRESH_NOT_ELIGIBLE", "PR_CLAIM_UNAVAILABLE"):
+        row["parked"][str(pr)] = park_record(read, "claim_unavailable", turn.now)
+        save()
+    if code not in turn.rules.stop_codes:
+        return False
+    turn.batch_decision["reason"] = code
+    return _halt(turn, pr, code)
 
 
 def run_split(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int], *,
@@ -257,12 +304,12 @@ def before_mark(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, 
     else:
         turn.batch_decision = None
         _drop_dead_due(turn, row, facts, open_prs, save)
-        stop, base = _scan(turn, row, facts, save, {pr: read})
+        stop, base, stale = _scan(turn, row, facts, save, {pr: read})
         if stop is not None:
             _halt(turn, *stop)
             return True
         if base is not None:
-            _open_scanned(turn, row, facts, numbers, base, open_prs=open_prs, save=save)
+            _open_scanned(turn, row, facts, numbers, base, stale, open_prs=open_prs, save=save)
     return turn.ended
 
 

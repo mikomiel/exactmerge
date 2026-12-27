@@ -29,7 +29,7 @@ wrapper answers `{"ok": false, "code": "OPERATION_NOT_OFFERED"}`.
 | `rerun_lost(repository, pull_request)` | Run the lost CI jobs of the pull request again, only for a proven loss on its head of now and within its own limit. Refuse a second rerun of the same run | For the result record and the log `run_id`, `head_sha`, `rerun_jobs` |
 | `rerun_lost_main(repository)` | Run the CI of the base branch head again, only for a proven loss and within its own limit | `settled`, `rerun_started`, and for the log `run_id`, `head_sha`, `basis`, `rerun_jobs` |
 | `review_attempt(repository, pull_request, inspected)` | Say what became of the last review of this pull request. `inspected` is the answer of `inspect`, unchanged. It starts no review | `recovery_action`, and for the log `review_error`, `review_error_detail` |
-| `inspect_batch_candidate(repository, pull_request)` | Read one pull request for a [batch](queue-batch.md#the-scan), at less cost than `inspect`. Its answer can leave out only what the scan does not read | The keys of `inspect` that the scan names, the keys for a [mark](queue-evidence.md#functions), `head_sha` and `base_sha` |
+| `inspect_batch_candidate(repository, pull_request)` | Read one pull request for a [batch](queue-batch.md#the-scan), at less cost than `inspect`. Its answer can leave out only what the scan and a park do not read | The keys of `inspect` that the scan names, the keys for a [mark](queue-evidence.md#functions), `head_sha` and `base_sha`, and the evidence of a [park](queue-parks.md#end-of-a-park): `claim_sha`, `ci_run_id`, `ci_run_attempt`, `latest_delegated_review_id` |
 | `batch_open(repository, pull_requests, expected_base)` | Open one [batch](queue-batch.md#the-open) of these 1 to 8 pull requests at this base. One alone is a member of a [failed batch](queue-batch.md#the-groups-of-a-failed-batch). See [below](#the-open-of-a-batch) | `pr`, `branch`, `base_sha`, `head_sha`, `tree_sha`, `members`. On a refusal, `member_pr` or `conflicting_pr` |
 | `batch_abort(repository, pull_request, expected_branch, expected_head)` | Close the staging pull request of a [batch](queue-batch.md) and delete its branch, only at this branch and head. Prove that this queue made it. Refuse one that is merged | `branch_left`: `true` when the branch stays |
 | `batch_merge(repository, pull_request, expected_head, expected_base)` | Merge the staging pull request of a batch only at this head and base. See [below](#the-merge-of-a-batch) | `origin_main_sha`, `members_closed`, `member_branches_deleted`, `members_skipped`, `recovered`, `tree_tested` |
@@ -94,9 +94,11 @@ Give `head_sha` only when you proved that the new head is the expected head with
 merged into it, and nothing else. The [consent](queue-holds.md#consent) moves to that head with no
 other question. Without this proof, leave `head_sha` out. The queue also asks for a refresh when only the claim is outdated: then renew the
 claim, also when the branch already has the base. Refuse a refresh that changes nothing.
+A [refresh ahead](queue-batch.md#the-refresh-ahead) can be for the active pull request or for a waiting one. It moves no consent, also when you give `head_sha`.
 
 A refresh writes to a branch. So no refusal and no error proves that the branch is unchanged. The
 queue moves no consent then, and the next pass reads the head again.
+The effects in this table are those for the active pull request. After a refresh ahead, [these rules](queue-batch.md#the-refresh-ahead) apply.
 
 | Answer | It proves |
 | --- | --- |

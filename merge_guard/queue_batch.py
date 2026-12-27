@@ -20,7 +20,7 @@ from .queue_evidence import TERMINAL_FAILURE_CONCLUSIONS
 from .queue_holds import forget_consent
 from .queue_order import ListingFacts
 from .queue_parks import observed_run
-from .queue_scan import scan_ready, unready_reason
+from .queue_scan import Stale, scan_ready, unready_reason
 from .queue_state import SHA, note_progress, stall_since
 from .queue_turn import STOP_CODES, RepositoryTurn
 
@@ -342,7 +342,7 @@ def _release_park(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts
 
 
 def _scan(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, save: Callable[[], None],
-          reads: dict[int, Mapping[str, Any]]) -> tuple[tuple[int, str] | None, str | None]:
+          reads: dict[int, Mapping[str, Any]]) -> tuple[tuple[int, str] | None, str | None, Stale | None]:
     """``scan_ready`` with what it can change in the row."""
     return scan_ready(turn, row, facts, _suspects(row), lambda: _drop_due(turn, row, save, "changes_requested"),
                       lambda pr, read: _release_park(turn, row, facts, save, pr, read), reads)
@@ -395,9 +395,9 @@ def batch_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, nu
         if stopped is not None:
             return stopped
     reads: dict[int, Mapping[str, Any]] = {}
-    stop, base = _scan(turn, row, facts, save, reads)
+    stop, base, stale = _scan(turn, row, facts, save, reads)
     if stop is not None:
         return _halt(turn, *stop)
     if turn.recovery_only:
         return False
-    return coalesce(turn, row, facts, numbers, base, reads, open_prs=open_prs, save=save)
+    return coalesce(turn, row, facts, numbers, base, reads, stale, open_prs=open_prs, save=save)
