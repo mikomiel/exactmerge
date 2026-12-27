@@ -86,7 +86,10 @@ class RecordedGate:
         return answer
 
     def inspect(self, repository, pull_request):
-        return self._read("inspect", pull_request)
+        answer = self._read("inspect", pull_request)
+        if isinstance(answer, list) and answer:  # one answer for each read, and the last one repeats
+            return answer.pop(0) if len(answer) > 1 else answer[0]
+        return answer
 
     def review_attempt(self, repository, pull_request, inspected):
         return self.answers.get("review_attempt", {}).get(
@@ -101,7 +104,7 @@ class RecordedGate:
 
     def mark_candidate(self, repository, pull_request, candidate):
         self.operations.append({"operation": "mark_candidate", "pr": pull_request, "candidate": candidate})
-        return self.answers.get("mark_candidate", {}).get(str(pull_request), {"ok": True})
+        return self.answers.get("mark_candidate", {}).get(str(pull_request), {"ok": True, "changed": True})
 
     def batch_abort(self, repository, pull_request, expected_branch, expected_head):
         self.operations.append({"operation": "batch_abort", "pr": pull_request,
@@ -139,6 +142,8 @@ class RecordedGate:
 
     def _head(self, number: int, head: str | None) -> str:
         recorded = self.answers.get("inspect", {}).get(str(number))
+        if isinstance(recorded, list) and recorded:
+            recorded = recorded[0]  # what the next read would show
         if head is None and isinstance(recorded, dict):
             head = recorded.get("head_sha")
         return head if isinstance(head, str) and SHA.fullmatch(head) else "0" * 40
@@ -186,7 +191,8 @@ def _rehearse(args: argparse.Namespace, state: dict[str, Any], before: dict[str,
     gate = RecordedGate(answers)
     turn = RepositoryTurn(
         args.source, CheckedOperations(gate), time.time if args.now is None else lambda: args.now,
-        TurnRules(EvidenceRules(args.marks_candidates), executor_login=args.executor, batching=args.batching))
+        TurnRules(EvidenceRules(args.marks_candidates), executor_login=args.executor, batching=args.batching),
+        sleep=lambda _: None)
     # Renovate comes after the others inside each priority.
     ordered = sorted(numbers, key=lambda n: (facts.priorities[n], n in facts.renovate))
 

@@ -1,7 +1,7 @@
-"""The step that follows the active pull request: it is refreshed, waits, or is parked.
+"""The step that follows the active pull request: refresh, mark, wait or park.
 
-This is the last check before a refresh, a mark or a merge. The step does the refresh. When a
-mark or a merge is next, it keeps the active record and ends. It can ask for a rerun of lost CI.
+This is the last check before a refresh, a mark or a merge. When a merge is next, the step keeps
+the active record and ends. It can ask for a rerun of lost CI.
 ``docs/queue-active.md`` has the rules.
 """
 
@@ -21,6 +21,7 @@ from .queue_evidence import (
     review_before_refresh,
 )
 from .queue_holds import observe_hold
+from .queue_land import CANDIDATE_MARKED, mark_refreshed, set_mark
 from .queue_order import RENOVATE_HOLD_LABELS, ListingFacts
 from .queue_parks import (
     CLAIM_ERROR_CODES,
@@ -201,9 +202,27 @@ def _repaired(turn: RepositoryTurn, row: dict[str, Any], inspected: Mapping[str,
     return {**result, "refresh_refused": repair["reason"]}, park, limited
 
 
+def _attempt(turn: RepositoryTurn, row: dict[str, Any], inspected: Mapping[str, Any], *,
+             renovate: bool, red_renovate: bool) -> tuple[dict[str, Any] | str, bool]:
+    """Do the one write that is next, if any. Only a refresh of a green head can have a mark after it.
+
+    ``MERGE`` is not done: it is given back. The other value says whether a new mark was set.
+    """
+    pr = row["active"]["pr"]
+    step = before_write(row["active"], inspected, turn.rules.evidence, red_renovate=red_renovate)
+    if step == MARK:
+        return set_mark(turn, pr, inspected)
+    if step != REFRESH:
+        return step, False
+    result = _refresh(turn, row, inspected, renovate=renovate)
+    marked = (result["outcome"] == "refreshed" and refresh_eligible(inspected)
+              and mark_refreshed(turn, pr, result))
+    return result, marked
+
+
 def _judged(turn: RepositoryTurn, active: dict[str, Any], inspected: Mapping[str, Any],
             result: dict[str, Any], *, red_renovate: bool) -> _Verdict:
-    """The verdict for a result of ``before_write`` or a refresh. Lost CI runs again in place of its park."""
+    """The verdict for a result of ``_attempt``. Lost CI runs again in place of its park."""
     park = park_reason(result, inspected)
     if result.get("reason") in turn.rules.stop_codes:
         return result, park, False  # it ends the turn, so nothing is asked for
@@ -217,7 +236,7 @@ def _judged(turn: RepositoryTurn, active: dict[str, Any], inspected: Mapping[str
     if (park == "evidence_unavailable" and inspected.get("merge_candidate") is True
             and turn.now() - active["wait_since"] < CI_START_WAIT_SECONDS):
         return result, None, True
-    return result, park, False
+    return result, park, result.get("reason") == CANDIDATE_MARKED  # the wait for the run of the mark
 
 
 def _missing_since(active: dict[str, Any], inspected: Mapping[str, Any], now: Callable[[], float]) -> float | None:
@@ -322,7 +341,7 @@ def _park(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, number
 
 def active_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int], *,
                open_prs: Collection[int], save: Callable[[], None]) -> bool:
-    """Read the active pull request and stop, park, refresh or keep it. True for an integrity stop.
+    """Read the active pull request and stop, park, refresh, mark or keep it. True for an integrity stop.
 
     Beside a batch, after the turn ended, or when the listing cannot show which are staging,
     it does nothing. With ``turn.recovery_only`` a pull request that is no recovery loses the turn.
@@ -370,13 +389,15 @@ def active_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, n
                         missing_since=_missing_since(active, inspected, turn.now), refreshed=turn.refreshed)
         if found is None:
             try:
-                result = before_write(active, inspected, turn.rules.evidence, red_renovate=red_renovate)
-                if result == REFRESH:
-                    result = _refresh(turn, row, inspected, renovate=renovate)
+                result, marked = _attempt(turn, row, inspected, renovate=renovate, red_renovate=red_renovate)
             except Exception as exc:  # noqa: BLE001 - one damaged answer must not end the pass
-                result, failed = failure_record(pr, exc), True
+                result, marked, failed = failure_record(pr, exc), False, True
             if isinstance(result, str):
-                return False  # nothing stops it: a mark or a merge is next
+                return False  # nothing stops it: a merge is next
+            if marked:  # its run is not there at once
+                active.update(wait_since=turn.now(), started=False)
+                if row.get("serial_due") == pr:
+                    del row["serial_due"]
             found = _judged(turn, active, inspected, result, red_renovate=red_renovate)
         if found[1] == "pull_ref_stale":
             LOGGER.warning("automerge: %s#%s CI last got the head %s and not %s", turn.name, pr,

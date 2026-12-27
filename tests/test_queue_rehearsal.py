@@ -74,6 +74,7 @@ def test_a_recorded_write_answer_counts(tmp_path, capsys):
 
 @pytest.mark.parametrize(("answers", "head", "message"), [
     ({"inspect": {"1": {"head_sha": "b" * 40}}}, "b" * 40, None),
+    ({"inspect": {"1": [{"head_sha": digit * 40} for digit in "abc"]}}, "a" * 40, None),
     ({"queue_status": {"ok": False, "code": "EXAMPLE"}}, None, "published: example EXAMPLE"),
     ({"queue_status": {"ok": True}}, None, "published: example CANDIDATE_ERROR:AnswerUnusable"),
     ({"queue_status": {"ok": True, "published": {"1": ["x", "t"]}}}, None,
@@ -82,7 +83,7 @@ def test_a_recorded_write_answer_counts(tmp_path, capsys):
      "published: example CANDIDATE_ERROR:AnswerUnusable"),
     ({"queue_status": {"ok": True, "published": {"2": ["b" * 40, "t"]}}}, None,
      "published: example CANDIDATE_ERROR:AnswerUnusable"),
-], ids=["recorded-head", "refused", "damaged", "damaged-head", "damaged-text", "not-described"])
+], ids=["recorded-head", "first-of-a-list", "refused", "damaged", "damaged-head", "damaged-text", "not-described"])
 def test_the_command_publishes_the_queued_order(tmp_path, capsys, answers, head, message):
     report = run(tmp_path, capsys, {"ok": True, **answers}, row={"active": None, "parked": {}})[1]
     text = "queue=eligible reason=- owner=queue pos=1"
@@ -220,6 +221,22 @@ def test_a_refresh_needs_a_recorded_answer(tmp_path, capsys):
         assert report["results"] == [{"pr": 1, **record}] and report["after"]["active"]["head"] == "b" * 40
         assert report["operations"][:-1] == [
             {"operation": "refresh", "pr": 1, "expected_head": "b" * 40, "expected_base": "c" * 40}]
+
+
+def test_the_command_marks_and_does_not_wait(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr("merge_guard.queue_land.REFRESHED_RUN_POLL_SECONDS", -1)  # a real wait fails
+    old = {"ok": True, "head_sha": "b" * 40, "base_sha": "c" * 40, "ci_state": "green", "ci_run_conclusion": "success",
+           "review_state": "approved", "blocking_reason": "CI_BASE_STALE"}
+    new = {**old, "head_sha": "d" * 40, "blocking_reason": None}
+    answers = {"ok": True, "inspect": {"1": [old, {**new, "ci_reason": "CI_RUN_MISSING"}, new]}, "refresh": {"1": {"ok": True}}}
+    report = run(tmp_path, capsys, answers, {**LISTING, "head_refs": {}}, {"active": None, "parked": {}}, ["--marks-candidates"])[1]
+    assert report["operations"][1] == {"operation": "mark_candidate", "pr": 1, "candidate": True}
+    assert (report["results"], report["after"]["active"]["wait_since"]) == ([{"pr": 1, "outcome": "refreshed"}], 5)
+    # A mark of the first read with no recorded answer is a new one, so the CI wait starts again.
+    row = {"active": {"pr": 1, "head": "b" * 40, "base": "c" * 40, "run": [None, None], "wait_since": 1}, "parked": {}}
+    answers = {"ok": True, "inspect": {"1": {**old, "blocking_reason": None, "merge_candidate": False}}}
+    report = run(tmp_path, capsys, answers, {**LISTING, "head_refs": {}}, row, ["--marks-candidates"])[1]
+    assert (report["results"][0]["reason"], report["after"]["active"]["wait_since"]) == ("PR_CANDIDATE_MARKED", 5)
 
 
 @pytest.mark.parametrize(("extra", "elected"), [

@@ -18,7 +18,7 @@ order, and checks the answer. It does not check the authority to write: the adap
 | `consent_preserved(repository, pull_request, consented_head, expected_head, expected_base)` | Say whether the consent for `consented_head` still covers this head and base. It returns a `bool`, and only `True` counts | None |
 | `merge(repository, pull_request, expected_head, expected_base)` | Merge only at this head and base, or refuse | None defined |
 | `refresh(repository, pull_request, expected_head, expected_base)` | Add this base to the branch only at this head, or refuse. See [below](#a-refresh) | On success, `head_sha` |
-| `mark_candidate(repository, pull_request, candidate)` | Set or clear the candidate mark | None defined |
+| `mark_candidate(repository, pull_request, candidate)` | Set or clear the candidate mark | On success, `changed`: `true` only when this call changed the mark |
 | `queue_status(repository, descriptions, published)` | Publish the descriptions ([queue status](queue-status.md)), which map a pull request number to `(description, head)`. The head is `None` for a text that is bound to no head | On success, `published` |
 
 A gate can also offer the members of `OptionalOperations`. For an absent member the
@@ -82,6 +82,10 @@ queue moves no consent then, and the next pass reads the head again.
 | `PR_ALREADY_IN_BASE` | the head adds nothing to the base. The pull request is parked |
 | another `PR_REFRESH_` code | only that the refresh is not proven. The queue [waits, with a limit](queue-active.md#before-a-write) |
 | another code or an error | nothing about the branch |
+
+### A mark
+
+A mark starts a full CI run. Give `changed` for each successful mark: without it, the wait for that run does not start again.
 
 The codes of both reruns are `RERUN_STARTED` (with `ok` `true`), `RERUN_NOT_RED`,
 `RERUN_RUN_ACTIVE`, `RERUN_NOT_LOST` and `RERUN_LIMIT_REACHED`. For `rerun_lost`, any answer but
