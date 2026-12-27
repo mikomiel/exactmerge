@@ -251,7 +251,7 @@ def releases_early(parked: Mapping[str, Any], inspected: Mapping[str, Any]) -> b
     """Whether the cause of a park is proven gone, so the park can end before the turn.
 
     It ends the park and permits nothing more. The caller still checks that a review can
-    start: the state, the holds, the consent and ``review_ready``.
+    start: the state, the holds, the consent and the CI.
     """
     reason = parked["reason"]
     if reason not in REVIEW_AHEAD_RECOVERABLE_PARKS:
