@@ -37,7 +37,7 @@ from .queue_state import SHA, QueueStateError, QueueStore, encoded_state
 from .queue_status import descriptions, publish
 from .queue_turn import BATCHING, RepositoryTurn, TurnRules
 
-_SECTIONS = ("inspect", "consent_preserved", "mark_candidate", "queue_status", "rerun_lost",
+_SECTIONS = ("inspect", "consent_preserved", "mark_candidate", "queue_status", "refresh", "rerun_lost",
              "rerun_lost_main", "review_attempt", "batch_abort")
 
 
@@ -136,7 +136,13 @@ class RecordedGate:
     def merge(self, repository, pull_request, expected_head, expected_base):
         raise OperationRefused("REHEARSAL_WRITE_REFUSED")
 
-    refresh = merge
+    def refresh(self, repository, pull_request, expected_head, expected_base):
+        self.operations.append({"operation": "refresh", "pr": pull_request,
+                                "expected_head": expected_head, "expected_base": expected_base})
+        answer = self.answers.get("refresh", {}).get(str(pull_request))
+        if answer is None:
+            raise OperationRefused("REHEARSAL_WRITE_REFUSED")
+        return answer
 
 
 @contextmanager

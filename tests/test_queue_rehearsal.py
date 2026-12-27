@@ -187,6 +187,18 @@ def test_the_command_follows_a_batch(tmp_path, capsys, state, aborts, results, e
     assert reasons == ["REHEARSAL_ANSWER_MISSING", "BATCH_ORPHAN_UNTRUSTED"]
 
 
+def test_a_refresh_needs_a_recorded_answer(tmp_path, capsys):
+    read = {"ok": True, "head_sha": "b" * 40, "base_sha": "c" * 40, "ci_state": "green", "ci_run_conclusion": "success",
+            "blocking_reason": "CI_BASE_STALE"}
+    for section, record in (({"1": {"ok": True, "head_sha": "d" * 40}}, {"outcome": "refreshed", "head_sha": "d" * 40}),
+                            ({"2": {"ok": True}}, {"outcome": "retained", "reason": "REHEARSAL_WRITE_REFUSED"})):
+        answers = {"ok": True, "inspect": {"1": read}, "refresh": section}
+        report = run(tmp_path, capsys, answers, {**LISTING, "head_refs": {}}, {"active": None, "parked": {}})[1]
+        assert report["results"] == [{"pr": 1, **record}] and report["after"]["active"]["head"] == "b" * 40
+        assert report["operations"][:-1] == [
+            {"operation": "refresh", "pr": 1, "expected_head": "b" * 40, "expected_base": "c" * 40}]
+
+
 def test_the_published_order_is_the_one_from_before_the_step(tmp_path, capsys, monkeypatch):
     def use_up_a_slot(turn, row, facts, numbers, **_):
         row["agent_streak"] = 99  # a new order would now put the Renovate pull request first
@@ -222,9 +234,10 @@ def test_a_state_that_grows_above_the_limit_is_refused(tmp_path, capsys):
     (LISTING, {"ok": True, "inspect": []}, ROW, "queue_answers_unusable"),
     (LISTING, {"ok": True, "queue_status": []}, ROW, "queue_answers_unusable"),
     (LISTING, {"ok": True, "rerun_lost": []}, ROW, "queue_answers_unusable"),
+    (LISTING, {"ok": True, "refresh": []}, ROW, "queue_answers_unusable"),
     (LISTING, {"ok": True, "batch_abort": []}, ROW, "queue_answers_unusable"),
     (LISTING, {"ok": True}, {}, "AUTOMERGE_STATE_INVALID"),
-], ids=["listing", "not-json", "not-ok", "wrong-type", "wrong-status-type", "wrong-rerun-type", "wrong-abort-type", "state"])
+], ids=["listing", "not-json", "not-ok", "wrong-type", "wrong-status-type", "wrong-rerun-type", "wrong-refresh-type", "wrong-abort-type", "state"])
 def test_the_command_refuses_a_damaged_file(tmp_path, capsys, listing, answers, row, error):
     assert run(tmp_path, capsys, answers, listing, row) == (2, {"error": error})
 

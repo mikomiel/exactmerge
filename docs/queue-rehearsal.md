@@ -47,7 +47,8 @@ Each section is optional and has the pull request number, as a text, as its key.
   counts as a failed call.
 - `batch_abort` has its answer by the number of the staging pull request. It is noted in
   `operations`, but without an answer it is refused with `REHEARSAL_WRITE_REFUSED`.
-- `merge` and `refresh` are always refused with `REHEARSAL_WRITE_REFUSED`.
+- `merge` is always refused with `REHEARSAL_WRITE_REFUSED`. So is a `refresh` without an answer in the
+  section `refresh`. Each `refresh` is noted in `operations`, with its `expected_head` and `expected_base`.
 
 The answers pass the same [checks](executor-operations.md#errors) as those of an adapter.
 
@@ -112,7 +113,8 @@ with the usage message of `argparse` and no JSON.
 
 5. **Follow** the active pull request, also one that step 4 elected. The step
    [reads it](queue-active.md) and stops, waits or parks. For a failed run it can ask for a
-   [rerun of lost CI](queue-active.md#lost-ci). When a refresh, a mark or a merge is next, the step
+   [rerun of lost CI](queue-active.md#lost-ci), and it can [refresh](queue-active.md#the-refresh)
+   the branch. When a mark or a merge is next, the step
    keeps the active record and ends: the rehearsal does none of them yet. One run
    makes one election at most, so a park leaves the turn free until the next run.
 
@@ -127,7 +129,8 @@ with the usage message of `argparse` and no JSON.
 
 A result record is `{pr, outcome, reason, code, claim_error, authority_integrity_failed}`.
 The last three are present only when they apply. Steps 4 and 5 can add `hold_reason`,
-`comment_rereview` and the keys of `review_attempt` and `rerun_lost`. `code` is in a
+`comment_rereview` and the keys of `review_attempt` and `rerun_lost`, and step 5 `refresh_refused`. After a refresh the `outcome` is
+`refreshed`, with the `head_sha` of the answer and no `reason`. `code` is in a
 `RENOVATE_CONSENT_STALE` record, as the hold reason in upper case, and in a `PR_STUCK` record. A failed operation gives the `outcome`
 `retained`. Its `reason` is the code of an
 [`OperationRefused`](executor-operations.md#errors), else `CANDIDATE_ERROR:` and the type

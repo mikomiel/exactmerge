@@ -17,7 +17,7 @@ order, and checks the answer. It does not check the authority to write: the adap
 | `inspect(repository, pull_request)` | Read one pull request. After a write the read must be fresh | `pr_state`, `head_sha`, `base_sha`, and the keys of the [CI evidence](queue-evidence.md#the-answer), of [an election](queue-election.md#what-it-reads) and of [the active one](queue-active.md#what-it-reads) |
 | `consent_preserved(repository, pull_request, consented_head, expected_head, expected_base)` | Say whether the consent for `consented_head` still covers this head and base. It returns a `bool`, and only `True` counts | None |
 | `merge(repository, pull_request, expected_head, expected_base)` | Merge only at this head and base, or refuse | None defined |
-| `refresh(repository, pull_request, expected_head, expected_base)` | Update the branch only from this head and base, or refuse | On success, `head_sha` |
+| `refresh(repository, pull_request, expected_head, expected_base)` | Add this base to the branch only at this head, or refuse. See [below](#a-refresh) | On success, `head_sha` |
 | `mark_candidate(repository, pull_request, candidate)` | Set or clear the candidate mark | None defined |
 | `queue_status(repository, descriptions, published)` | Publish the descriptions ([queue status](queue-status.md)), which map a pull request number to `(description, head)`. The head is `None` for a text that is bound to no head | On success, `published` |
 
@@ -39,6 +39,25 @@ A refusal of `batch_abort` does not prove that nothing was written. The code say
 this queue did not make, or whose branch or head is not the expected one. This is also the code for
 a closed one when another writer moved the branch. For one that is already closed, remove what is
 left and answer `ok` `true`.
+
+### A refresh
+
+Give `head_sha` only when you proved that the new head is the expected head with the expected base
+merged into it, and nothing else. The [consent](queue-holds.md#consent) moves to that head with no
+other question. Without this proof, leave `head_sha` out. The queue also asks for a refresh when only the claim is outdated: then renew the
+claim, also when the branch already has the base. Refuse a refresh that changes nothing.
+
+A refresh writes to a branch. So no refusal and no error proves that the branch is unchanged. The
+queue moves no consent then, and the next pass reads the head again.
+
+| Answer | It proves |
+| --- | --- |
+| `ok` `true` with `head_sha` | the new head is the refresh of the expected head and base |
+| `ok` `true` without it | the refresh is done, but not what the head has now. A consent does not move |
+| `PR_REFRESH_CONFLICT` | the base does not merge into this head. The pull request [is parked](queue-parks.md#result-of-a-pass-to-park-reason). Use this code, not `PR_NOT_MERGEABLE` |
+| `PR_ALREADY_IN_BASE` | the head adds nothing to the base. The pull request is parked |
+| another `PR_REFRESH_` code | only that the refresh is not proven. The queue [waits, with a limit](queue-active.md#before-a-write) |
+| another code or an error | nothing about the branch |
 
 The codes of both reruns are `RERUN_STARTED` (with `ok` `true`), `RERUN_NOT_RED`,
 `RERUN_RUN_ACTIVE`, `RERUN_NOT_LOST` and `RERUN_LIMIT_REACHED`. For `rerun_lost`, any answer but

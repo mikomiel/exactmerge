@@ -2,9 +2,9 @@
 
 `merge_guard/queue_active.py` follows the active pull request of a repository. It is a library,
 and the [rehearsal](queue-rehearsal.md) runs it after the [election](queue-election.md). No merge
-mode uses it yet, and the interface can still change. The step refreshes, marks and merges
-nothing. When one of these is next, it keeps the active record and ends. It can ask the gate to
-[run lost CI again](#lost-ci).
+mode uses it yet, and the interface can still change. The step can [refresh](#the-refresh) the
+branch and ask the gate to [run lost CI again](#lost-ci). It marks and merges nothing: when one of
+these is next, it keeps the active record and ends.
 
 It does nothing while the row has a `batch`, or when the listing cannot show the
 [branches](queue-order.md#the-listing). Then the active record stays as it is, and its times go
@@ -27,6 +27,10 @@ A new head or run starts the CI wait again. A read without the run is not a new 
 
 Give the `blocking_reason` `PR_NOT_MERGEABLE` only with `mergeable` `false`. With `null` or no
 value, the pull request waits with no end.
+
+With a requested change or a conflict, give `PR_REVIEW_CHANGES_REQUESTED` or `PR_NOT_MERGEABLE` as
+`blocking_reason`, also when the base moved. Do not give `CI_BASE_STALE` or `PR_BASE_STALE` then,
+because the queue can [refresh](#the-refresh) such a branch.
 
 Give a `ci_state` in each answer. With `unavailable` or `no_run`, give the `CI_` code of the cause as
 `blocking_reason`, but not `CI_BASE_STALE`. Without such a code the wait can have no end.
@@ -67,8 +71,7 @@ A head can also have no run at all. This applies only to a read that waits, as w
 record has the first read of the head with `CI_RUN_MISSING`, while no run started. After 600 seconds the pull request
 is parked as `ci_run_missing`, with `CI_RUN_MISSING_STALLED` in the record. When `ci_head_sha` is another head, it is
 parked as `pull_ref_stale`, with `PULL_REF_STALE`, and the log has both heads. When `recorded_base_sha` is a text
-other than `base_sha`, a refresh can help, once for each head (`refreshed`). The step does not do that refresh yet, so
-the pull request waits until the limit of 1200 seconds.
+other than `base_sha`, a [refresh](#the-refresh) comes before that park, once for each head.
 
 ## Before a write
 
@@ -77,12 +80,12 @@ These checks are for a pull request that can go on. The first row that fits wins
 | The read shows | Effect |
 | --- | --- |
 | `renovate_hold` that is a list or an object | `CANDIDATE_ERROR:TypeError`, as for each other error in these checks |
-| a run on an older base that a refresh can repair, or a [mark that is due](queue-evidence.md#functions). Not for a run on an older base when a review comes before the refresh | The step ends: a refresh or a mark is next |
+| a run on an older base that a refresh can repair. Not when a review comes before the refresh | The [refresh](#the-refresh) |
+| a [mark that is due](queue-evidence.md#functions) | The step ends: a mark is next |
 | `ci_state` not `green`. Not for `CI_PROFILE_INSUFFICIENT` without a failed run, or a review that comes before a refresh | A record with the `blocking_reason`, or `PR_CI_NOT_GREEN` |
 | `mergeable` `false`, or `null` | `PR_NOT_MERGEABLE`, with the 60 seconds as above, or `PR_MERGEABILITY_UNKNOWN` |
 | `review_state` `approved` | The step ends: a mark or a merge is next |
-| `claim_error` `PR_CLAIM_OUTDATED_HEAD`, and `refreshed` is not this head | The step ends: a refresh is next |
-| one of the [four claim codes](queue-parks.md#early-release) | `PR_CLAIM_UNAVAILABLE` |
+| one of the [four claim codes](queue-parks.md#early-release) | `PR_CLAIM_UNAVAILABLE`. For `PR_CLAIM_OUTDATED_HEAD`, a [refresh](#the-refresh) comes before the park |
 | all else | `REVIEW_BUDGET_EXHAUSTED`. It waits for a review, because the queue starts none |
 
 The [result gives the park](queue-parks.md#result-of-a-pass-to-park-reason), with these differences:
@@ -93,20 +96,52 @@ The [result gives the park](queue-parks.md#result-of-a-pass-to-park-reason), wit
   that sets a mark must start the CI wait again. This version sets no mark.
 - `PR_MERGEABILITY_UNKNOWN` waits. After 3600 seconds of the CI wait it is parked as
   `mergeability_unknown`, with `PR_STALLED` in the record.
-- An error in these checks waits too. After the same time it is parked as `gate_blocked`, with
-  `CANDIDATE_STALLED`.
-- Any other result without a park counts for [stuck](queue-parks.md#the-stuck-counter). After 10
-  passes with the same code the record has `PR_STUCK` and that `code`.
+- An error in these checks or in their refresh waits too. After the same time it is parked as
+  `gate_blocked`, with `CANDIDATE_STALLED`.
+- A code that starts with `PR_REFRESH_` waits in the same way, and is parked as `gate_blocked` with
+  `PR_STALLED`. `PR_REFRESH_CONFLICT` is parked as `conflict` at once, and `PR_ALREADY_IN_BASE` as
+  `already_in_base`.
+- A result without a park also counts for [stuck](queue-parks.md#the-stuck-counter). This includes a
+  `PR_REFRESH_` code and the code of an error that is an `OperationRefused`. After 10 passes in a row
+  with the same code it is parked as `stuck`, and the record has `PR_STUCK` and that `code`.
 
-The three time limits above all measure the CI wait, not the time since the condition was first read.
+A code can thus have both limits. The first one that is reached decides: 10 passes with the same
+code (`stuck`), or 3600 seconds of the CI wait (`gate_blocked`). A `stuck` park ends only with
+another head.
+
+The time limits above all measure the CI wait, not the time since the condition was first read.
 A new head, a new run or a [rerun](#lost-ci) starts the CI wait. The wait for a review does not. So a
 pull request that waited longer than the limit for a review can be parked at the first such read. A
 later run of the queue can take it again at the [end of the park](queue-parks.md#end-of-a-park).
 
 A stop code ends the turn before a park and before the question for a [rerun](#lost-ci). The active record stays.
 
-A step that ends before a refresh, a mark or a merge leaves the `retained` count as it is. So in this version the count
-can include passes that are not in a row.
+A refresh ends the `retained` count. A refused one counts, as each other result with its code. A step that ends before a mark or a merge leaves the
+count as it is. So in this version the count can include passes that are not in a row.
+
+## The refresh
+
+The step calls [`refresh`](executor-operations.md#a-refresh) with the head and base of its read. One turn makes one call
+at most, also when the call fails. There are two kinds.
+
+| Kind | When | Limit |
+| --- | --- | --- |
+| ordinary | a successful run on an older base, or a failed one of a Renovate branch | Each turn can try again. `refreshed_head` has the head that a refresh made for Renovate: when CI fails on it too, the pull request is parked |
+| repair | in place of a park for `PR_CLAIM_OUTDATED_HEAD`, also when the base did not move, or for a head without a run, only when it moved | Once for each head. `refreshed` has that head and is saved before the call |
+
+No refresh is made for one that is held, adds nothing, or waits for a review. None is made when the
+`blocking_reason` is `PR_REVIEW_CHANGES_REQUESTED` or `PR_NOT_MERGEABLE`. `mergeable` or
+`review_state` alone does not stop a refresh.
+
+After success, the record has the outcome `refreshed` and the `head_sha` of the answer. The active record keeps the old
+head until the next read. The [consent](queue-holds.md#consent) and `refreshed_head` change only when `head_sha` is a
+full lower-case SHA. An answer with `ok` `true` that leaves the same head on an older base gives a new refresh in each
+pass, with no end.
+
+A refused ordinary refresh gives a record with its code, and the next checks apply to it. A failed run is not parked and
+gets no [rerun](#lost-ci) for its CI then: the next turn tries the refresh again. A refused repair parks the pull request as without
+the repair, and `refresh_refused` in the record has the code. A stop code parks nothing. When the refresh of the turn is
+already used, the pull request waits for the next turn.
 
 ## Lost CI
 

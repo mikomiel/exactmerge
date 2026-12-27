@@ -75,6 +75,7 @@ class RepositoryTurn:
     ``election`` is set only in the turn that made the active record.
     ``ended`` is set when a batch owns the turn: nothing is elected or followed, but the texts
     are still published. It is not an integrity stop.
+    ``refreshed`` says that the one refresh of the turn was asked for, whatever came of it.
     """
 
     name: str
@@ -86,6 +87,7 @@ class RepositoryTurn:
     skipped: set[int] = field(default_factory=set)
     election: Election | None = None
     ended: bool = False
+    refreshed: bool = False
 
     def inspect(self, pull_request: int) -> dict[str, Any]:
         """The answer of ``inspect``. A read that raised has ``ok`` false and its code."""
