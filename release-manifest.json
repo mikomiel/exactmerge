@@ -60,16 +60,16 @@
       "bytes": 42359
     },
     "merge_guard/queue_active.py": {
-      "sha256": "eb0e50a428dcef2dc38721d5f8aacaa8dd435013ce7dc9a2ca8bdc9182c75ce1",
-      "bytes": 23185
+      "sha256": "cefaaddf828cf853a921bba673033d802be0142202f6f884b35f4dea963476b9",
+      "bytes": 23926
     },
     "merge_guard/queue_batch.py": {
       "sha256": "1c33350c3c6a87115ef0791ad795a33813cc609ad48924ed382d8bb04608232e",
       "bytes": 20948
     },
     "merge_guard/queue_coalesce.py": {
-      "sha256": "375760a4b2fd100360d04c1bb38d5edae0e3effd28bb9f3e477222fab9a86a3f",
-      "bytes": 22788
+      "sha256": "a9b8b26fd3fb19625a239abfc9b67a453ff44de862fd120b7695a9fc579c5890",
+      "bytes": 26867
     },
     "merge_guard/queue_evidence.py": {
       "sha256": "5f7d25108b593306bceeaf6b42a7d1dbbac65ca2acd97aad533d533c0d695ed4",
@@ -96,8 +96,8 @@
       "bytes": 5962
     },
     "merge_guard/queue_rehearsal.py": {
-      "sha256": "2669025d144cd90771b6c05c528079a9c235c331e20bad6c8d3a76608715a4b0",
-      "bytes": 13556
+      "sha256": "51e4208fb04e5b41e9dd3e55f3f6ff9b450d8c251c10b19b067da0b3335d6c0c",
+      "bytes": 13584
     },
     "merge_guard/queue_rerun.py": {
       "sha256": "bc4d02a3ddbeaecb69005018bcaf9e0a9955dd27e94f29ea9f9ded9f1c9c1f5c",
@@ -108,8 +108,8 @@
       "bytes": 8068
     },
     "merge_guard/queue_scan.py": {
-      "sha256": "a7871aff00adad6e067c18b68df88a2bfb125d24f69b99630d0ba50f7f45db50",
-      "bytes": 8349
+      "sha256": "d7ba673f44783cb1437fc8d8bf7174a735729ebf11de5be66b28e65906bb08c5",
+      "bytes": 9209
     },
     "merge_guard/queue_select.py": {
       "sha256": "941a2f6755883440b89c5b3914ce9972cc87e527926da84d75bf32b12460399a",
@@ -124,8 +124,8 @@
       "bytes": 4996
     },
     "merge_guard/queue_turn.py": {
-      "sha256": "4e7dbca56784ba352b32967598d53e3e5ae7b33f8a38220ecc29a52e65225249",
-      "bytes": 6696
+      "sha256": "c15bc0aa4239673aa7835ba5f37a198a4178487aa069c71b212b4c58a4b1d464",
+      "bytes": 6994
     },
     "merge_guard/reasons.py": {
       "sha256": "b2ddcbedacbd213f47de1c0f98b24a680d369ac09993abd603727a30f594646c",

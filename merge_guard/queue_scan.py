@@ -19,6 +19,8 @@ from .queue_turn import RepositoryTurn
 Stale = tuple[int, Mapping[str, Any]]
 #: How many pull requests one scan reads.
 SCAN_READS = 16
+#: How long a scan to pass the active pull request goes on.
+PASSING_SECONDS = 60
 #: The limits of ``fill_low``.
 LOW_READS, LOW_SECONDS = 10, 30
 
@@ -80,6 +82,17 @@ def no_scan(reason: str | None = None) -> dict[str, Any]:
     return {"reason": reason, "ready": None, "left_out": {}, "scan_cut": None}
 
 
+def _scan_end(turn: RepositoryTurn, passing: Mapping[str, Any] | None, inspected: int, ready: int) -> str | None:
+    """Why the scan reads no more pull requests, or None. Only a scan to pass the active one has the last two limits."""
+    if inspected >= SCAN_READS:
+        return "inspection_limit"
+    if passing is None:
+        return None
+    if ready >= BATCH_MEMBERS:
+        return "batch_full"
+    return "clock" if turn.now() - passing["scanned"] >= PASSING_SECONDS else None
+
+
 def scan_ready(turn: RepositoryTurn, row: Mapping[str, Any], facts: ListingFacts, suspects: Collection[int],
                drop_due: Callable[[], None], release: Callable[[int, Mapping[str, Any]], bool],
                reads: dict[int, Mapping[str, Any]]) -> tuple[tuple[int, str] | None, str | None, Stale | None]:
@@ -91,24 +104,26 @@ def scan_ready(turn: RepositoryTurn, row: Mapping[str, Any], facts: ListingFacts
     Each of ``suspects`` runs only with its own group, so it is never ready here. ``drop_due`` ends
     the owed turn of one with a requested change. ``release`` ends the park of one with a new head when the
     read permits it, and says whether it did. ``reads`` gets each answer. One that it has at the
-    start is ready and is not read again: the active pull request.
+    start is ready and is not read again: the active pull request. An active one that ``reads`` does not have
+    only waits. The scan is to pass it, so it leaves that one out.
     """
     if turn.recovery_only:  # no batch opens, and the election takes only a recovery
         turn.batch_decision = no_scan("main_red")
         return None, None, None
     due, cut, ready, stale = row.get("serial_due"), None, list(reads), None
+    passing = active if (active := row.get("active")) is not None and active["pr"] not in reads else None
     moved = moved_parks(row, facts, turn.queued or ())
     base = facts.main_head_sha or next((read.get("base_sha") for read in reads.values()), None)
     left_out: dict[str, list[int]] = {}
     for pr in sorted(turn.queued or (), key=lambda number: number != due):
-        if pr in ready:
+        if pr in ready or passing is not None and pr == passing["pr"]:
             continue
         # A suspect with the owed turn is read, only to see a requested change.
         reason = ("suspect" if pr in suspects and pr != due else "draft" if pr in facts.drafts
                   else "held" if pr in facts.holds else "low_withheld" if pr in turn.withheld
                   else "parked" if str(pr) in row["parked"] and pr not in moved else None)
-        if reason is None and len(reads) >= SCAN_READS:
-            reason, cut = "not_read", "inspection_limit"
+        if reason is None and (cut := cut or _scan_end(turn, passing, len(reads), len(ready))) is not None:
+            reason = "not_read"
         if reason is None:
             reads[pr] = read = turn.inspect_candidate(pr)
             if read.get("ok") is not True and read.get("code") in turn.rules.stop_codes:

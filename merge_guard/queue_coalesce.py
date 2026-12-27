@@ -1,6 +1,7 @@
 """Open one batch of the pull requests that are ready, without those that the gate refuses.
 
-``before_mark`` tries this for the active pull request before its own full CI run.
+``before_mark`` tries this for the active pull request before its own full CI run. ``overtake_row`` lets a larger
+batch pass an active one that waits.
 
 A group of a failed batch comes first, and alone. Then come those that the scan found ready, or the
 turn of one that a batch does not help. After the open, or a refusal that a refresh can cure, one stale
@@ -16,7 +17,15 @@ from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
 from .policy import Unusable
-from .queue_batch import _drop_dead_due, _halt, _log, _release_park, _scan, _suspects
+from .queue_batch import (
+    _drop_dead_due,
+    _drop_due,
+    _halt,
+    _log,
+    _release_park,
+    _scan,
+    _suspects,
+)
 from .queue_evidence import TERMINAL_FAILURE_CONCLUSIONS, mark_needed, refresh_eligible
 from .queue_order import PRIORITY_HIGH, ListingFacts
 from .queue_parks import CLAIM_ERROR_CODES, park_record
@@ -32,6 +41,10 @@ from .queue_scan import (
 from .queue_state import _BATCH, BATCH_MEMBERS, SHA
 from .queue_turn import STOP_CODES, RepositoryTurn, failure_record
 
+#: How many others a batch needs to pass the active pull request, without the low ones.
+MIN_PASSING = 3
+#: How often the wait of the active one can cost a scan.
+PASSING_SCAN_EVERY = 300
 #: The forge, git or the lock failed for everybody, also when the gate names one member.
 _SHARED_FAULTS = frozenset({
     "CI_API_UNAVAILABLE", "COMMAND_TIMEOUT", "COMMAND_UNAVAILABLE", "FORGE_UNAVAILABLE", "GATE_LOCK_BUSY",
@@ -158,26 +171,31 @@ def coalesce(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, num
 
 def _open_scanned(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int], base: str,
                   stale: Stale | None, *, open_prs: Collection[int], save: Callable[[], None]) -> bool:
-    """Open a batch of the scan and of low ones, then perhaps refresh one ahead. True for an integrity stop."""
-    decision, active, first = turn.batch_decision, row["active"], turn.batch_decision["ready"][0]
-    stop, low = fill_low(turn, row, facts)
+    """Open a batch of the scan and of low ones, then perhaps refresh one ahead. True for an integrity stop.
+
+    An active pull request that is not ready only waits, and a larger batch passes it.
+    """
+    decision, active = turn.batch_decision, row["active"]
+    first, passing = next(iter(decision["ready"]), None), _passing(row, decision["ready"])
+    stop, low = fill_low(turn, row, facts) if not passing or len(decision["ready"]) >= MIN_PASSING else (None, set())
     if stop is not None:
         return _halt(turn, *stop)
     stopped = _open(turn, row, facts, numbers, decision["ready"], base, open_prs=open_prs, save=save, low=low)
     opened = row.get("batch") is not None
     if turn.ended and not opened:
         return stopped
+    point = "after_batch" if opened else "overtake" if passing else "refused"
     if first in decision["left_out"].get("PR_REVIEW_NOT_APPROVED", ()):
         read = turn.inspect_candidate(first)
         if _stops_at(turn, first, read):
             return True
         try:  # an approval on an older base reads as approved, so only a refresh cures it
             if read.get("ok") is True and refresh_eligible(read):
-                return _refresh_ahead(turn, row, (first, read), "after_batch" if opened else "refused", save)
+                return _refresh_ahead(turn, row, (first, read), point, save)
         except TypeError:  # a damaged value proves nothing
             pass
-    if opened:
-        return _refresh_ahead(turn, row, stale, "after_batch", save)
+    if opened or passing:
+        return _refresh_ahead(turn, row, stale, point, save)
     if (active is None and stale is not None and (facts.priorities | turn.priorities)[first] == PRIORITY_HIGH
             and turn.queued.index(stale[0]) < turn.queued.index(first)):
         turn.priorities[stale[0]] = PRIORITY_HIGH  # level with ``first``: one that is more ready still wins
@@ -356,6 +374,66 @@ def before_mark(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, 
     return turn.ended
 
 
+def _passing(row: Mapping[str, Any], ready: Collection[int]) -> bool:
+    """Whether a batch of ``ready`` passes an active pull request that only waits."""
+    return row["active"] is not None and row["active"]["pr"] not in ready
+
+
+def overtake_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int], *,
+                 open_prs: Collection[int], save: Callable[[], None]) -> bool:
+    """Let one batch pass the active pull request while it waits. True for an integrity stop.
+
+    No batch passes one that must land first or alone: the base would move under it each time. ``scanned`` limits
+    how often the wait costs a scan.
+    """
+    active, read = row["active"], turn.active_read
+    if active is None or turn.ended or turn.rules.batching != "coalesce" or turn.summary["authority_integrity_failed"]:
+        return False
+    pr, decision = active["pr"], turn.batch_decision or no_scan()
+    turn.batch_decision = decision
+    if read.get("ok") is not True:
+        decision["reason"] = "active_unreadable"
+        return False
+    if (turn.active_reason not in ("waiting_ci", "waiting_review", "merging") or turn.base_head is None
+            or turn.batch_checked or turn.recovery_only or facts.staging):
+        decision["reason"] = decision["reason"] or ("main_red" if turn.recovery_only else "no_overtake")
+        return False
+    if any(item["pr"] == pr and item.get("reason") == "PR_CANDIDATE_MARKED" for item in turn.summary["results"]):
+        decision["reason"] = "candidate_marked"  # its full run has just started
+        return False
+    if read.get("merge_candidate") is True:
+        decision["reason"] = "full_run_active"
+        return False
+    if (last := active.get("scanned")) is not None and 0 <= turn.now() - last < PASSING_SCAN_EVERY:
+        decision["reason"] = "scan_throttled"
+        return False
+    _drop_dead_due(turn, row, facts, open_prs, save)
+    due = row.get("serial_due")
+    if due == pr or pr in _suspects(row):
+        decision["reason"] = "active_owed" if due == pr else "active_suspect"
+        return False
+    active["scanned"] = turn.now()
+    save()  # a scan that a crash ends counts too
+    if due is not None:  # nobody is elected now, so only this read can end the debt
+        owed = turn.inspect_candidate(due)
+        if _stops_at(turn, due, owed):
+            return True
+        if owed.get("ok") is True and owed.get("blocking_reason") == "PR_REVIEW_CHANGES_REQUESTED":
+            _drop_due(turn, row, save, "changes_requested")
+        else:
+            decision["reason"] = "debt"
+            return False
+    turn.batch_decision, reads = None, {}
+    stop, _, stale = _scan(turn, row, facts, save, reads)
+    if stop is not None:
+        return _halt(turn, *stop)
+    decision = turn.batch_decision
+    decision["reason"] = None
+    if decision["scan_cut"] == "clock":
+        _log(turn, "batch_scan_cut", logging.INFO, head_pr=pr, inspected=len(reads), ready=len(decision["ready"]))
+    return _open_scanned(turn, row, facts, numbers, turn.base_head, stale, open_prs=open_prs, save=save)
+
+
 def _rotate(row: dict[str, Any], group: list[int], save: Callable[[], None]) -> None:
     row["pending_splits"].remove(group)
     row["pending_splits"].append(group)
@@ -369,22 +447,25 @@ def _open(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, number
 
     Each pull request that a refusal names leaves the group, and the queue asks again without it.
     Only a ``split`` group can have one member, and its first one goes alone after any refusal.
-    An active pull request is one of ``ready`` and has the turn. The batch ends its record.
+    An active pull request has the turn, and the batch ends its record. When it is not one of ``ready``, only a
+    larger batch passes it, and a refusal gives nobody the turn.
     Those of ``low`` are the last of ``ready``. A batch must have enough others, and each one that is refused leaves alone.
     """
-    decision, active = turn.batch_decision, row["active"] and row["active"]["pr"]
+    decision, active, passing = turn.batch_decision, row["active"] and row["active"]["pr"], _passing(row, ready)
+    least = 1 if split else MIN_PASSING if passing else 2
     first, dropped = active or ready[0], []
     own = [pr for pr in ready if pr not in low]
-    while len(own) > (not split):
+    while len(own) >= least:
         group, turn.ended = ready[:BATCH_MEMBERS], True  # nothing may follow while the outcome is unknown
         answer = turn.batch_write(turn.gate.batch_open, group, base)
         if answer.get("ok") is True:
             row["batch"], row["active"] = _record(turn, answer, group, base, open_prs), None
+            turn.active_reason = "-"
             if first not in group:  # it goes first in the next batch
                 row.setdefault("serial_due", first)
             save()
             _log(turn, "batch_opened", logging.INFO, staging_pr=answer["pr"], branch=answer["branch"],
-                 base_sha=base, head_sha=answer["head_sha"], members=group, dropped=dropped)
+                 base_sha=base, head_sha=answer["head_sha"], members=group, dropped=dropped, **({"passed": first} if passing else {}))
             return False
         turn.ended = False
         code = str(answer.get("code") or "BATCH_OPEN_FAILED")
@@ -403,7 +484,8 @@ def _open(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, number
             decision["reason"] = code
             _halt(turn, first, code, **named)
             turn.ended = False  # a later pass can meet the same refusal, so the election goes on
-            _give_turn(turn, numbers, first)
+            if not passing:
+                _give_turn(turn, numbers, first)
             return False
         ready.remove(bad)
         own = [pr for pr in own if pr != bad]
@@ -419,8 +501,9 @@ def _open(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, number
             reason = "head_pr_rejected"
             break
     else:
-        reason = "insufficient_members" if first in ready else "head_pr_rejected"
-        turn.priorities |= dict.fromkeys(own, PRIORITY_HIGH)
-    decision["reason"] = "gate_refused"
-    _log(turn, "batch_fallback", logging.INFO, head_pr=first, reason=reason, dropped=dropped)
+        reason = "insufficient_members" if passing or first in ready else "head_pr_rejected"
+        if not passing:
+            turn.priorities |= dict.fromkeys(own, PRIORITY_HIGH)
+    decision["reason"] = "too_few_ready" if passing and reason == "insufficient_members" else "gate_refused"
+    _log(turn, "batch_skipped" if passing else "batch_fallback", logging.INFO, head_pr=first, reason=reason, dropped=dropped)
     return False
