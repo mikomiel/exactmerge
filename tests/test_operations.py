@@ -160,3 +160,12 @@ def test_an_absent_optional_member_is_not_offered(member):
     for bad in (("A", *call[1:]), ("example", 0, {}), ("example", 1, [])):
         with pytest.raises(Unusable, match="operations_input_unusable"):
             offered.review_attempt(*bad)
+
+
+def test_a_rerun_names_one_pull_request():
+    checked = CheckedOperations(Gate(rerun_lost=lambda *arguments: {"ok": True, "got": arguments}))
+    assert checked.rerun_lost("example", 1)["got"] == ("example", 1)
+    for bad in (("A", 1), ("example", 0)):
+        with pytest.raises(Unusable, match="operations_input_unusable"):
+            checked.rerun_lost(*bad)
+    assert CheckedOperations(Gate()).rerun_lost("example", 1) == {"ok": False, "code": "OPERATION_NOT_OFFERED"}

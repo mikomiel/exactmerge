@@ -37,9 +37,10 @@ Each section is optional and has the pull request number, as a text, as its key.
 - The section `rerun_lost_main` is one answer for the repository too. Without it the
   [optional member](executor-operations.md#what-each-operation-does) is not offered, and
   `operations` has no entry for it.
-- `review_attempt` is [optional](executor-operations.md#what-each-operation-does). A number
-  without an answer has the answer of an absent member.
-- Without a `queue_status` answer, every status write is proven. Its head is the one of the
+- `rerun_lost` and `review_attempt` are [optional](executor-operations.md#what-each-operation-does). A number
+  without an answer has the answer of an absent member. An offered `rerun_lost` is noted in
+  `operations`.
+- Without the answer of `queue_status`, every status write is proven. Its head is the one of the
   description, else the recorded `head_sha` of `inspect`, else 40 zeros.
 - A recorded `queue_status` answer with `"ok": true` needs `published`. Its keys are numbers
   of the descriptions, as text, and each value is `[SHA, text]` or `null`. Any other form
@@ -104,8 +105,9 @@ with the usage message of `argparse` and no JSON.
    nothing is elected and the next steps do not run.
 
 4. **Follow** the active pull request, also one that step 3 elected. The step
-   [reads it](queue-active.md) and stops, waits or parks. When nothing stops it, the step keeps
-   the active record and ends: the rehearsal refreshes, marks and merges nothing yet. One run
+   [reads it](queue-active.md) and stops, waits or parks. For a failed run it can ask for a
+   [rerun of lost CI](queue-active.md#lost-ci). When a refresh, a mark or a merge is next, the step
+   keeps the active record and ends: the rehearsal does none of them yet. One run
    makes one election at most, so a park leaves the turn free until the next run.
 
 5. **Publish** the [queue status](queue-status.md) of the queued order, with the active
@@ -119,8 +121,8 @@ with the usage message of `argparse` and no JSON.
 
 A result record is `{pr, outcome, reason, code, claim_error, authority_integrity_failed}`.
 The last three are present only when they apply. Steps 3 and 4 can add `hold_reason`,
-`comment_rereview` and the keys of `review_attempt`. `code` is in a `RENOVATE_CONSENT_STALE`
-record: the hold reason in upper case. A failed operation gives the `outcome`
+`comment_rereview` and the keys of `review_attempt` and `rerun_lost`. `code` is in a
+`RENOVATE_CONSENT_STALE` record, as the hold reason in upper case, and in a `PR_STUCK` record. A failed operation gives the `outcome`
 `retained`. Its `reason` is the code of an
 [`OperationRefused`](executor-operations.md#errors), else `CANDIDATE_ERROR:` and the type
 of the error. Damaged queue state is not a record: it ends the run.

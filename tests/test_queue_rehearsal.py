@@ -110,7 +110,7 @@ def test_one_with_no_turn_keeps_its_published_record(tmp_path, capsys):
     old = ["a" * 40, "queue=eligible reason=- owner=queue pos=2"]
     row = {"active": None, "parked": {}, "consented": {"2": ["a" * 40, "renovate_major"]}, "published": {"2": old}}
     listing = {"ok": True, "pull_requests": [1, 2], "head_refs": {"2": "renovate/x"}}
-    read = {"ok": True, "head_sha": "b" * 40, "base_sha": "c" * 40}
+    read = {"ok": True, "head_sha": "b" * 40, "base_sha": "c" * 40, "ci_state": "green", "review_state": "approved"}
     answers = {"ok": True, "inspect": {"1": read, "2": {"ok": False, "code": "EXAMPLE"}}}
     report = run(tmp_path, capsys, answers, listing, row)[1]
     assert report["results"] == [{"pr": 2, "outcome": "retained", "reason": "EXAMPLE"}]
@@ -149,6 +149,17 @@ def test_the_command_follows_the_active_one(tmp_path, capsys):
     assert report["elected"] and report["after"]["parked"]["1"]["reason"] == "already_in_base"
 
 
+def test_the_command_asks_for_a_rerun_only_with_a_recorded_answer(tmp_path, capsys):
+    read = {"ok": True, "head_sha": "b" * 40, "base_sha": "c" * 40, "ci_state": "red", "ci_run_conclusion": "failure"}
+    started = {"ok": True, "code": "RERUN_STARTED", "run_id": 7, "head_sha": "b" * 40, "rerun_jobs": [3]}
+    for section, reason, noted, parked in (
+            ({"1": started}, "CI_RERUN_LOST", [{"operation": "rerun_lost", "pr": 1}], False), ({"2": started}, "PR_CI_NOT_GREEN", [], True)):
+        answers = {"ok": True, "inspect": {"1": read}, "rerun_lost": section}
+        report = run(tmp_path, capsys, answers, {**LISTING, "head_refs": {}}, {"active": None, "parked": {}})[1]
+        assert report["results"][0]["reason"] == reason and report["operations"][:-1] == noted
+        assert ("1" in report["after"]["parked"], report["messages"] == []) == (parked, parked)
+
+
 def test_the_published_order_is_the_one_from_before_the_step(tmp_path, capsys, monkeypatch):
     def use_up_a_slot(turn, row, facts, numbers, **_):
         row["agent_streak"] = 99  # a new order would now put the Renovate pull request first
@@ -183,8 +194,9 @@ def test_a_state_that_grows_above_the_limit_is_refused(tmp_path, capsys):
     (LISTING, {"ok": False}, ROW, "queue_answers_unusable"),
     (LISTING, {"ok": True, "inspect": []}, ROW, "queue_answers_unusable"),
     (LISTING, {"ok": True, "queue_status": []}, ROW, "queue_answers_unusable"),
+    (LISTING, {"ok": True, "rerun_lost": []}, ROW, "queue_answers_unusable"),
     (LISTING, {"ok": True}, {}, "AUTOMERGE_STATE_INVALID"),
-], ids=["listing", "not-json", "not-ok", "wrong-type", "wrong-status-type", "state"])
+], ids=["listing", "not-json", "not-ok", "wrong-type", "wrong-status-type", "wrong-rerun-type", "state"])
 def test_the_command_refuses_a_damaged_file(tmp_path, capsys, listing, answers, row, error):
     assert run(tmp_path, capsys, answers, listing, row) == (2, {"error": error})
 

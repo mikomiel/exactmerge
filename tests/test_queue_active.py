@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from merge_guard import queue_active
 from merge_guard.operations import _OPERATIONS, CheckedOperations, OperationRefused
 from merge_guard.queue_active import active_row
 from merge_guard.queue_evidence import EvidenceRules
@@ -29,9 +30,12 @@ FAILED = {"blocking_reason": STALE, "ci_run_conclusion": "failure"}
 PENDING = {"ci_state": "pending", "ci_run_conclusion": None}
 OPERATOR = {"ok": True, "recovery_action": "operator"}
 SETTLED = {"unmergeable": [A, B, NOW - 60]}
+RED, NARROW_ONLY = {"ci_state": "red", "ci_run_conclusion": "failure"}, "CI_PROFILE_INSUFFICIENT"
+STARTED = {"ok": True, "code": "RERUN_STARTED", "run_id": 7, "head_sha": A, "rerun_jobs": [3]}
 
 
-def follow(*reads, ref="task/x", active=None, row=None, labels=None, attempt=None, cleared=True, steps=(active_row,), refs=True):
+def follow(*reads, ref="task/x", active=None, row=None, labels=None, attempt=None, cleared=True, steps=(active_row,), refs=True,
+           rerun=None, stops=()):
     """Run the steps for number 1. Each read is a change of ``READY`` or an error; the last one repeats."""
     calls, saved = [], []
 
@@ -46,6 +50,15 @@ def follow(*reads, ref="task/x", active=None, row=None, labels=None, attempt=Non
     gate.inspect = inspect
     gate.review_attempt = lambda *_: calls.append("review") or attempt or {"ok": True, "recovery_action": "wait"}
 
+    def rerun_lost(*_):
+        calls.append("rerun")
+        if isinstance(rerun, Exception):
+            raise rerun
+        return rerun
+
+    if rerun is not None:
+        gate.rerun_lost = rerun_lost
+
     def mark(_, pr, candidate):
         calls.append((pr, candidate))
         if isinstance(cleared, Exception):
@@ -59,7 +72,7 @@ def follow(*reads, ref="task/x", active=None, row=None, labels=None, attempt=Non
     facts = listing_facts(listed, [1, 2], QueueRules("owner"))
     record = {"pr": 1, "head": A, "base": B, "run": [7, 1], "wait_since": NOW - 10, "started": True, **(active or {})}
     row = {"active": None if elect_row in steps else record, "parked": {}, "agent_streak": 2, "normal_streak": 2, **(row or {})}
-    turn = RepositoryTurn("example", CheckedOperations(gate), lambda: NOW, TurnRules(EvidenceRules(True)), queued=[1, 2])
+    turn = RepositoryTurn("example", CheckedOperations(gate), lambda: NOW, TurnRules(EvidenceRules(True), TurnRules().stop_codes | {*stops}), queued=[1, 2])
     numbers = [1, 2]
     raised = None
     try:
@@ -118,7 +131,7 @@ def consent(head=A):
     ({**FAILED, "ci_state": "pending"}, {}, "ci_failed", STALE),
     # A refresh can repair a run on an older base, and one time a failed run of a Renovate branch.
     ({"ci_state": "pending", "blocking_reason": STALE}, {}, "goes on", None),
-    (FAILED, {"ref": BOT}, "goes on", None),
+    (FAILED, {"ref": BOT}, "goes on", None), (FAILED | RED, {"ref": BOT}, "goes on", None),
     (FAILED, {"ref": BOT, "active": {"refreshed_head": C}}, "goes on", None),
     (FAILED, {"ref": BOT, "active": {"refreshed_head": A}}, "renovate_ci_failed", STALE),
     (FAILED, {"labels": {"1": ["renovate"], "2": []}}, "renovate_ci_failed", STALE),
@@ -127,10 +140,11 @@ def consent(head=A):
     ({**PENDING, "blocking_reason": "CI_PROFILE_PENDING"}, {}, "waits", "CI_PROFILE_PENDING"),
     ({"ci_state": "pending", "ci_run_conclusion": "failure"}, {}, "waits", "PR_CI_NOT_GREEN"),
     ({"ci_state": "red", "ci_run_conclusion": None}, {}, "waits", "PR_CI_NOT_GREEN"),
-    ({"ci_state": "red", "ci_run_conclusion": "failure"}, {}, "goes on", None),
-    ({"ci_state": "unavailable", "ci_run_conclusion": None}, {}, "goes on", None),
+    (RED, {}, "ci_failed", "PR_CI_NOT_GREEN"), (RED, {"ref": BOT}, "renovate_ci_failed", "PR_CI_NOT_GREEN"),
+    ({**RED, "blocking_reason": "INTERNAL_ERROR"}, {}, "stops", "INTERNAL_ERROR"),
+    ({"ci_state": "unavailable", "ci_run_conclusion": None}, {}, "waits", "PR_CI_NOT_GREEN"),
     *[({"ci_state": "unavailable", "blocking_reason": code}, {}, "waits", code) for code in ("CI_API_UNAVAILABLE", "CI_HEAD_STALE")],
-    ({"ci_state": "unavailable", "ci_run_conclusion": "failure", "blocking_reason": "CI_HEAD_STALE"}, {}, "goes on", None),
+    ({"ci_state": "unavailable", "ci_run_conclusion": "failure", "blocking_reason": "CI_HEAD_STALE"}, {}, "ci_failed", "CI_HEAD_STALE"),
     ({**PENDING, "blocking_reason": "INTERNAL_ERROR"}, {}, "stops", "INTERNAL_ERROR"),
 ])
 def test_the_verdict(read, options, outcome, reason):
@@ -144,18 +158,23 @@ NARROW = {**UNREVIEWED, "ci_state": "pending", "ci_review_accepted": True, "reco
 
 
 @pytest.mark.parametrize(("read", "outcome"), [
-    ({**UNREVIEWED, "claim_error": "PR_CLAIM_MISSING"}, "goes on"), ({**UNREVIEWED, "claim_error": "OTHER"}, "review"),
+    ({**UNREVIEWED, "claim_error": "PR_CLAIM_MISSING"}, "claim_unavailable"), ({**UNREVIEWED, "claim_error": "OTHER"}, "review"),
     ({**UNREVIEWED, "latest_delegated_review_state": "APPROVED"}, "review"),
     ({**UNREVIEWED, "blocking_reason": STALE}, "goes on"), ({**UNREVIEWED, **CHANGE}, "changes_requested"),
     ({**UNREVIEWED, **CONFLICT}, "waits"), (NARROW, "review"), ({**NARROW, "ci_run_conclusion": None}, "waits"),
     ({**NARROW, "ci_review_accepted": 1}, "waits"), ({**NARROW, "blocking_reason": STALE}, "review"),
+    ({**NARROW, "blocking_reason": STALE, "claim_error": "PR_CLAIM_MISSING"}, "claim_unavailable"),
     ({**NARROW, "blocking_reason": STALE, "ci_run_conclusion": None}, "waits"),
     *[({**NARROW, "blocking_reason": STALE, **change}, "goes on") for change in (
         {"recorded_base_sha": B}, {"recorded_base_sha": "x"}, {"mergeable": None}, {"mergeable": False}, {"refresh_first": True},
         {"ci_review_accepted": False}, {"latest_delegated_review_state": "APPROVED"}, {"blocking_reason": "PR_BASE_STALE"})],
 ])
-def test_what_waits_for_a_review(read, outcome):
+def test_what_waits_for_a_review(monkeypatch, read, outcome):
     assert follow(read).outcome == outcome
+    if outcome == "review":  # the place of a later write is never reached, and no wait or count changes
+        monkeypatch.setattr(queue_active, "before_write", pytest.fail)
+        one = follow(read, active={"retained": ["X", 9], "ci_missing": [A, 1], "wait_since": 1})
+        assert (one.active["retained"], one.active["ci_missing"], one.active["wait_since"], one.results) == (["X", 9], [A, 1], 1, [])
 
 
 @pytest.mark.parametrize(("code", "active", "age", "outcome"), [
@@ -260,3 +279,118 @@ def test_a_renovate_election_that_parks_took_no_slot():
 def test_nothing_happens_beside_a_batch_or_with_unread_branches(options):
     one = follow({"queue_hold": True}, **options)
     assert (one.outcome, one.calls, one.saved, one.active["wait_since"]) == ("goes on", [], 0, NOW - 10)
+
+
+@pytest.mark.parametrize("answer", [
+    None, {"ok": False, "code": "RERUN_LIMIT_REACHED"}, {"ok": False, "code": "RERUN_STARTED"}, {"ok": True, "code": "EXAMPLE"},
+    {"ok": True}, {"ok": 1, "code": "RERUN_STARTED"}, [], UNREAD, STOP, OSError()])
+def test_only_a_proven_rerun_keeps_a_red_one(answer):
+    one = follow(RED, rerun=answer)
+    assert (one.outcome, one.reasons, one.calls.count("rerun")) == ("ci_failed", ["PR_CI_NOT_GREEN"], answer is not None)
+
+
+def test_a_rerun_waits_like_ci_and_ends_when_the_gate_refuses_a_second_one():
+    one = follow({**RED, "blocking_reason": "CI_EXAMPLE"}, rerun=STARTED, active={"wait_since": 1, "retained": ["X", 9]})
+    assert one.results == [{"pr": 1, "outcome": "retained", "reason": "CI_RERUN_LOST", "run_id": 7, "head_sha": A, "rerun_jobs": [3]}]
+    assert (one.active["wait_since"], one.active["started"], one.calls) == (NOW, False, ["inspect", "rerun"])
+    assert "retained" not in one.active
+    two = follow(RED, active=one.active, rerun={"ok": False, "code": "RERUN_LIMIT_REACHED"})
+    assert (two.outcome, two.calls.count("rerun")) == ("ci_failed", 1)
+    assert follow(RED, rerun=STARTED, active=one.active, row={"active": None, "parked": {"1": two.park}}).calls == []
+    failed = follow(RED, rerun=QueueStateError("AUTOMERGE_STATE_INVALID"))
+    assert failed.raised is not None and failed.active is not None and failed.park is None
+
+
+def test_a_stop_code_ends_the_turn_before_a_rerun():
+    one = follow({**RED, "blocking_reason": "INTERNAL_ERROR"}, rerun=STARTED)
+    assert (one.outcome, one.reasons, one.calls) == ("stops", ["INTERNAL_ERROR"], ["inspect"])
+
+
+@pytest.mark.parametrize(("read", "options"), [
+    ({}, {}), (FAILED, {}), (FAILED | RED, {"ref": BOT}), (CHANGE | RED, {}), ({**RED, "queue_hold": True}, {}), ({**RED, "adds_nothing": True}, {}),
+    (RED, {"ref": BOT, "row": consent(B)}), ({**RED, "label_history": None}, {"ref": BOT}), ({**RED, "ci_state": "pending"}, {}),
+    ({**RED, "ci_run_conclusion": None}, {}), ({"mergeable": None}, {}), (UNREAD, {}), (UNREVIEWED, {})])
+def test_nothing_else_asks_for_a_rerun(read, options):
+    assert "rerun" not in follow(read, rerun=STARTED, **options).calls
+
+
+MISSING = {**PENDING, "blocking_reason": "CI_RUN_MISSING", "recorded_base_sha": B}
+
+
+@pytest.mark.parametrize(("read", "active", "age", "outcome"), [
+    ({}, {}, 599, "waits"), ({}, {}, 600, "ci_run_missing"), ({"ci_head_sha": C}, {}, 599, "waits"), ({"ci_head_sha": C}, {}, 600, "pull_ref_stale"),
+    ({"ci_head_sha": A}, {}, 600, "ci_run_missing"), ({"ci_head_sha": 7}, {}, 600, "ci_run_missing"), ({"recorded_base_sha": None}, {}, 600, "ci_run_missing"),
+    # A refresh can still help: it waits for that, until the limit for a run that did not start.
+    ({"recorded_base_sha": C}, {}, 600, "waits"), ({"recorded_base_sha": C}, {"refreshed": B}, 600, "waits"),
+    ({"recorded_base_sha": C}, {"wait_since": NOW - 1200}, 1200, "ci_stalled"), ({"recorded_base_sha": C}, {"refreshed": A}, 600, "ci_run_missing"),
+])
+def test_a_head_without_a_run(read, active, age, outcome):
+    one = follow({**MISSING, **read}, active={"started": False, "ci_missing": [A, NOW - age], **active})
+    assert one.outcome == outcome
+    assert one.reasons == [{"waits": "CI_RUN_MISSING", "pull_ref_stale": "PULL_REF_STALE", "ci_stalled": "CI_STALLED"}.get(outcome, "CI_RUN_MISSING_STALLED")]
+
+
+def test_the_time_without_a_run_is_of_one_head():
+    for known in ({}, {"ci_missing": [C, 1]}):
+        assert follow(MISSING, active={"started": False, **known}).active["ci_missing"] == [A, NOW]
+    for read, active in ((MISSING, {}), ({**MISSING, "blocking_reason": "CI_RUN_QUEUED"}, {"started": False})):
+        one = follow(read, active={"ci_missing": [A, 1], **active})
+        assert one.outcome == "waits" and "ci_missing" not in one.active
+
+
+NO_RUN = {"ci_state": "no_run", "ci_run_conclusion": None, "blocking_reason": "CI_RUN_MISSING"}
+OUTDATED = {**UNREVIEWED, "claim_error": "PR_CLAIM_OUTDATED_HEAD"}
+BLOCKED = {**NO_RUN, "blocking_reason": "PR_EXAMPLE"}
+UNKNOWN = {"mergeable": None}
+
+
+@pytest.mark.parametrize(("read", "active", "age", "outcome", "reason"), [
+    (UNKNOWN, {}, 3599, "waits", "PR_MERGEABILITY_UNKNOWN"), (UNKNOWN, {}, 3600, "mergeability_unknown", "PR_STALLED"),
+    ({**PENDING, "blocking_reason": "PR_MERGEABILITY_UNKNOWN"}, {"progress": ["CI_RUN_QUEUED", NOW]}, 3600, "mergeability_unknown", "PR_STALLED"),
+    ({"mergeable": False}, SETTLED, 0, "conflict", "PR_NOT_MERGEABLE"), ({"mergeable": False}, {}, 0, "waits", "PR_NOT_MERGEABLE"),
+    ({"renovate_hold": ["x"]}, {}, 3599, "waits", "CANDIDATE_ERROR:TypeError"), ({"renovate_hold": ["x"]}, {}, 3600, "gate_blocked", "CANDIDATE_STALLED"),
+    ({"renovate_hold": {}, "blocking_reason": STALE}, {}, 0, "waits", "CANDIDATE_ERROR:TypeError"),
+    (OUTDATED, {}, 9000, "goes on", None), (OUTDATED, {"refreshed": C}, 0, "goes on", None),
+    (OUTDATED, {"refreshed": A}, 0, "claim_unavailable", "PR_CLAIM_UNAVAILABLE"),
+    # The mark of now started a run that is not there yet.
+    (NO_RUN, {}, 1199, "waits", "CI_RUN_MISSING"), (NO_RUN, {}, 1200, "evidence_unavailable", "CI_RUN_MISSING"),
+    # This wait does not count for stuck, and a new run state does not start its limit again.
+    ({**NO_RUN, "blocking_reason": "CI_EXAMPLE"}, {"retained": ["CI_EXAMPLE", 9]}, 100, "waits", "CI_EXAMPLE"),
+    (NO_RUN, {"progress": ["CI_RUN_QUEUED", NOW]}, 1200, "evidence_unavailable", "CI_RUN_MISSING"),
+    ({**NO_RUN, "merge_candidate": False}, {}, 0, "evidence_unavailable", "CI_RUN_MISSING"),
+    ({**BLOCKED, "blocking_reason": NARROW_ONLY, **UNREVIEWED}, {}, 0, "waits", "REVIEW_BUDGET_EXHAUSTED"),
+    ({"blocking_reason": NARROW_ONLY, "ci_state": "unavailable", "merge_candidate": False}, {}, 9000, "goes on", None),  # a mark is next
+    (BLOCKED, {"retained": ["PR_EXAMPLE", 8]}, 0, "waits", "PR_EXAMPLE"), (BLOCKED, {"retained": ["X", 9]}, 0, "waits", "PR_EXAMPLE"),
+    ({**UNREVIEWED, "blocking_reason": NARROW_ONLY, "ci_state": "unavailable", "merge_candidate": False}, {}, 9000, "goes on", None),
+    ({**RED, "blocking_reason": NARROW_ONLY}, {}, 0, "ci_failed", NARROW_ONLY),
+    ({"mergeable": False}, {"retained": ["PR_NOT_MERGEABLE", 9]}, 0, "waits", "PR_NOT_MERGEABLE"),
+    (BLOCKED, {"retained": ["PR_EXAMPLE", 9]}, 0, "stuck", "PR_STUCK"),
+])
+def test_what_stops_one_before_a_write(read, active, age, outcome, reason):
+    one = follow(read, active={"wait_since": NOW - age, **active})
+    assert (one.outcome, one.reasons) == (outcome, [reason] if reason else [])
+    assert one.outcome != "stuck" or one.park["code"] == one.results[0]["code"] == "PR_EXAMPLE"
+    assert one.outcome != "claim_unavailable" or one.results[0]["claim_error"] == "PR_CLAIM_OUTDATED_HEAD"
+    assert one.park is None or one.stored == one.row
+
+
+@pytest.mark.parametrize(("read", "code"), [(UNKNOWN, "PR_MERGEABILITY_UNKNOWN"), (NO_RUN, "CI_RUN_MISSING"), (BLOCKED, "PR_EXAMPLE")])
+def test_a_stop_code_of_the_adapter_parks_nothing(read, code):
+    one = follow(read, active={"wait_since": 1, "retained": [code, 9]}, stops=[code])
+    assert (one.outcome, one.reasons, one.active["retained"]) == ("stops", [code], [code, 9])
+    assert one.stored == one.row
+
+
+@pytest.mark.parametrize("read", [
+    PENDING, MISSING, {**MISSING, "recorded_base_sha": C}, UNKNOWN, NO_RUN, BLOCKED, CONFLICT, {"mergeable": False}, {"renovate_hold": []},
+    {**PENDING, "blocking_reason": "CI_RUN_QUEUED"}, {**PENDING, "blocking_reason": STALE}, {**NO_RUN, "blocking_reason": "CI_API_UNAVAILABLE"}, UNREAD])
+def test_every_wait_that_no_review_or_write_ends_has_an_end(read):
+    active, passes = {"wait_since": NOW, "started": False}, 0
+    while active is not None:
+        # Time goes on, so each stored time moves 300 seconds into the past.
+        active = {key: value - 300 if key == "wait_since" else [*value[:-1], value[-1] - 300] if key in ("progress", "ci_missing", "unmergeable")
+                  else value for key, value in active.items()}
+        one = follow(read, active=active)
+        active, passes = one.active, passes + 1
+        assert passes <= 12, one.reasons
+    assert one.park is not None

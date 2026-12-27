@@ -1,7 +1,8 @@
-"""The step that asks the gate to run the lost CI of the base branch again.
+"""Ask the gate to run lost CI again: the step for the base branch, and one pull request.
 
 The gate reads the head, proves the loss and owns the limit. The queue only remembers in the
-row that a head needs no more asking. ``docs/queue-rehearsal.md`` has the rules.
+row that a head of the base branch needs no more asking. ``docs/queue-rehearsal.md`` and
+``docs/queue-active.md`` have the rules.
 """
 
 from __future__ import annotations
@@ -26,6 +27,28 @@ def _job_ids(jobs: Any) -> str:
     if not isinstance(jobs, list):
         return "-"
     return ", ".join(str(job) for job in jobs if type(job) is int) or "-"
+
+
+def rerun_lost(turn: RepositoryTurn, pr: int) -> dict[str, Any] | None:
+    """Ask once for the rerun of a pull request. Its result when the rerun started, else None.
+
+    Any other answer and each error proves no rerun, so the caller parks as without the question.
+    """
+    try:
+        answer = turn.gate.rerun_lost(turn.name, pr)
+    except QueueStateError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - any adapter error: no proof of a rerun
+        LOGGER.warning("automerge: %s#%s lost-job rerun not asked: %s", turn.name, pr, type(exc).__name__)
+        return None
+    code = answer.get("code") if isinstance(answer.get("code"), str) else "-"
+    if answer.get("ok") is not True or code != "RERUN_STARTED":
+        if code != NOT_OFFERED:
+            LOGGER.info("automerge: %s#%s no lost-job rerun: %s", turn.name, pr, code)
+        return None
+    LOGGER.info("automerge: %s#%s reran the CI job lost to infrastructure (run %s)", turn.name, pr, answer.get("run_id"))
+    return {"pr": pr, "outcome": "retained", "reason": "CI_RERUN_LOST",
+            **{key: answer.get(key) for key in ("run_id", "head_sha", "rerun_jobs")}}
 
 
 def rerun_base_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int], *,

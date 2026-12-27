@@ -15,6 +15,7 @@ or an object where a text is expected can raise `TypeError`.
 | `head_sha`, `base_sha` | SHA | the head, and the base of this read. Only `base_sha` is used here |
 | `recorded_base_sha` | SHA | the base that the forge recorded for the pull request |
 | `blocking_reason` | text or `null` | the first reason that stops a merge. See the codes below |
+| `ci_head_sha` | SHA | the head that the forge last gave to CI. Leave it out when it was not read. Only the [active one](queue-active.md#the-verdict) uses it, for a head without a run |
 | `ci_state` | text | `green`, `red`, `pending`, `unavailable` or `no_run` |
 | `ci_reason` | text or `null` | the reason of the CI verdict, also when another one blocks. Only `CI_BASE_STALE` is tested |
 | `ci_run_conclusion` | text or `null` | the conclusion of the CI run |

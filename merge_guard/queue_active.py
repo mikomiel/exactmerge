@@ -1,17 +1,21 @@
 """The step that follows the active pull request: it goes on, waits, or is parked.
 
 This is the last check before a refresh, a mark or a merge, and it does none of them. When
-nothing stops the pull request, the step keeps the active record and ends.
+one of them is next, the step keeps the active record and ends. It can ask for a rerun of lost CI.
 ``docs/queue-active.md`` has the rules.
 """
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
 from .queue_evidence import (
     TERMINAL_FAILURE_CONCLUSIONS,
+    EvidenceRules,
+    failed_run,
+    mark_due,
     narrowed_run_accepted,
     refresh_eligible,
     review_before_refresh,
@@ -22,24 +26,31 @@ from .queue_parks import (
     CLAIM_ERROR_CODES,
     inspection_hold,
     observed_run,
+    park_reason,
     park_record,
     stuck,
 )
 from .queue_prepare import clear_candidate, flush_candidate_clears
+from .queue_rerun import rerun_lost
 from .queue_select import ci_started, exhausted_review
 from .queue_state import CONSENT_REASONS, note_progress, stall_since
-from .queue_turn import RepositoryTurn
+from .queue_turn import RepositoryTurn, failure_record
 
-#: How long the queue waits for a CI verdict, or for an active pull request that it cannot read.
+LOGGER = logging.getLogger(__name__)
+
+#: How long the queue waits for a CI verdict, for an answer about conflicts, or for an active
+#: pull request that it cannot read or judge.
 CI_WAIT_SECONDS = 3600
 #: The shorter wait while no run started.
 CI_START_WAIT_SECONDS = 1200
+#: How long the head of an active pull request can be without any run.
+CI_MISSING_SECONDS = 600
 #: A forge can report a conflict for a short time while it checks again after a merge.
 MERGEABLE_SETTLE_SECONDS = 60
 _NOT_STARTED = frozenset({"CI_RUN_MISSING", "CI_RUN_QUEUED"})
 
-#: A result record, and the reason to park or None to wait.
-_Verdict = tuple[dict[str, Any], str | None]
+#: A result record, the reason to park or None to wait, and whether that wait has its own limit.
+_Verdict = tuple[dict[str, Any], str | None, bool]
 
 
 def consent_missing(inspected: Mapping[str, Any]) -> bool:
@@ -64,7 +75,8 @@ def review_missing(inspected: Mapping[str, Any]) -> bool:
 
 
 def verdict(active: Mapping[str, Any], inspected: Mapping[str, Any], now: Callable[[], float], *,
-            consent: list[str] | None, renovate: bool, red_renovate: bool) -> _Verdict | None:
+            consent: list[str] | None, renovate: bool, red_renovate: bool,
+            missing_since: float | None) -> _Verdict | None:
     """What stops the active pull request, or None when it can go on. The first rule wins.
 
     With ``red_renovate`` a refresh can still repair a failed run on an older base.
@@ -72,10 +84,10 @@ def verdict(active: Mapping[str, Any], inspected: Mapping[str, Any], now: Callab
     pr, blocking = active["pr"], inspected.get("blocking_reason")
 
     def retained(reason: str, park: str | None, **more: str) -> _Verdict:
-        return {"pr": pr, "outcome": "retained", "reason": reason, **more}, park
+        return {"pr": pr, "outcome": "retained", "reason": reason, **more}, park, park is None
 
     if (held := inspection_hold(pr, inspected)) is not None:
-        return held
+        return *held, False
     if consent is not None and inspected.get("head_sha") != consent[0]:
         return retained("RENOVATE_CONSENT_STALE", consent[1], code=consent[1].upper())
     if consent is None and renovate and consent_missing(inspected):
@@ -92,10 +104,74 @@ def verdict(active: Mapping[str, Any], inspected: Mapping[str, Any], now: Callab
     if inspected.get("ci_state") != "pending" and (failed or (
             inspected.get("ci_state") != "red" and blocking not in {"CI_API_UNAVAILABLE", "CI_HEAD_STALE"})):
         return None
+    # A refresh can start the run, once for each head, when the base moved. Until then it waits.
+    recorded = inspected.get("recorded_base_sha")
+    refresh = (isinstance(recorded, str) and recorded != inspected.get("base_sha")
+               and active.get("refreshed") != active["head"])
+    if missing_since is not None and now() - missing_since >= CI_MISSING_SECONDS and not refresh:
+        if isinstance(seen := inspected.get("ci_head_sha"), str) and seen != inspected.get("head_sha"):
+            return retained("PULL_REF_STALE", "pull_ref_stale")
+        return retained("CI_RUN_MISSING_STALLED", "ci_run_missing")
     limit = CI_START_WAIT_SECONDS if not active["started"] and blocking in _NOT_STARTED else CI_WAIT_SECONDS
     if now() - stall_since(active) >= limit:
         return retained("CI_STALLED", "ci_stalled")
     return retained(str(blocking or "PR_CI_NOT_GREEN"), None)
+
+
+def before_write(active: Mapping[str, Any], inspected: Mapping[str, Any], rules: EvidenceRules, *,
+                 red_renovate: bool) -> dict[str, Any] | None:
+    """The result for one that ``verdict`` lets go on, or None when a refresh, a mark or a merge is next.
+
+    Do not call it for one that only waits for a review.
+    """
+    blocking = inspected.get("blocking_reason")
+    mergeable, claim = inspected.get("mergeable", True), inspected.get("claim_error")
+    review_first = review_before_refresh(inspected)
+    if isinstance(inspected.get("renovate_hold"), (list, dict)):
+        raise TypeError("damaged hold")  # a damaged hold can hide a real one
+    if (refresh_eligible(inspected, red_renovate=red_renovate) and not review_first
+            or mark_due(inspected, rules)):
+        return None
+    result = {"pr": active["pr"], "outcome": "retained", "reason": "REVIEW_BUDGET_EXHAUSTED"}  # the queue starts no review
+    if (inspected.get("ci_state") != "green" and not review_first
+            and (blocking != "CI_PROFILE_INSUFFICIENT" or failed_run(inspected))):
+        result["reason"] = str(blocking or "PR_CI_NOT_GREEN")
+    elif mergeable is False or mergeable is None:
+        result["reason"] = "PR_MERGEABILITY_UNKNOWN" if mergeable is None else "PR_NOT_MERGEABLE"
+    elif inspected.get("review_state") == "approved":
+        return None
+    elif claim in CLAIM_ERROR_CODES:
+        if claim == "PR_CLAIM_OUTDATED_HEAD" and active.get("refreshed") != active["head"]:
+            return None  # a refresh can repair the claim, once for each head
+        result.update(reason="PR_CLAIM_UNAVAILABLE", claim_error=claim)
+    return result
+
+
+def _judged(turn: RepositoryTurn, active: dict[str, Any], inspected: Mapping[str, Any],
+            result: dict[str, Any]) -> _Verdict:
+    """The verdict for a result of ``before_write``. Lost CI runs again in place of its park."""
+    park = park_reason(result, inspected)
+    if result["reason"] in turn.rules.stop_codes:
+        return result, park, False  # it ends the turn, so nothing is asked for
+    if park == "ci_failed" and (rerun := rerun_lost(turn, active["pr"])) is not None:
+        active.update(wait_since=turn.now(), started=False)
+        return rerun, None, True
+    # A new mark starts a run that the forge does not show at once, and a park would clear the mark.
+    # The step that sets the mark must start this wait again.
+    if (park == "evidence_unavailable" and inspected.get("merge_candidate") is True
+            and turn.now() - active["wait_since"] < CI_START_WAIT_SECONDS):
+        return result, None, True
+    return result, park, False
+
+
+def _missing_since(active: dict[str, Any], inspected: Mapping[str, Any], now: Callable[[], float]) -> float | None:
+    """When this head was first read without a run, or None. A run or another head starts it again."""
+    if inspected.get("blocking_reason") != "CI_RUN_MISSING" or active["started"]:
+        active.pop("ci_missing", None)
+        return None
+    if active.get("ci_missing", [None])[0] != active["head"]:
+        active["ci_missing"] = [active["head"], now()]
+    return active["ci_missing"][1]
 
 
 def _settling(active: dict[str, Any], inspected: Mapping[str, Any], now: Callable[[], float]) -> bool:
@@ -156,10 +232,10 @@ def _unread(turn: RepositoryTurn, row: dict[str, Any], numbers: list[int], inspe
 
 
 def _park(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int],
-          inspected: Mapping[str, Any], reason: str, park: str, *, open_prs: Collection[int],
+          inspected: Mapping[str, Any], result: Mapping[str, Any], park: str, *, open_prs: Collection[int],
           save: Callable[[], None]) -> bool:
-    """Park the active pull request after a result with ``reason``. True for an integrity stop."""
-    active = row["active"]
+    """Park the active pull request after ``result``. True for an integrity stop."""
+    active, reason = row["active"], result["reason"]
     pr = active["pr"]
     if park == "ci_failed" and pr in facts.renovate:
         park = "renovate_ci_failed"
@@ -173,7 +249,8 @@ def _park(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, number
             return True
         if pr in facts.renovate:
             park = "renovate_changes_requested"
-    record = park_record(inspected, park, turn.now, code=reason if reason == "PR_NOT_MERGEABLE" else None)
+    code = result["code"] if park == "stuck" else reason if reason == "PR_NOT_MERGEABLE" else None
+    record = park_record(inspected, park, turn.now, code=code)
     if park != "already_in_base":  # that park keeps the run of the read, also when it shows none
         record |= {key: active[key] for key in ("head", "base", "run")}
     if reason == "PR_RENOVATE_HOLD" and park in CONSENT_REASONS:  # its label withdraws the consent
@@ -213,26 +290,46 @@ def active_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, n
             return False
         _update(active, inspected, turn.now)
         save()
+    failed = False
     if inspected.get("adds_nothing") is True:
-        found = {"pr": pr, "outcome": "retained", "reason": "PR_ALREADY_IN_BASE"}, "already_in_base"
+        found = {"pr": pr, "outcome": "retained", "reason": "PR_ALREADY_IN_BASE"}, "already_in_base", False
     elif review_missing(inspected):
         exhausted = exhausted_review(turn, pr, inspected)
-        found = exhausted and (exhausted, "review_execution_failed")
+        if exhausted is None:
+            return False  # it only waits for a review: no refresh, mark or merge may follow
+        found = exhausted, "review_execution_failed", False
     else:
+        # One refresh for each red head, and only for a branch of Renovate.
+        red_renovate = (pr in facts.renovate_branches
+                        and active.get("refreshed_head") != inspected.get("head_sha"))
         found = verdict(active, inspected, turn.now, consent=row.get("consented", {}).get(str(pr)),
-                        renovate=pr in facts.renovate,
-                        # One refresh for each red head, and only for a branch of Renovate.
-                        red_renovate=(pr in facts.renovate_branches
-                                      and active.get("refreshed_head") != inspected.get("head_sha")))
-    if found is None:
-        return False
-    result, park = found
-    if park == "conflict" and _settling(active, inspected, turn.now):
-        park = None
+                        renovate=pr in facts.renovate, red_renovate=red_renovate,
+                        missing_since=_missing_since(active, inspected, turn.now))
+        if found is None:
+            try:
+                result = before_write(active, inspected, turn.rules.evidence, red_renovate=red_renovate)
+            except Exception as exc:  # noqa: BLE001 - one damaged answer must not end the pass
+                result, failed = failure_record(pr, exc), True
+            if result is None:
+                return False  # nothing stops it: a refresh, a mark or a merge is next
+            found = _judged(turn, active, inspected, result)
+    result, park, limited = found
+    if park == "pull_ref_stale":
+        LOGGER.warning("automerge: %s#%s CI last got the head %s and not %s", turn.name, pr,
+                       inspected["ci_head_sha"], inspected.get("head_sha"))
+    if park == "conflict" and result["reason"] == "PR_NOT_MERGEABLE" and _settling(active, inspected, turn.now):
+        park, limited = None, True
+    unknown = result["reason"] == "PR_MERGEABILITY_UNKNOWN"
+    if (park is None and (unknown or failed) and result["reason"] not in turn.rules.stop_codes
+            and turn.now() - active["wait_since"] >= CI_WAIT_SECONDS):
+        park = "mergeability_unknown" if unknown else "gate_blocked"
+        result["reason"] = "PR_STALLED" if unknown else "CANDIDATE_STALLED"
     if turn.record(result):
         save()
         return True
+    if park is None and (code := stuck(active, result, limited)) is not None:
+        park = "stuck"
+        result.update(reason="PR_STUCK", code=code)
     if park is None:
-        stuck(active, result, True)  # a wait has its own limit, so it ends the count
         return False
-    return _park(turn, row, facts, numbers, inspected, result["reason"], park, open_prs=open_prs, save=save)
+    return _park(turn, row, facts, numbers, inspected, result, park, open_prs=open_prs, save=save)

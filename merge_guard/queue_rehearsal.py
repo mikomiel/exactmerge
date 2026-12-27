@@ -35,8 +35,8 @@ from .queue_state import SHA, QueueStateError, QueueStore, encoded_state
 from .queue_status import descriptions, publish
 from .queue_turn import RepositoryTurn, TurnRules
 
-_SECTIONS = ("inspect", "consent_preserved", "mark_candidate", "queue_status", "rerun_lost_main",
-             "review_attempt")
+_SECTIONS = ("inspect", "consent_preserved", "mark_candidate", "queue_status", "rerun_lost",
+             "rerun_lost_main", "review_attempt")
 
 
 def publish_row(turn, row, facts, numbers, *, open_prs, save) -> bool:
@@ -68,6 +68,13 @@ class RecordedGate:
 
     def candidates(self, repository):
         raise OperationRefused("REHEARSAL_ANSWER_MISSING")  # the listing is a file of its own
+
+    def rerun_lost(self, repository, pull_request):
+        answer = self.answers.get("rerun_lost", {}).get(str(pull_request))
+        if answer is None:
+            return {"ok": False, "code": NOT_OFFERED}
+        self.operations.append({"operation": "rerun_lost", "pr": pull_request})
+        return answer
 
     def rerun_lost_main(self, repository):
         answer = self.answers.get("rerun_lost_main")
