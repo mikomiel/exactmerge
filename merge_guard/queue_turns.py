@@ -79,7 +79,10 @@ def run_turns(
                 preempted = None
                 priorities = facts.priorities | turn.priorities
                 if pr == kept["pr"] or priorities.get(pr, PRIORITY_NORMAL) != PRIORITY_HIGH:
-                    numbers[:] = sorted({*numbers, kept["pr"]})
+                    if kept["pr"] not in numbers:
+                        queued = turn.queued or ()
+                        before = set(queued[:queued.index(kept["pr"])]) if kept["pr"] in queued else set()
+                        numbers.insert(next((i for i, n in enumerate(numbers) if n not in before), len(numbers)), kept["pr"])
                     reread = inspected if pr == kept["pr"] else kept_read
                     continue
                 LOGGER.info("automerge: %s#%s preempted by a high-priority PR", turn.name, kept["pr"])

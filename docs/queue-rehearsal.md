@@ -144,15 +144,15 @@ the loop ends with no further call.
    loop handles the kept pull request in order: parked clears `active`; absent from `queued` clears
    `active` (and queues its mark clear if `active` was not already cleared); a stop code saves and
    ends; nobody selected saves and ends; the kept pull request or a non-high winner keeps `active`
-   and reuses that read with no second preemption on that reused read (re-adding the kept number to
-   `numbers` sorted); otherwise the loop logs preemption, clears the kept mark and elects the
+   and reuses that read with no second preemption on that reused read (restoring the kept number to
+   `numbers` without disturbing the queue order); otherwise the loop logs preemption, clears the kept mark and elects the
    high-priority winner. After a stop code, or when nobody is elected or the turn ended, the loop
    ends.
 
 5. **Follow** the active pull request, also one that step 4 elected. The step
    [reads it](queue-active.md) and stops, waits or parks. On a fresh read it first yields to a
    preemption round when a lower-priority pull request cannot merge now, does not add nothing, and
-   an unheld, unparked high-priority one waits. For a failed run it can ask for a
+   an unheld, unparked, non-draft high-priority one waits. For a failed run it can ask for a
    [rerun of lost CI](queue-active.md#lost-ci), and it can [refresh](queue-active.md#the-refresh)
    the branch, [mark](queue-active.md#the-mark) it or [merge](queue-active.md#the-merge) it. The
    rehearsal does not wait between the reads after a refresh. A merge clears `base_head`, so a

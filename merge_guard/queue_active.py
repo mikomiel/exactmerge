@@ -390,7 +390,7 @@ def _ready_to_merge_now(inspected: Mapping[str, Any]) -> bool:
         and inspected.get("review_state") == "approved"
         and not inspected.get("blocking_reason")
         and inspected.get("claim_error") not in CLAIM_ERROR_CODES
-        and inspected.get("mergeable") is not False
+        and (mergeable := inspected.get("mergeable", True)) is not False and mergeable is not None
     )
 
 
@@ -400,14 +400,16 @@ def _has_preempting_high(
     priorities: Mapping[int, int],
     row: Mapping[str, Any],
     holds: Mapping[int, str],
+    drafts: Collection[int] = (),
 ) -> bool:
-    """Whether an unheld, unparked high-priority pull request waits behind a lower-priority active one."""
+    """Whether an unheld, unparked, non-draft high-priority pull request waits behind a lower-priority active one."""
     if priorities.get(active_pr, PRIORITY_NORMAL) <= PRIORITY_HIGH:
         return False
     return any(
         candidate != active_pr
         and priorities.get(candidate, PRIORITY_NORMAL) == PRIORITY_HIGH
         and candidate not in holds
+        and candidate not in drafts
         and str(candidate) not in row["parked"]
         for candidate in numbers
     )
@@ -423,7 +425,7 @@ def active_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, n
     Beside a batch, after the turn ended, or when the listing cannot show which are staging,
     it does nothing. With ``turn.recovery_only`` a pull request that is no recovery loses the turn.
     On a fresh read (neither ``turn.election`` nor ``selected``), a waiting lower-priority active
-    pull request sets ``turn.preempted`` when an unheld, unparked high-priority one waits.
+    pull request sets ``turn.preempted`` when an unheld, unparked, non-draft high-priority one waits.
     """
     active = row["active"]
     if turn.ended or active is None or row.get("batch") is not None or facts.staging is None:
@@ -455,7 +457,7 @@ def active_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, n
         save()
         if (fresh and not _ready_to_merge_now(inspected)
                 and inspected.get("adds_nothing") is not True
-                and _has_preempting_high(numbers, pr, facts.priorities | turn.priorities, row, facts.holds)):
+                and _has_preempting_high(numbers, pr, facts.priorities | turn.priorities, row, facts.holds, facts.drafts)):
             turn.preempted = True
             return False
     failed = refused = False

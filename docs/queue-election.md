@@ -77,7 +77,8 @@ The first rule that differs decides:
 4. The place in the order.
 
 During preemption, when the best unparked winner is not high-priority (using raised priorities
-from the turn), the kept pull request wins instead if it is ranked.
+from the turn), `select_candidate` returns the kept pull request instead if it is ranked; in
+either case, a non-high winner does not displace the kept pull request in `run_turns`.
 
 The new active record has the head, base and run of the read. A pull request that is not from
 Renovate adds 1 to `agent_streak`. One from Renovate sets it to 0, but not with a failed run. A

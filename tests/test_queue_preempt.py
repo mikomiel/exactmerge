@@ -26,8 +26,7 @@ HIGH_ADD = {"actor": "owner", "added": True}
 ACTIVE = {"pr": 1, "head": HEAD, "base": BASE, "run": [None, None], "wait_since": 10000}
 
 
-def run_preempt(numbers, reads, *, row=None, labels=None, events=None, batching="off", marks=True,
-                raised=None, merges=None, clears=None, now=10000):
+def run_preempt(numbers, reads, *, row=None, labels=None, events=None, batching="off", marks=True, raised=None, merges=None, clears=None, drafts=(), head_refs=None, now=10000):
     calls, saved = [], []
 
     def next_read(kind, pr):
@@ -44,8 +43,7 @@ def run_preempt(numbers, reads, *, row=None, labels=None, events=None, batching=
         "batch_open": lambda _, prs, base: calls.append(("batch_open", list(prs))) or pytest.fail("batch opened"),
         "batch_merge": pytest.fail, "batch_abort": pytest.fail,
     })
-    listed = {"main_head_sha": BASE, "head_refs": {}, "labels": {str(k): list((labels or {}).get(k, ())) for k in numbers},
-              "queue_label_events": {str(k): v for k, v in (events or {}).items()}}
+    listed = {"main_head_sha": BASE, "head_refs": head_refs or {}, "drafts": list(drafts), "labels": {str(k): list((labels or {}).get(k, ())) for k in numbers}, "queue_label_events": {str(k): v for k, v in (events or {}).items()}}
     facts = listing_facts(listed, list(numbers), QueueRules("owner"))
     row = deepcopy({"active": deepcopy(ACTIVE), "parked": {}, **(row or {})})
     order = list(numbers)
@@ -67,7 +65,7 @@ def run_preempt(numbers, reads, *, row=None, labels=None, events=None, batching=
     ({**READY, "renovate_hold": ["bad"]}, False), ({**READY, "pr_state": "draft"}, False),
     ({**READY, "queue_hold": True}, False), ({**READY, "ci_state": "pending"}, False),
     ({**READY, "review_state": "not_approved"}, False), ({**READY, "blocking_reason": "PR_NOT_MERGEABLE"}, False),
-    ({**READY, "claim_error": "PR_CLAIM_MISSING"}, False), ({**READY, "mergeable": False}, False),
+    ({**READY, "claim_error": "PR_CLAIM_MISSING"}, False), ({**READY, "mergeable": False}, False), ({**READY, "mergeable": None}, False),
     ({k: v for k, v in READY.items() if k != "pr_state"}, True),
 ])
 def test_ready_to_merge_now(read, expected):
@@ -191,3 +189,19 @@ def test_best_unparked_and_batch_row_preempted():
     assert not qb.batch_row(turn, {"active": deepcopy(ACTIVE), "parked": {}}, facts, [1],
                             open_prs=frozenset([1]), save=pytest.fail, preempted=(ACTIVE, WAIT))
     assert not turn.batch_checked and not turn.ended
+
+
+def test_mergeable_none_allows_preemption_and_draft_high_does_not():
+    seen = run_preempt((1, 2), {1: {**READY, "mergeable": None}, 2: READY}, labels={2: ["queue/high"]}, events={2: {"queue/high": HIGH_ADD}}, merges={2: {"ok": False, "code": "HOLD"}})
+    assert seen.row["active"]["pr"] == 2 and ("mark", 1, False) in seen.calls
+    draft = run_preempt((1, 2), {1: WAIT, 2: READY}, labels={2: ["queue/high"]}, events={2: {"queue/high": HIGH_ADD}}, drafts=(2,))
+    assert not draft.stopped and not draft.turn.preempted and ("inspect", 2) not in draft.calls
+
+
+def test_outcome_5_restores_kept_without_moving_renovate_ahead():
+    err = {"ok": False, "code": "TEMP_ERROR"}
+    seen = run_preempt((3, 4, 5, 1), {4: [WAIT, err], 3: err, 5: READY, 1: READY}, labels={3: ["queue/high"]}, events={3: {"queue/high": HIGH_ADD}}, head_refs={"1": "renovate/a"}, row={"active": {**ACTIVE, "pr": 4}, "agent_streak": 0})
+    assert not seen.stopped and seen.order == [4, 5, 1] and seen.row["active"]["pr"] == 4
+    facts = listing_facts({"main_head_sha": BASE, "head_refs": {"1": "renovate/a"}}, [5, 1], QueueRules("owner"))
+    assert not qs.elect_row(seen.turn, {**seen.row, "active": None}, facts, seen.order[1:], open_prs=frozenset([5, 1]), save=lambda: None)
+    assert seen.turn.summary["elected"][-1]["pr"] == 5
