@@ -72,6 +72,7 @@ def turn_of(read=None, *, abort=None, batch=BATCH, active=None, batching="off", 
                            raised=raised, stopped=stopped, calls=calls, error=turn.summary.get("error"))
 
 
+@pytest.mark.usefixtures("unchecked_reads")
 @pytest.mark.parametrize(("read", "options", "reason", "aborted"), [
     # One reason alone. No reason: the batch is cleared, and number 1 gets the turn.
     *[(read, {}, "BATCH_WAIT", False) for read in (

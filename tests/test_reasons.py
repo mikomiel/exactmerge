@@ -53,6 +53,7 @@ NOT_A_CODE = {
     "consent_preserved", "mark_candidate", "queue_status", "rerun_lost", "rerun_lost_main",
     "review_attempt",
     # Keys of its answer.
+    "blocking_reason", "ci_reason", "ci_run_conclusion", "ci_state", "claim_error", "pr_state",
     "approval_basis", "reviewed_base_sha", "reviewed_head_sha", "recovery_action",
     "review_error", "review_error_detail", "head_sha", "rerun_jobs", "run_id",
     # A write, log events and abort reasons of a batch: docs/queue-batch.md has them.
@@ -70,7 +71,7 @@ NOT_A_CODE = {
     "active_owed", "active_suspect", "active_unreadable", "batch_scan_cut", "batch_skipped", "candidate_marked",
     "full_run_active", "no_overtake", "scan_throttled", "waiting_ci", "waiting_review",
     # Why a pull request gets no early review: docs/queue-review.md has them.
-    "claim_error", "head_unknown", "needs_full_run", "not_in_order", "not_mergeable",
+    "head_unknown", "needs_full_run", "not_in_order", "not_mergeable",
     # A field of the queue state: docs/queue-state.md has it.
     "pending_splits",
     # Trusted-context check labels in `merge_guard/engine.py`.

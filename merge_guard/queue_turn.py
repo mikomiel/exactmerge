@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .operations import NOT_OFFERED, GateOperations, OperationRefused, Record
+from .policy import valid_sha
 from .queue_evidence import EvidenceRules
 from .queue_parks import CLAIM_ERROR_CODES
 from .queue_state import QueueStateError
@@ -23,6 +24,8 @@ STOP_CODES = frozenset({
     "REVIEW_SUPERVISOR_INVALID", "REVIEW_SUPERVISOR_UNAVAILABLE"})
 
 BATCHING = ("off", "coalesce", "drain")
+#: The keys of a read that the queue looks up in a set of texts.
+_TEXT_KEYS = ("pr_state", "blocking_reason", "ci_run_conclusion", "ci_reason", "ci_state", "claim_error")
 
 
 @dataclass(frozen=True)
@@ -49,13 +52,29 @@ def failure_record(pull_request: int, error: Exception) -> dict[str, Any]:
     if isinstance(error, QueueStateError):
         raise error
     refused = error if isinstance(error, OperationRefused) else None
+    code = refused.code if refused else None  # an adapter can break the declared type here too
     record = {"pr": pull_request, "outcome": "retained",
-              "reason": (refused and refused.code) or f"CANDIDATE_ERROR:{type(error).__name__}"}
+              "reason": code if isinstance(code, str) and code else f"CANDIDATE_ERROR:{type(error).__name__}"}
     claim_error = refused.claim_error if refused else None
     # An adapter can break the declared type, and an unhashable value must not raise here.
     if isinstance(claim_error, str) and claim_error in CLAIM_ERROR_CODES:
         record["claim_error"] = claim_error
     return record
+
+
+def usable_read(answer: Record) -> dict[str, Any]:
+    """``answer`` of a read as a new dict, or a failed read when the queue cannot use it.
+
+    A merged or closed pull request needs no head and no base here: a gate may not have them,
+    and a merged batch must still recover.
+    """
+    read = dict(answer)
+    if read.get("ok") is True and (
+            any(isinstance(read.get(key), (list, dict)) for key in _TEXT_KEYS)
+            or (read.get("pr_state") not in ("merged", "closed")
+                and not (valid_sha(read.get("head_sha")) and valid_sha(read.get("base_sha"))))):
+        return {"ok": False, "code": "INSPECT_UNUSABLE"}
+    return read
 
 
 @dataclass(frozen=True)
@@ -116,12 +135,12 @@ class RepositoryTurn:
         return self.base_red and self.rules.batching == "coalesce"
 
     def inspect(self, pull_request: int) -> dict[str, Any]:
-        """The answer of ``inspect``. A read that raised has ``ok`` false and its code."""
-        return self._read(self.gate.inspect, pull_request)
+        """The answer of ``inspect``. A read that raised or is unusable has ``ok`` false and its code."""
+        return usable_read(self._read(self.gate.inspect, pull_request))
 
     def inspect_candidate(self, pull_request: int) -> dict[str, Any]:
         """The read for a batch, or ``inspect`` when the gate does not offer it."""
-        read = self._read(self.gate.inspect_batch_candidate, pull_request)
+        read = usable_read(self._read(self.gate.inspect_batch_candidate, pull_request))
         return self.inspect(pull_request) if read.get("code") == NOT_OFFERED else read
 
     def review_attempt(self, pull_request: int, inspected: Mapping[str, Any]) -> dict[str, Any]:

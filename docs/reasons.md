@@ -240,7 +240,9 @@ caller. Only the [rehearsal](queue-rehearsal.md) uses the wrapper, with recorded
 it shows such an error as a failed read or write. See [the operations](executor-operations.md).
 The command of [the queue order](queue-order.md) gives `queue_listing_unusable`, and the
 commands of [the queue evidence](queue-evidence.md) and [the parks](queue-parks.md#the-command)
-give `queue_inspection_unusable`. [The early review](queue-review.md#the-command) gives both. The rehearsal gives `queue_listing_unusable` and
+give `queue_inspection_unusable`. [The early review](queue-review.md#the-command) gives both. The queue turns a read
+that it cannot use into the failed read `INSPECT_UNUSABLE` ([what a read must give](executor-operations.md#what-each-operation-does)).
+The rehearsal gives `queue_listing_unusable` and
 `queue_answers_unusable`.
 
 | Code | Cause | Next action |

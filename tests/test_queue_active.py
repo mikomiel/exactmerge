@@ -533,6 +533,7 @@ def test_a_refresh_ends_the_retained_count():
     assert "retained" not in follow(OLD, active={"retained": ["PR_EXAMPLE", 9]}, refresh=MOVED).active
 
 
+@pytest.mark.usefixtures("unchecked_reads")
 @pytest.mark.parametrize("change", [{"head_sha": None}, {"base_sha": "x"}, {"base_sha": B[1:]}])
 def test_a_refresh_needs_the_head_and_the_base_of_the_read(monkeypatch, change):
     monkeypatch.setitem(globals(), "validate", lambda *_: None)  # the state file refuses such a head too
@@ -590,6 +591,7 @@ SECOND = [
 ]
 
 
+@pytest.mark.usefixtures("unchecked_reads")
 @pytest.mark.parametrize(("second", "outcome", "reason"), SECOND)
 def test_the_second_read_alone_stops_a_merge(second, outcome, reason):
     assert follow({}, {}, ref=BOT, row=consent(), merge=MERGED).merges == [MERGE]
@@ -604,6 +606,7 @@ def test_the_second_read_alone_stops_a_merge(second, outcome, reason):
         assert follow({}, second, merge=MERGED, active={"wait_since": NOW - 3600}).reasons == ["CANDIDATE_STALLED"]
 
 
+@pytest.mark.usefixtures("unchecked_reads")
 def test_a_moved_head_without_a_consent_merges_as_the_second_read_shows_it():
     one = follow({}, {"head_sha": C, "base_sha": A}, merge=MERGED)
     assert (one.outcome, one.merges) == ("merged", [("merge", 1, C, A)])
