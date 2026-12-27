@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 
@@ -47,10 +48,12 @@ def run(tmp_path, capsys, answers, listing=LISTING, row=ROW, extra=(), state=Non
 def test_the_command_shows_one_turn(tmp_path, capsys, answers, message):
     code, report = run(tmp_path, capsys, {"ok": True, **answers}, extra=["--marks-candidates"])
     assert code == 0 and message in report.pop("messages")[0]
+    text = "queue=eligible reason=- owner=queue pos=1"
     assert report == {
         "from": "example", "stopped": False, "results": [], "before": ROW,
-        "after": {"active": None, "parked": {}},
-        "operations": [{"operation": "mark_candidate", "pr": 1, "candidate": False}]}
+        "after": {"active": None, "parked": {}, "published": {"1": ["0" * 40, text]}},
+        "operations": [{"operation": "mark_candidate", "pr": 1, "candidate": False},
+                       {"operation": "queue_status", "descriptions": {"1": [text, None]}, "published": {}}]}
 
 
 def test_a_recorded_write_answer_counts(tmp_path, capsys):
@@ -58,6 +61,62 @@ def test_a_recorded_write_answer_counts(tmp_path, capsys):
     report = run(tmp_path, capsys, answers, extra=["--marks-candidates"])[1]
     assert report["after"]["clear_candidates"] == [1]
     assert report["messages"][-1].endswith("mark not cleared: EXAMPLE")
+
+
+@pytest.mark.parametrize(("answers", "head", "message"), [
+    ({"inspect": {"1": {"head_sha": "b" * 40}}}, "b" * 40, None),
+    ({"queue_status": {"ok": False, "code": "EXAMPLE"}}, None, "published: example EXAMPLE"),
+    ({"queue_status": {"ok": True}}, None, "published: example CANDIDATE_ERROR:AnswerUnusable"),
+    ({"queue_status": {"ok": True, "published": {"1": ["x", "t"]}}}, None,
+     "published: example CANDIDATE_ERROR:AnswerUnusable"),
+    ({"queue_status": {"ok": True, "published": {"1": ["b" * 40, 7]}}}, None,
+     "published: example CANDIDATE_ERROR:AnswerUnusable"),
+    ({"queue_status": {"ok": True, "published": {"2": ["b" * 40, "t"]}}}, None,
+     "published: example CANDIDATE_ERROR:AnswerUnusable"),
+], ids=["recorded-head", "refused", "damaged", "damaged-head", "damaged-text", "not-described"])
+def test_the_command_publishes_the_queued_order(tmp_path, capsys, answers, head, message):
+    report = run(tmp_path, capsys, {"ok": True, **answers}, row={"active": None, "parked": {}})[1]
+    text = "queue=eligible reason=- owner=queue pos=1"
+    assert report["after"].get("published") == (head and {"1": [head, text]})
+    assert report["messages"] == ([] if message is None else [f"automerge queue status not {message}"])
+
+
+def test_a_stop_in_the_prepare_step_publishes_nothing(tmp_path, capsys):
+    answers = {"ok": True, "inspect": {"1": {"ok": False, "code": "INTERNAL_ERROR"}}}
+    listing = {**LISTING, "labels": {"1": ["gate/hold"]}}
+    report = run(tmp_path, capsys, answers, listing, {"active": None, "parked": {}})[1]
+    assert (report["stopped"], report["operations"]) == (True, [])
+    assert "published" not in report["after"]
+
+
+def test_the_state_is_checked_after_publishing(tmp_path, capsys, monkeypatch):
+    checked = []
+    monkeypatch.setattr(qr, "encoded_state", lambda state, names: checked.append(copy.deepcopy(state)))
+    report = run(tmp_path, capsys, {"ok": True}, row={"active": None, "parked": {}})[1]
+    assert "published" in report["after"]
+    assert checked[-1]["repositories"]["example"] == report["after"]
+
+
+def test_one_with_no_turn_keeps_its_published_record(tmp_path, capsys):
+    old = ["a" * 40, "queue=eligible reason=- owner=queue pos=2"]
+    row = {"active": None, "parked": {}, "consented": {"2": ["a" * 40, "renovate_major"]}, "published": {"2": old}}
+    listing = {"ok": True, "pull_requests": [1, 2], "head_refs": {"2": "renovate/x"}}
+    answers = {"ok": True, "inspect": {"2": {"ok": False, "code": "EXAMPLE"}}}
+    report = run(tmp_path, capsys, answers, listing, row)[1]
+    assert report["results"] == [{"pr": 2, "outcome": "retained", "reason": "EXAMPLE"}]
+    assert report["after"]["published"]["2"] == old
+    assert list(report["operations"][0]["descriptions"]) == ["1"]
+
+
+def test_the_published_order_is_the_one_from_before_the_step(tmp_path, capsys, monkeypatch):
+    def use_up_a_slot(turn, row, facts, numbers, **_):
+        row["agent_streak"] = 99  # a new order would now put the Renovate pull request first
+
+    monkeypatch.setattr(qr, "STEPS", (qr.prepare_row, use_up_a_slot, qr.publish_row))
+    listing = {"ok": True, "pull_requests": [1, 2], "head_refs": {"2": "renovate/x"}}
+    report = run(tmp_path, capsys, {"ok": True}, listing, {"active": None, "parked": {}})[1]
+    texts = report["operations"][0]["descriptions"]
+    assert [texts[number][0].rsplit(" ", 1)[1] for number in ("1", "2")] == ["pos=1", "pos=2"]
 
 
 def test_a_row_too_deep_to_copy_is_damaged_state(tmp_path, capsys):
@@ -82,8 +141,9 @@ def test_a_state_that_grows_above_the_limit_is_refused(tmp_path, capsys):
     (LISTING, "{", ROW, "queue_answers_unusable"),
     (LISTING, {"ok": False}, ROW, "queue_answers_unusable"),
     (LISTING, {"ok": True, "inspect": []}, ROW, "queue_answers_unusable"),
+    (LISTING, {"ok": True, "queue_status": []}, ROW, "queue_answers_unusable"),
     (LISTING, {"ok": True}, {}, "AUTOMERGE_STATE_INVALID"),
-], ids=["listing", "not-json", "not-ok", "wrong-type", "state"])
+], ids=["listing", "not-json", "not-ok", "wrong-type", "wrong-status-type", "state"])
 def test_the_command_refuses_a_damaged_file(tmp_path, capsys, listing, answers, row, error):
     assert run(tmp_path, capsys, answers, listing, row) == (2, {"error": error})
 
@@ -98,7 +158,7 @@ def test_the_recorded_gate():
     gate = qr.RecordedGate({"consent_preserved": {"1": True}})
     assert gate.consent_preserved("example", 1, "a", "b", "c") is True
     assert gate.queue_status("example", {1: ("a", None)}, {}) == {
-        "ok": False, "code": "REHEARSAL_ANSWER_MISSING"}
+        "ok": True, "published": {"1": ["0" * 40, "a"]}}
     assert gate.operations[0]["operation"] == "queue_status"
     for call, code in ((lambda: gate.candidates("example"), "REHEARSAL_ANSWER_MISSING"),
                        (lambda: gate.merge("example", 1, "a", "b"), "REHEARSAL_WRITE_REFUSED"),
