@@ -3,7 +3,8 @@
 A batch lands several pull requests together through one staging pull request.
 `merge_guard/queue_batch.py` follows the `batch` that the [state](queue-state.md#batch-and-member)
 of a repository records. Only the [rehearsal](queue-rehearsal.md) runs it, and the interface can
-still change. The step merges, splits or aborts a batch and says [who is ready](#the-scan) for the next one, but it opens none. The
+still change. The step merges, splits or aborts a batch, finds [who is ready](#the-scan) for the next one and
+[opens](#the-open) it. The
 [batch preview](cli.md#the-batch-preview) is another function.
 
 **Do not use batching outside the rehearsal yet.** The rules that stop a member of a failed batch
@@ -11,13 +12,15 @@ from a merge on weak evidence are not here.
 
 ## The option
 
-`TurnRules.batching` has one of these values. Any other value is refused at the start.
+`TurnRules.batching` has one of these values. Any other value is refused at the start. For another value than
+`off`, make the wrapper with `CheckedOperations(adapter, batching=True)`: it refuses an adapter without `batch_open`,
+`batch_merge` and `batch_abort`. Without that argument `batch_open` is not offered when one of the three is absent.
 
 | Value | Meaning |
 | --- | --- |
 | `off` | The default. A recorded batch is followed |
 | `drain` | Also, a staging pull request without a record stops the queue |
-| `coalesce` | As `drain`. On a [red base branch](queue-election.md#a-red-base-branch) only a recovery gets a turn. In a free turn the [scan](#the-scan) runs. A later release then opens batches |
+| `coalesce` | As `drain`. On a [red base branch](queue-election.md#a-red-base-branch) only a recovery gets a turn. In a free turn the [scan](#the-scan) runs, and a batch can [open](#the-open) |
 
 ## The rules
 
@@ -30,7 +33,7 @@ request is elected, followed, refreshed, marked or merged. The status texts are 
 | [branches](queue-order.md#the-listing) that the listing cannot show | Halt with `BATCH_LISTING_UNREADABLE`, on the staging pull request or on number 0 |
 | no batch, and an active pull request | Nothing |
 | a staging pull request that does not have the number and the branch of the record | Halt with `BATCH_ORPHAN_UNTRUSTED` |
-| no batch | The [clean-up](#the-clean-up), and with `coalesce` the [scan](#the-scan) |
+| no batch | The [clean-up](#the-clean-up), and with `coalesce` the [scan](#the-scan) and the [open](#the-open) |
 | a failed `inspect` of a listed staging pull request, [after the limit](#the-ci-run-and-the-wait) | [Split](#a-red-or-slow-batch). With a [stop code](queue-rehearsal.md#result-records-and-stop-codes), or after an error of the adapter without a code: halt |
 | another failed `inspect` | Halt with its code |
 | `merged` | [Recover](#the-merge). With another head: halt with `BATCH_ORPHAN_UNTRUSTED` |
@@ -128,8 +131,9 @@ The limit for a batch is 3600 seconds from the time that the record keeps. Two t
 
 It runs only in a free turn: no active pull request, and no batch or one that this run aborted.
 
-- `serial_due` names a pull request that has the next turn alone. It goes when that one is not in the
-  listing (`gone`), has a hold (`held`), is a draft (`draft`) or is parked (`parked`).
+- `serial_due` names a pull request that has the next turn. It is the first in the next [batch](#the-open), and goes
+  alone only when the gate refuses it there. The entry goes when that one is not in the listing (`gone`), has a
+  hold (`held`), is a draft (`draft`) or is parked (`parked`).
 - `pending_splits` has the groups of a failed batch, and `suspects` the failures of each member. A pull request
   leaves both when it landed in this pass or is not in the listing. A draft, a hold or a park does not remove
   it: it can come back, and its own narrow run is weak evidence.
@@ -139,7 +143,7 @@ It runs only in a free turn: no active pull request, and no batch or one that th
 
 With `coalesce`, `merge_guard/queue_scan.py` runs after the clean-up. It says who is ready to land in one
 batch, and gives each other one a reason. It writes nothing on the forge. "Ready" is no permission: when a
-batch opens, the gate must check each member again.
+batch [opens](#the-open), the gate must check each member again.
 
 It reads at most 16 pull requests with `inspect_batch_candidate`, or with
 [`inspect`](executor-operations.md#what-each-operation-does) when the gate does not offer it. The one in
@@ -172,12 +176,53 @@ record says why.
 
 The [rehearsal](queue-rehearsal.md#the-output) shows the decision as `batch_decision`:
 
-- `ready`: the numbers in the order of the scan. `null` when the scan did not run.
-- `left_out`: each reason with its numbers.
+- `ready`: the numbers in the order of the scan, without those that the gate refused. `null` when the scan did
+  not run. A batch takes the first eight.
+- `left_out`: each reason with its numbers. The reason of one that the gate refused is the code.
 - `scan_cut`: `inspection_limit` when one was not read, else `null`.
-- `reason`: why no batch can open. `main_red`: on a red base branch no batch opens and nothing is read, also
+- `reason`: why no batch opened. `main_red`: on a red base branch no batch opens and nothing is read, also
   for a recovery. `too_few_ready`: less than two. `base_unknown`: the listing does not show the base, and
-  the first base in the reads of the ready ones is absent or damaged. `null`: nothing here stops a batch.
+  the first base in the reads of the ready ones is absent or damaged. `gate_refused` or a code: see
+  [the open](#the-open). `null`: a batch opened.
+
+## The open
+
+`merge_guard/queue_coalesce.py` asks for one batch with `batch_open`, only when the scan gives no `reason`. It
+sends the first eight of `ready`, in their order, and the base. The first of all has the turn.
+
+After `ok` `true` the record is saved before anything else happens, and the turn ends. When the one with the
+turn is not in the batch, `serial_due` gets its number, but an older `serial_due` stays. So it is the first in the
+next batch.
+
+The queue checks the answer first: the base and the members, in their order, are those that it asked for, `pr` is
+not in the listing, and each value has the form of the [state](queue-state.md#batch-and-member). A wrong answer, or an
+error that is not `OperationRefused`, is an unknown outcome: the batch can exist. The pass ends and the row stays as
+it was. When the staging pull request is there, the next run halts with `BATCH_ORPHAN_UNTRUSTED` until a person
+closes it. The queue never adopts it.
+
+A refusal names a member in `conflicting_pr` for `BATCH_MERGE_CONFLICT`, and in `member_pr` for any other code. The
+first row that fits decides:
+
+| The refusal | Effect |
+| --- | --- |
+| a [stop code](queue-rehearsal.md#result-records-and-stop-codes), `EXPECTED_REFS_CHANGED`, `CI_API_UNAVAILABLE`, `COMMAND_TIMEOUT`, `COMMAND_UNAVAILABLE`, `FORGE_UNAVAILABLE`, `GATE_LOCK_BUSY`, `ORIGIN_MAIN_INVALID`, `REMOTE_HEAD_FAILED` | Halt with the code. No member leaves, also when the code has a name |
+| `STAGING_BATCH_DISABLED` | The election |
+| no name, or a name that is not in the group | A result with the code on the one with the turn. Then the election reads that one first, with the priority high |
+| the first of the group, but not with `PR_REVIEW_NOT_APPROVED`, when less than two others are left or `serial_due` is set, and no high one goes before it | The election reads it first, with the priority high |
+| any other member | It leaves the group, and the queue asks again. When less than two are left, the election reads the last one with the priority high |
+
+A high one goes before the refused member when it can still land: it is ready, or waits for CI or a review. The
+queue reads each high one again for this, and a stop code of such a read halts. A refused member that is high
+itself waits for nobody.
+
+A hold, a draft or a park counts when the listing or the row shows it. When only this new read shows a hold, or that the
+pull request is a draft, closed or merged, that high one still goes first in this run. This changes only the order: the
+election checks the same evidence, and no pull request merges by it.
+
+Known risk: a refusal does not prove that nothing was written. After `PUBLISH_PUSH_FAILED` or `PR_CREATE_FAILED` a
+branch or a staging pull request can stay, and the election can merge one pull request alone in the same turn. That
+merge has its own evidence. The queue never merges the staging pull request that is left: the next run in a free
+turn halts at it. It does not see a branch without a pull request.
 
 ## The abort
 
@@ -192,11 +237,14 @@ the record stays.
 
 ## Results and log
 
-A code that a later pass cannot end alone is also in `error` of the summary. The log has
-`batch_halted` with the code, `batch_ci_run` with a new run, `serial_due_dropped` with the reason (also
-`changes_requested`), and `batch_aborted` with the reason `closed`, `main_moved`, `base_mismatch`,
-`rebuild:CODE`, `merge_refused:CODE`, `red_ci`, `ci_stalled` or `rerun_refused:CODE`. An abort that leaves the branch is a warning, because no later pass
-removes it.
+A code that a later pass cannot end alone is also in `error` of the summary, and so is a fault of the forge,
+git or the lock at the [open](#the-open). The log has `batch_halted` with the code, `batch_ci_run` with a new
+run, `serial_due_dropped` with the reason (also `changes_requested`), and `batch_aborted` with the reason
+`closed`, `main_moved`, `base_mismatch`, `rebuild:CODE`, `merge_refused:CODE`, `red_ci`, `ci_stalled` or
+`rerun_refused:CODE`. `batch_opened` has the members, and `batch_fallback` says why the election got the turn: `disabled`, `head_pr_rejected` when the one
+with the turn was refused last or left the group, else `insufficient_members`. Both have the refused members
+in `dropped`. A halt at the open has the name of the refusal. An abort that leaves the branch is a warning,
+because no later pass removes it.
 
 `batch_rerun` says that a rerun started. After the abort of a [red or slow batch](#a-red-or-slow-batch) comes one of these
 warnings: `batch_bisected` with the two groups, `suspect_red` with the count, `batch_parked`, or `suspect_requeued` when

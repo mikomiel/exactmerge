@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from merge_guard import queue_coalesce
 from merge_guard.operations import _OPERATIONS, CheckedOperations, OperationRefused
 from merge_guard.queue_batch import batch_row
 from merge_guard.queue_order import QueueRules, listing_facts
@@ -26,7 +27,7 @@ CHANGE = {"blocking_reason": "PR_REVIEW_CHANGES_REQUESTED"}
 
 
 def scan(reads=None, *, row=None, numbers=(1, 2), batching="coalesce", offered=True, elect=False, red=False, **listed):
-    """Prepare, scan and perhaps elect. Any write of the forge fails the test."""
+    """Prepare, scan and perhaps elect. No batch opens. Any write of the forge fails the test."""
     calls, gate = [], SimpleNamespace(**dict.fromkeys(_OPERATIONS, pytest.fail))
 
     def answered(kind):
@@ -49,7 +50,9 @@ def scan(reads=None, *, row=None, numbers=(1, 2), batching="coalesce", offered=T
     given = {"open_prs": frozenset(numbers), "save": lambda: saved.append(deepcopy(row))}
     assert prepare_row(turn, row, facts, order, **given) is False
     before, prepared = len(calls), deepcopy(row)
-    stopped = batch_row(turn, row, facts, order, **given)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(queue_coalesce, "coalesce", lambda *_, **__: False)
+        stopped = batch_row(turn, row, facts, order, **given)
     read = [pr for _, pr in calls[before:]]
     if elect and not stopped:
         elect_row(turn, row, facts, order, **given)
@@ -164,6 +167,7 @@ def test_a_batch_needs_a_known_base():
     unknown = {pr: {**READY, "base_sha": None} for pr in (1, 2)}
     assert scan(unknown, main_head_sha=None).decision["reason"] == "base_unknown"
     assert scan(unknown).decision["reason"] is None  # the listing shows it
+    assert scan({1: {**READY, "base_sha": "x"}}, main_head_sha=None).decision["reason"] == "base_unknown"  # damaged
     assert scan({1: unknown[1]}, main_head_sha=None).decision["reason"] is None
 
 

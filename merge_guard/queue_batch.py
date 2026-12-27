@@ -1,10 +1,10 @@
 """The step that follows a recorded batch: the batch stays, it is merged, split or aborted.
 
 While a batch is open, no other pull request of the repository gets a turn. The merge, the
-abort and the rerun of lost CI are the only writes of the step, always with the values of the
+abort and the rerun of lost CI are the only writes to it, always with the values of the
 record. A batch that failed is split into smaller groups, to find the bad member. When the turn is
 free, the step removes suspects that left the queue and an owed turn that nobody can take. With
-``coalesce`` it then says which pull requests are ready to land together.
+``coalesce`` it then opens a batch of those that are ready to land together.
 ``docs/queue-batch.md`` has the rules.
 """
 
@@ -65,12 +65,12 @@ def _end(turn: RepositoryTurn, pr: int, reason: str) -> bool:
     return turn.record({"pr": pr, "outcome": "retained", "reason": reason})
 
 
-def _halt(turn: RepositoryTurn, pr: int, code: str) -> bool:
+def _halt(turn: RepositoryTurn, pr: int, code: str, **named: int) -> bool:
     """``_end`` with a problem, for the log and the summary."""
     stop = _end(turn, pr, code)
     if not (retryable := code in _RETRYABLE):
         turn.summary["error"] = code
-    _log(turn, "batch_halted", logging.WARNING, pr=pr, code=code, retryable=retryable)
+    _log(turn, "batch_halted", logging.WARNING, pr=pr, code=code, retryable=retryable, **named)
     return stop
 
 
@@ -337,9 +337,9 @@ def _clean_up(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, op
 
 def batch_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int], *,
               open_prs: Collection[int], save: Callable[[], None]) -> bool:
-    """Follow the batch of ``row``, or clean up and scan when the turn is free. True for an integrity stop.
+    """Follow the batch of ``row``, or clean up and open one when the turn is free. True for an integrity stop.
 
-    ``turn.ended`` is set when the batch stays or is merged, when a staging pull request is not the one of
+    ``turn.ended`` is set when a batch stays, is merged or opens, when a staging pull request is not the one of
     the record, when the branches could not be read, and after a stop code.
     """
     batch = row.get("batch")
@@ -364,5 +364,10 @@ def batch_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, nu
     _clean_up(turn, row, facts, open_prs, save)
     if turn.rules.batching != "coalesce":
         return False
-    stop = scan_ready(turn, row, facts, _suspects(row), lambda: _drop_due(turn, row, save, "changes_requested"))
-    return stop is not None and _halt(turn, *stop)
+    stop, base = scan_ready(turn, row, facts, _suspects(row), lambda: _drop_due(turn, row, save, "changes_requested"))
+    if stop is not None:
+        return _halt(turn, *stop)
+    # Not at the top: that module needs the helpers of this one.
+    from .queue_coalesce import coalesce
+
+    return base is not None and coalesce(turn, row, facts, numbers, base, open_prs=open_prs, save=save)

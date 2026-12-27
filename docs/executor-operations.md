@@ -30,6 +30,7 @@ wrapper answers `{"ok": false, "code": "OPERATION_NOT_OFFERED"}`.
 | `rerun_lost_main(repository)` | Run the CI of the base branch head again, only for a proven loss and within its own limit | `settled`, `rerun_started`, and for the log `run_id`, `head_sha`, `basis`, `rerun_jobs` |
 | `review_attempt(repository, pull_request, inspected)` | Say what became of the last review of this pull request. `inspected` is the answer of `inspect`, unchanged. It starts no review | `recovery_action`, and for the log `review_error`, `review_error_detail` |
 | `inspect_batch_candidate(repository, pull_request)` | Read one pull request for a [batch](queue-batch.md#the-scan), at less cost than `inspect`. Its answer can leave out only what the scan does not read | The keys of `inspect` that the scan names, `head_sha` and `base_sha` |
+| `batch_open(repository, pull_requests, expected_base)` | Open one [batch](queue-batch.md#the-open) of these 2 to 8 pull requests at this base. See [below](#the-open-of-a-batch) | `pr`, `branch`, `base_sha`, `head_sha`, `tree_sha`, `members`. On a refusal, `member_pr` or `conflicting_pr` |
 | `batch_abort(repository, pull_request, expected_branch, expected_head)` | Close the staging pull request of a [batch](queue-batch.md) and delete its branch, only at this branch and head. Prove that this queue made it. Refuse one that is merged | `branch_left`: `true` when the branch stays |
 | `batch_merge(repository, pull_request, expected_head, expected_base)` | Merge the staging pull request of a batch only at this head and base. See [below](#the-merge-of-a-batch) | `origin_main_sha`, `members_closed`, `member_branches_deleted`, `members_skipped`, `recovered`, `tree_tested` |
 
@@ -37,13 +38,35 @@ In the answer of both reads, an absent `pr_state`, hold, `claim_error`, `mergeab
 `refresh_first` counts as "no obstacle" for a batch. So give each obstacle that you know, and answer
 `ok` `false` when you could not read one. An absent review or CI result is never ready.
 
-A later release adds the operation that opens a batch. An adapter offers all batch writes or none.
+An adapter offers all three batch writes or none. With the [batch option](queue-batch.md#the-option) on, an adapter
+without all three is refused at the start.
 
 A refusal of `batch_abort` does not prove that nothing was written. The code says what is known:
 `EXPECTED_REFS_CHANGED` only for a batch that is merged. `BATCH_OWNERSHIP_UNPROVEN` for one that
 this queue did not make, or whose branch or head is not the expected one. This is also the code for
 a closed one when another writer moved the branch. For one that is already closed, remove what is
 left and answer `ok` `true`.
+
+### The open of a batch
+
+The queue gives no permission. Under your own lock, check each member again as for a merge of one: open and no draft, the
+approval of its head, the claim, the holds and that it merges. Do not trust the scan: it lets an unknown value of
+`renovate_hold` or `claim_error` pass, and a head can move after it. Refuse a base branch that is not at `expected_base`
+with `EXPECTED_REFS_CHANGED`. Then make one branch and one staging pull request, with a full CI run.
+
+| Key | Meaning |
+| --- | --- |
+| `pr`, `branch` | the staging pull request, and its branch with the prefix `mq/main/staging-` |
+| `base_sha`, `head_sha`, `tree_sha` | the expected base, and the head and the tree of the branch |
+| `members` | in the order of the request, each with `pr`, `head`, `base`, `claim` and `review` and no other key. `claim` is 64 hexadecimal digits, `review` digits or `none`. Compare all of them again at the merge |
+
+When you refuse, leave nothing behind. A refusal does not prove that nothing was written. The code says what is known:
+
+- When one member is the cause, name it: `BATCH_MERGE_CONFLICT` with `conflicting_pr`, any other code with
+  `member_pr`. The queue asks again without it. An `OperationRefused` has no name, so answer `ok` `false` for this.
+- Use the codes [of a fault that nobody caused](queue-batch.md#the-open) only for such a fault.
+- When you do not know if the batch exists, raise an error that is not `OperationRefused`. After a refusal the queue
+  can ask again, or go on with one pull request.
 
 ### The merge of a batch
 

@@ -57,7 +57,8 @@ NOT_A_CODE = {
     "review_error", "review_error_detail", "head_sha", "rerun_jobs", "run_id",
     # A write, log events and abort reasons of a batch: docs/queue-batch.md has them.
     "batch_abort", "batch_aborted", "batch_ci_run", "batch_halted", "base_mismatch", "main_moved",
-    "batch_merge", "batch_merged", "member_branches_deleted", "members_closed", "members_skipped",
+    "batch_open", "batch_opened", "batch_fallback", "conflicting_pr", "gate_refused", "head_pr_rejected", "member_pr", "serial_due",
+    "insufficient_members", "batch_merge", "batch_merged", "member_branches_deleted", "members_closed", "members_skipped",
     "merge_refused", "serial_due_dropped",
     "batch_bisected", "batch_parked", "batch_rerun", "group_limit", "red_ci", "rerun_refused", "split_dropped", "suspect_red",
     "suspect_requeued",

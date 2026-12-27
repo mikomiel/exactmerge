@@ -199,13 +199,15 @@ def elect_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, nu
     """
     if turn.ended or row["active"] is not None or row.get("batch") is not None or facts.staging is None:
         return False
+    raised = turn.priorities
     if turn.recovery_only:
         waiting = [pr for pr in numbers if pr in facts.recovery and pr not in facts.drafts
                    and pr not in facts.holds and str(pr) not in row["parked"]]
         if not waiting:
             turn.ended = True
             return False
-        facts = replace(facts, priorities={**facts.priorities, **dict.fromkeys(waiting, PRIORITY_HIGH)})
+        raised = dict.fromkeys(waiting, PRIORITY_HIGH)
+    facts = replace(facts, priorities={**facts.priorities, **raised})
     ranked: list[_Ranked] = []
     if _rank(turn, row, facts, numbers, ranked):
         return True
