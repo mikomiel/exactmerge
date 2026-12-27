@@ -72,6 +72,9 @@ def mark_refreshed(turn: RepositoryTurn, pr: int, result: dict[str, Any], stage:
             break
         turn.sleep(REFRESHED_RUN_POLL_SECONDS)
         inspected = turn.inspect(pr)
+    if not inspected.get("ok") and inspected.get("code") in turn.rules.stop_codes:
+        result["reason"] = inspected["code"]  # as for a failed mark below
+        return False
     if not (inspected.get("ok") and approved(inspected)):
         LOGGER.info("automerge: %s#%s refreshed and not marked: no approved read of the refreshed head", turn.name, pr)
         return False

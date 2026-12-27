@@ -318,7 +318,7 @@ def test_nothing_happens_beside_a_batch_or_with_unread_branches(options):
 
 @pytest.mark.parametrize("answer", [
     None, {"ok": False, "code": "RERUN_LIMIT_REACHED"}, {"ok": False, "code": "RERUN_STARTED"}, {"ok": True, "code": "EXAMPLE"},
-    {"ok": True}, {"ok": 1, "code": "RERUN_STARTED"}, [], UNREAD, STOP, OSError()])
+    {"ok": True}, {"ok": 1, "code": "RERUN_STARTED"}, [], UNREAD, OSError()])
 def test_only_a_proven_rerun_keeps_a_red_one(answer):
     one = follow(RED, rerun=answer)
     assert (one.outcome, one.reasons, one.calls.count("rerun")) == ("ci_failed", ["PR_CI_NOT_GREEN"], answer is not None)
@@ -339,6 +339,20 @@ def test_a_rerun_waits_like_ci_and_ends_when_the_gate_refuses_a_second_one():
 def test_a_stop_code_ends_the_turn_before_a_rerun():
     one = follow({**RED, "blocking_reason": "INTERNAL_ERROR"}, rerun=STARTED)
     assert (one.outcome, one.reasons, one.calls) == ("stops", ["INTERNAL_ERROR"], ["inspect"])
+
+
+AUTHORITY = "EXAMPLE_AUTHORITY"  # a code that only the adapter adds
+STOPPED = [(code, answer) for code in ("INTERNAL_ERROR", AUTHORITY)
+           for answer in (OperationRefused(code), {"ok": False, "code": code})]
+
+
+@pytest.mark.parametrize(("code", "answer"), STOPPED)
+def test_a_stop_code_of_the_rerun_parks_nothing_and_keeps_the_wait(code, answer):
+    one = follow(RED, rerun=answer, stops=[AUTHORITY])
+    assert (one.outcome, one.calls) == ("stops", ["inspect", "rerun"])
+    assert one.results == [{"pr": 1, "outcome": "retained", "reason": code, "authority_integrity_failed": True}]
+    assert (one.active["wait_since"], one.active["started"], one.park) == (NOW - 10, True, None)
+    assert one.turn.summary["authority_integrity_failed"] and one.stored == one.row
 
 
 @pytest.mark.parametrize(("read", "options"), [
@@ -702,6 +716,15 @@ def test_a_refused_mark_keeps_the_result_of_the_refresh(answer, reasons):
     one = follow(OLD, NEW_HEAD, ref=BOT, row=consent(), refresh=MOVED, marked=answer, merge=MERGED)
     assert (one.reasons, one.merges, one.results[0]["outcome"], one.outcome == "stops") == (reasons, [], "refreshed", bool(reasons))
     assert one.row["consented"] == consent(C)["consented"] and one.active["wait_since"] == NOW - 10
+
+
+@pytest.mark.parametrize(("code", "answer"), STOPPED)
+def test_a_stop_code_of_the_read_after_a_refresh_ends_the_turn(code, answer):
+    one = follow(OLD, answer, ref=BOT, row=consent(), refresh=MOVED, stops=[AUTHORITY])
+    assert (one.outcome, one.calls) == ("stops", ["inspect", CALLED, "inspect"])
+    assert one.results == [{"pr": 1, "outcome": "refreshed", "head_sha": C, "reason": code, "authority_integrity_failed": True}]
+    assert (one.active["refreshed_head"], one.park) == (C, None)
+    assert one.row["consented"] == consent(C)["consented"] and one.stored == one.row
 
 
 @pytest.mark.parametrize(("read", "active", "answer"), [(FAILED | RED, {}, MOVED), (OUTDATED, {}, MOVED), (OLD, {}, UNREAD)])

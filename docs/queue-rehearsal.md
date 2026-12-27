@@ -71,7 +71,7 @@ One JSON object.
 | `stopped` | `true` after an integrity stop |
 | `results` | the result records, in the order they came |
 | `elected` | only after an election: a list with `{pr, tier}` ([readiness](queue-election.md#who-wins)) |
-| `error` | only after a [batch](queue-batch.md#results-and-log) step met a code that a later pass cannot end alone, or a fault at the open |
+| `error` | only after a [batch](queue-batch.md#results-and-log) step halted with a code that it does not try again by itself, or met a fault at the open. Such a code can need a person. `BATCH_ORPHAN_UNTRUSTED` after an abort in the same turn does not: the listing is older than the abort, and the next pass goes on |
 | `batch_decision` | only when the [batch scan](queue-batch.md#the-scan), a [group](queue-batch.md#the-groups-of-a-failed-batch) or the try [before a mark](queue-batch.md#before-a-mark) made a decision: who is ready, why each other one is not, and why no batch opened |
 | `operations` | the writes, each with `operation` and its arguments. `pr` is there for a write to one pull request |
 | `messages` | the log lines of the run, in order |
@@ -146,7 +146,8 @@ with the usage message of `argparse` and no JSON.
 A result record is `{pr, outcome, reason, code, claim_error, authority_integrity_failed}`.
 The last three are present only when they apply. Steps 4 and 5 can add `hold_reason`,
 `comment_rereview` and the keys of `review_attempt` and `rerun_lost`, and step 5 `refresh_refused` and `detail`. After a refresh the `outcome` is
-`refreshed`, with the `head_sha` of the answer. It has a `reason` only for a stop code of the mark after it. After a merge it is
+`refreshed`, with the `head_sha` of the answer. It has a `reason` only for a stop code of a read or of the mark after it.
+When the try of a batch before that mark opened a batch or halted, there is no record of the refresh. After a merge it is
 `merged`, with the [approval keys](queue-active.md#what-it-reads) of the read. A member of a merged
 [batch](queue-batch.md#the-merge) has the `outcome` `merged` and `staging_pr`. `code` is in a
 `RENOVATE_CONSENT_STALE` record, as the hold reason in upper case, and in a `PR_STUCK` record. A failed operation gives the `outcome`

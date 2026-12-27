@@ -244,7 +244,8 @@ def _judged(turn: RepositoryTurn, row: dict[str, Any], inspected: Mapping[str, A
     if park == "ci_failed" and refresh_eligible(inspected, red_renovate=red_renovate):
         return result, None, False  # its refresh did not happen: the next turn tries again
     if park == "ci_failed" and (rerun := rerun_lost(turn, active["pr"])) is not None:
-        active.update(wait_since=turn.now(), started=False)
+        if rerun["reason"] not in turn.rules.stop_codes:  # a stop code is no started rerun: the wait stands
+            active.update(wait_since=turn.now(), started=False)
         return rerun, None, True
     # A new mark starts a run that the forge does not show at once, and a park would clear the mark.
     # The step that sets the mark must start this wait again.
