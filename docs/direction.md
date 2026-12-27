@@ -56,7 +56,8 @@ here changes it.
   with its lock, its write and one command that shows it or unparks a pull request. The queue
   and merging come last, after their source is stable ([#99](https://github.com/mikomiel/merge-guard/issues/99)).
   [The order of the queue](queue-order.md), [its reading of the CI evidence](queue-evidence.md) and
-  [the rules of a park](queue-parks.md) are here too, each with a read-only command. A
+  [the rules of a park](queue-parks.md) are here too, each with a read-only command, and so is
+  [who can get a review before its turn](queue-review.md). A
   [rehearsal](queue-rehearsal.md) shows the first steps of a queue on recorded data, with
   [the rules of a hold](queue-holds.md), [an election](queue-election.md),
   [the active pull request](queue-active.md), [a recorded batch](queue-batch.md) and

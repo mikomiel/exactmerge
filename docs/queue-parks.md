@@ -86,7 +86,9 @@ is a digest.
 
 `releases_early` says that the cause of a park is gone, so the queue can end the park before
 the turn and look at the pull request for an early review. It does not say that the review
-can start. The caller still checks the state, the holds, the consent and "review ready".
+can start. The caller still checks the state, the holds, the consent and the CI.
+[The review before the turn](queue-review.md) does this with its own rules for the CI: it also
+takes a successful run on an older base that is not "review ready".
 
 It applies only to the reasons of the owners `author` and `queue`, without the holds.
 `claim_unavailable` ends with a valid claim, also when something else stands in the way: the
