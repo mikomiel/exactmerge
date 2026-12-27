@@ -65,6 +65,10 @@ The queue is deep with more than 15 flowing pull requests: not Renovate, staging
 held or parked. A deep queue withholds the low pull requests. It does not withhold them
 while the low slot is due, nor the one that `serial_due` names.
 
+A withheld pull request gets no place for a new review, so that reviews go to the others first.
+This is no hold and no park. It keeps its place in the order. It can still get its turn, and it
+can merge when it is ready.
+
 ## The command
 
 ```sh
