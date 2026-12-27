@@ -1,7 +1,8 @@
 """The step that prepares the row of one repository after a successful listing.
 
-It drops what the listing no longer shows and clears the candidate marks that wait. It
-runs before anything that costs time or money. ``docs/queue-rehearsal.md`` has the steps.
+It drops what the listing no longer shows, parks what a label holds and clears the
+candidate marks that wait. It runs before anything that costs time or money.
+``docs/queue-rehearsal.md`` has the steps.
 """
 
 from __future__ import annotations
@@ -11,7 +12,8 @@ from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
 from .queue_evidence import RENOVATE_HOLD_REASONS
-from .queue_order import ListingFacts
+from .queue_holds import park_holds
+from .queue_order import ListingFacts, slot_order
 from .queue_state import QueueStateError
 from .queue_turn import RepositoryTurn
 
@@ -97,10 +99,11 @@ def prepare_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, 
     """Bring ``row`` up to date with the listing. True for an integrity stop.
 
     ``numbers`` are the pull requests that can still get a turn. ``open_prs`` are all that
-    the listing showed.
+    the listing showed. ``turn.queued`` and ``turn.skipped`` get the order and what has no turn.
     """
     if turn.summary["authority_integrity_failed"]:
         return True
+    turn.queued = slot_order(numbers, facts.renovate, row, facts.priorities, facts.rules)
     note_bypass(turn, row, numbers)
     for key in list(row["parked"]):
         if int(key) not in numbers:
@@ -114,6 +117,8 @@ def prepare_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, 
                         turn.name, key)
     if (active := row["active"]) is not None and active["pr"] not in numbers:
         row["active"] = None  # merged before a crash, or closed or made a draft elsewhere
+    if park_holds(turn, row, numbers, turn.queued, facts, skipped=turn.skipped):
+        return True
     flush_candidate_clears(turn, row, open_prs=open_prs, save=save)
     save()
     return False

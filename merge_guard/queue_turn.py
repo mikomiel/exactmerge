@@ -51,13 +51,19 @@ def failure_record(pull_request: int, error: Exception) -> dict[str, Any]:
 
 @dataclass
 class RepositoryTurn:
-    """One repository in one pass. ``summary`` holds the results in the order they came."""
+    """One repository in one pass. ``summary`` holds the results in the order they came.
+
+    ``queued`` is the order of the next selection, or None before the row is prepared.
+    ``skipped`` are the pull requests with no turn in this pass, because no read proved their head.
+    """
 
     name: str
     gate: GateOperations
     now: Callable[[], float]
     rules: TurnRules = field(default_factory=TurnRules)
     summary: dict[str, Any] = field(default_factory=_summary)
+    queued: list[int] | None = None
+    skipped: set[int] = field(default_factory=set)
 
     def inspect(self, pull_request: int) -> dict[str, Any]:
         """The answer of ``inspect``. A read that raised has ``ok`` false and its code."""

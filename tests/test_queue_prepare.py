@@ -7,7 +7,7 @@ import pytest
 from merge_guard import queue_prepare as qp
 from merge_guard.operations import OperationRefused
 from merge_guard.queue_evidence import EvidenceRules
-from merge_guard.queue_order import ListingFacts
+from merge_guard.queue_order import ListingFacts, QueueRules
 from merge_guard.queue_state import QueueStateError
 from merge_guard.queue_turn import RepositoryTurn, TurnRules, failure_record
 
@@ -63,7 +63,7 @@ def test_a_departed_renovate_hold_or_consent(caplog, reason, answer, warning):
 def test_prepare_row_drops_what_left_the_listing_and_reclassifies():
     row = {"active": {"pr": 9}, "parked": {
         "1": park("ci_failed"), "2": park("ci_failed", since=3), "4": park("stuck")}}
-    facts, saved = ListingFacts({2}, set(), {}, {}, {}, [], []), []
+    facts, saved = ListingFacts({2}, set(), {}, {}, {}, [], [], QueueRules("owner")), []
     assert qp.prepare_row(turn(), row, facts, [1, 2], open_prs={1, 2}, save=lambda: saved.append(1)) is False
     assert row == {"active": None, "parked": {
         "1": park("ci_failed", since=9), "2": park("renovate_ci_failed", since=3)}}

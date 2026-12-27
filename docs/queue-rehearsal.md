@@ -54,7 +54,8 @@ The exit code is 0, also when `stopped` is `true`. On a refusal it is 2, the out
 `{"error": CODE}` and standard error has `merge_guard_refused: CODE`. The codes are those
 of the [queue state](queue-state.md#error-codes), `queue_listing_unusable` and
 `queue_answers_unusable` ([reasons.md](reasons.md#merge-executor-operations)). The new
-state must pass the same checks and size limit as a real write.
+state must pass the same checks and size limit as a real write. A wrong argument also exits 2,
+with the usage message of `argparse` and no JSON.
 
 ## The steps
 
@@ -65,16 +66,17 @@ state must pass the same checks and size limit as a real write.
    3. Give a park without `since` the time of the run.
    4. Change `ci_failed` to `renovate_ci_failed` for a Renovate pull request.
    5. Remove an active record whose pull request left the listing.
-   6. With `--marks-candidates`, clear the candidate marks that wait in `clear_candidates`.
+   6. Apply the [holds and consents](queue-holds.md). This step can add result records.
+      After a stop code, step 1.7 does not run.
+   7. With `--marks-candidates`, clear the candidate marks that wait in `clear_candidates`.
       A failed clear waits for the next run. A closed or active pull request is only
       removed from the list. Without the option, the list is emptied with no write.
 
-The prepare step adds no result record.
-
 ## Result records and stop codes
 
-A result record is `{pr, outcome, reason, claim_error, authority_integrity_failed}`. The
-last two are present only when they apply. A failed operation gives the `outcome`
+A result record is `{pr, outcome, reason, code, claim_error, authority_integrity_failed}`.
+The last three are present only when they apply. `code` is in a `RENOVATE_CONSENT_STALE`
+record: the hold reason in upper case. A failed operation gives the `outcome`
 `retained`. Its `reason` is the code of an
 [`OperationRefused`](executor-operations.md#errors), else `CANDIDATE_ERROR:` and the type
 of the error. Damaged queue state is not a record: it ends the run.
