@@ -18,15 +18,22 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from .operations import AnswerUnusable, CheckedOperations, OperationRefused, read_answer
+from .operations import (
+    NOT_OFFERED,
+    AnswerUnusable,
+    CheckedOperations,
+    OperationRefused,
+    read_answer,
+)
 from .queue_evidence import EvidenceRules
 from .queue_order import QueueRules, _read_listing, listing_facts, queue_row
 from .queue_prepare import prepare_row
+from .queue_rerun import rerun_base_row
 from .queue_state import SHA, QueueStateError, QueueStore, encoded_state
 from .queue_status import descriptions, publish
 from .queue_turn import RepositoryTurn, TurnRules
 
-_SECTIONS = ("inspect", "consent_preserved", "mark_candidate", "queue_status")
+_SECTIONS = ("inspect", "consent_preserved", "mark_candidate", "queue_status", "rerun_lost_main")
 
 
 def publish_row(turn, row, facts, numbers, *, open_prs, save) -> bool:
@@ -40,7 +47,7 @@ def publish_row(turn, row, facts, numbers, *, open_prs, save) -> bool:
 
 #: The steps of one turn, in order. Each takes the arguments of ``prepare_row``.
 #: True stops the turn.
-STEPS = (prepare_row, publish_row)
+STEPS = (rerun_base_row, prepare_row, publish_row)
 
 
 class RecordedGate:
@@ -58,6 +65,13 @@ class RecordedGate:
 
     def candidates(self, repository):
         raise OperationRefused("REHEARSAL_ANSWER_MISSING")  # the listing is a file of its own
+
+    def rerun_lost_main(self, repository):
+        answer = self.answers.get("rerun_lost_main")
+        if answer is None:
+            return {"ok": False, "code": NOT_OFFERED}
+        self.operations.append({"operation": "rerun_lost_main"})
+        return answer
 
     def inspect(self, repository, pull_request):
         return self._read("inspect", pull_request)

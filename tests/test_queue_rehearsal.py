@@ -56,6 +56,15 @@ def test_the_command_shows_one_turn(tmp_path, capsys, answers, message):
                        {"operation": "queue_status", "descriptions": {"1": [text, None]}, "published": {}}]}
 
 
+def test_the_rerun_is_asked_before_the_prepare_step_writes(tmp_path, capsys):
+    answers = {"ok": True, "rerun_lost_main": {"ok": False, "code": "RERUN_NOT_RED", "settled": True}}
+    listing = {**LISTING, "main_head_sha": "a" * 40}
+    report = run(tmp_path, capsys, answers, listing, extra=["--marks-candidates"])[1]
+    operations = [item["operation"] for item in report["operations"]]
+    assert operations == ["rerun_lost_main", "mark_candidate", "queue_status"]
+    assert report["after"]["main_rerun_checked"] == ["a" * 40, "RERUN_NOT_RED"]
+
+
 def test_a_recorded_write_answer_counts(tmp_path, capsys):
     answers = {"ok": True, "mark_candidate": {"1": {"ok": False, "code": "EXAMPLE"}}}
     report = run(tmp_path, capsys, answers, extra=["--marks-candidates"])[1]

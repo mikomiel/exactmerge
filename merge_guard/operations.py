@@ -79,8 +79,21 @@ class GateOperations(Protocol):
                      published: dict[str, list[str]]) -> Record: ...
 
 
-_OPERATIONS = sorted(name for name, member in vars(GateOperations).items()
-                     if not name.startswith("_") and callable(member))
+class OptionalOperations(Protocol):
+    """What a gate may offer too. For an absent member the answer is ``NOT_OFFERED``."""
+
+    def rerun_lost_main(self, repository: str) -> Record: ...
+
+
+NOT_OFFERED = "OPERATION_NOT_OFFERED"
+
+
+def _declared(protocol: type) -> list[str]:
+    return sorted(name for name, member in vars(protocol).items()
+                  if not name.startswith("_") and callable(member))
+
+
+_OPERATIONS, _OPTIONAL = _declared(GateOperations), _declared(OptionalOperations)
 
 
 def _unusable_input(label: str) -> Unusable:
@@ -114,6 +127,7 @@ class CheckedOperations:
         absent = [name for name, member in self._members.items() if not callable(member)]
         if absent:
             raise Unusable(f"operations_incomplete: {', '.join(absent)}")
+        self._members |= {name: getattr(operations, name, None) for name in _OPTIONAL}
 
     def candidates(self, repository: str) -> Record:
         return self._record(GateOperations.candidates, _repository(repository))
@@ -159,8 +173,12 @@ class CheckedOperations:
             _number(number)
         return self._record(GateOperations.queue_status, key, descriptions, published)
 
+    def rerun_lost_main(self, repository: str) -> Record:
+        return self._record(OptionalOperations.rerun_lost_main, _repository(repository))
+
     def _call(self, declared: Callable[..., Any], *arguments: Any) -> Any:
-        return self._members[declared.__name__](*arguments)
+        member = self._members[declared.__name__]
+        return member(*arguments) if callable(member) else {"ok": False, "code": NOT_OFFERED}
 
     def _record(self, declared: Callable[..., Any], *arguments: Any) -> Record:
         """The answer as a new dict. It has a real ``ok``, and a ``code`` when that is false.

@@ -18,6 +18,7 @@ from typing import Any, TypeVar
 
 from .operations import AnswerUnusable, read_answer
 from .queue_state import (
+    SHA,
     STAGING_BRANCH_PREFIX,
     QueueStateError,
     QueueStore,
@@ -68,6 +69,8 @@ class ListingFacts:
     untrusted: list[int]
     #: The rules of the listing, for the slots of ``slot_order``.
     rules: QueueRules
+    #: The head of the base branch, when the listing has a usable one.
+    main_head_sha: str | None = None
 
 
 def _labels(listed: Mapping[str, Any], number: int) -> set[str]:
@@ -156,7 +159,9 @@ def listing_facts(listed: Mapping[str, Any], numbers: list[int], rules: QueueRul
     allowed = set(numbers)
     drafts = {item for item in (raw if isinstance(raw, list) else [])
               if type(item) is int and item in allowed}
-    return ListingFacts(renovate, drafts, renovate_holds, holds, *_priorities(listed, numbers, rules), rules)
+    head = listed.get("main_head_sha")
+    return ListingFacts(renovate, drafts, renovate_holds, holds, *_priorities(listed, numbers, rules), rules,
+                        head if isinstance(head, str) and SHA.fullmatch(head) else None)
 
 
 def queue_row(state: dict[str, Any], name: str) -> dict[str, Any]:
