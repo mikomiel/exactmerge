@@ -22,14 +22,25 @@ from .operations import AnswerUnusable, CheckedOperations, OperationRefused, rea
 from .queue_evidence import EvidenceRules
 from .queue_order import QueueRules, _read_listing, listing_facts, queue_row
 from .queue_prepare import prepare_row
-from .queue_state import QueueStateError, QueueStore, encoded_state
+from .queue_state import SHA, QueueStateError, QueueStore, encoded_state
+from .queue_status import descriptions, publish
 from .queue_turn import RepositoryTurn, TurnRules
 
 _SECTIONS = ("inspect", "consent_preserved", "mark_candidate", "queue_status")
 
+
+def publish_row(turn, row, facts, numbers, *, open_prs, save) -> bool:
+    """Publish the descriptions of the queued order. It never stops the turn."""
+    # ``turn.queued`` is the order from before the prepare step changed the row. One with no
+    # turn is still open, so it must not get the text of one that left.
+    publish(turn, row, descriptions(row, turn.queued, "-"), retain_published=turn.skipped)
+    save()
+    return False
+
+
 #: The steps of one turn, in order. Each takes the arguments of ``prepare_row``.
 #: True stops the turn.
-STEPS = (prepare_row,)
+STEPS = (prepare_row, publish_row)
 
 
 class RecordedGate:
@@ -61,7 +72,30 @@ class RecordedGate:
     def queue_status(self, repository, descriptions, published):
         self.operations.append({"operation": "queue_status", "descriptions": dict(descriptions),
                                 "published": dict(published)})
-        return self.answers.get("queue_status", {"ok": False, "code": "REHEARSAL_ANSWER_MISSING"})
+        answer = self.answers.get("queue_status")
+        if answer is None:  # every write is proven
+            return {"ok": True, "published": {str(number): [self._head(number, head), text]
+                                              for number, (text, head) in descriptions.items()}}
+        # The wrapper leaves ``published`` to the adapter. A damaged one is refused here,
+        # so that it is not blamed on the state file after it reaches the row.
+        written = answer.get("published")
+        if answer.get("ok") is True and not (isinstance(written, dict) and all(
+                key in map(str, descriptions) and (pair is None or self._is_pair(pair))
+                for key, pair in written.items())):
+            raise AnswerUnusable
+        return answer
+
+    @staticmethod
+    def _is_pair(pair: Any) -> bool:
+        """Whether ``pair`` is a ``[head, description]`` that the state can hold."""
+        return (isinstance(pair, list) and len(pair) == 2 and all(isinstance(part, str) for part in pair)
+                and SHA.fullmatch(pair[0]) is not None)
+
+    def _head(self, number: int, head: str | None) -> str:
+        recorded = self.answers.get("inspect", {}).get(str(number))
+        if head is None and isinstance(recorded, dict):
+            head = recorded.get("head_sha")
+        return head if isinstance(head, str) and SHA.fullmatch(head) else "0" * 40
 
     def merge(self, repository, pull_request, expected_head, expected_base):
         raise OperationRefused("REHEARSAL_WRITE_REFUSED")

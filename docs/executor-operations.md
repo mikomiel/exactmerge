@@ -19,11 +19,11 @@ order, and checks the answer. It does not check the authority to write: the adap
 | `merge(repository, pull_request, expected_head, expected_base)` | Merge only at this head and base, or refuse | None defined |
 | `refresh(repository, pull_request, expected_head, expected_base)` | Update the branch only from this head and base, or refuse | On success, `head_sha` |
 | `mark_candidate(repository, pull_request, candidate)` | Set or clear the candidate mark | None defined |
-| `queue_status(repository, descriptions, published)` | Publish the descriptions, which map a pull request number to `(description, head)`. The head is `None` for a text that is bound to no head | On success, `published` |
+| `queue_status(repository, descriptions, published)` | Publish the descriptions ([queue status](queue-status.md)), which map a pull request number to `(description, head)`. The head is `None` for a text that is bound to no head | On success, `published` |
 
 In the answer of `queue_status`, `published` maps the pull request number as a string to a
 `[head, description]` pair, or to `None` for a write that is not proven. An absent key
-differs from `None`.
+counts as `None`.
 
 The repository key is a short name of the adapter, not `owner/name`. It has lower-case
 letters and digits, with single dots or with hyphens between them. The wrapper checks the

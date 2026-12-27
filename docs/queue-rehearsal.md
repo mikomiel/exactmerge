@@ -32,7 +32,13 @@ candidate. `--now` is the time of the run; without it the clock gives it.
 Each section is optional and has the pull request number, as a text, as its key.
 
 - A read with no recorded answer is refused with `REHEARSAL_ANSWER_MISSING`.
-- A write is noted in `operations`. It succeeds unless the file has its answer.
+- A write is noted in `operations`. It succeeds unless the file has its answer. The section
+  `queue_status` is one answer for the repository and not an object by number.
+- Without that answer, every status write is proven. Its head is the one of the
+  description, else the recorded `head_sha` of `inspect`, else 40 zeros.
+- A recorded `queue_status` answer with `"ok": true` needs `published`. Its keys are numbers
+  of the descriptions, as text, and each value is `[SHA, text]` or `null`. Any other form
+  counts as a failed call.
 - `merge` and `refresh` are always refused with `REHEARSAL_WRITE_REFUSED`.
 
 The answers pass the same [checks](executor-operations.md#errors) as those of an adapter.
@@ -67,10 +73,15 @@ with the usage message of `argparse` and no JSON.
    4. Change `ci_failed` to `renovate_ci_failed` for a Renovate pull request.
    5. Remove an active record whose pull request left the listing.
    6. Apply the [holds and consents](queue-holds.md). This step can add result records.
-      After a stop code, step 1.7 does not run.
+      After a stop code, step 1.7 and the publish step do not run.
    7. With `--marks-candidates`, clear the candidate marks that wait in `clear_candidates`.
       A failed clear waits for the next run. A closed or active pull request is only
       removed from the list. Without the option, the list is emptied with no write.
+
+2. **Publish** the [queue status](queue-status.md) of the queued order, with the active
+   reason `-` and no eligible reasons. The order is made when step 1 starts, without the
+   pull requests with no turn in this pass. Those keep their published record. An integrity
+   stop in step 1 skips it. This step adds no result record.
 
 ## Result records and stop codes
 
