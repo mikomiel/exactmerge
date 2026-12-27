@@ -7,8 +7,8 @@ still change. The step merges, splits or aborts a batch, [runs the groups](#the-
 [who is ready](#the-scan) for the next one and [opens](#the-open) it. The
 [batch preview](cli.md#the-batch-preview) is another function.
 
-**Do not use batching outside the rehearsal yet.** The rules that stop a member of a failed batch
-from a merge on weak evidence are not here.
+With `coalesce`, the queue does not ask for the merge of one member of a failed batch when the read shows only its
+[narrow CI run](queue-active.md#the-merge). A recovery on a red base branch is the exception. The gate decides each merge.
 
 ## The option
 
@@ -20,7 +20,7 @@ from a merge on weak evidence are not here.
 | --- | --- |
 | `off` | The default. A recorded batch is followed |
 | `drain` | Also, a staging pull request without a record stops the queue |
-| `coalesce` | As `drain`. On a [red base branch](queue-election.md#a-red-base-branch) only a recovery gets a turn. In a free turn the [groups](#the-groups-of-a-failed-batch) run, or else the [scan](#the-scan), and a batch can [open](#the-open) |
+| `coalesce` | As `drain`. On a [red base branch](queue-election.md#a-red-base-branch) only a recovery gets a turn. In a free turn the [groups](#the-groups-of-a-failed-batch) run, or else the [scan](#the-scan), and a batch can [open](#the-open). An active pull request tries a batch [before its mark](#before-a-mark) |
 
 ## The rules
 
@@ -129,14 +129,15 @@ The limit for a batch is 3600 seconds from the time that the record keeps. Two t
 
 ## The clean-up
 
-It runs only in a free turn: no active pull request, and no batch or one that this run aborted.
+It runs only in a free turn: no active pull request, and no batch or one that this run aborted. The rule for `serial_due`
+also applies before the scan [before a mark](#before-a-mark).
 
 - `serial_due` names a pull request that has the next turn. It is the first in the next batch of the [scan](#the-scan), or
   gets the [turn alone](#the-turn-alone). The entry goes when that one is not in the listing (`gone`), has a
   hold (`held`), is a draft (`draft`) or is parked (`parked`).
 - `pending_splits` has the groups of a failed batch, and `suspects` the failures of each member. A pull request
   leaves both when it landed in this pass or is not in the listing. A draft, a hold or a park does not remove
-  it: it can come back, and its own narrow run is weak evidence.
+  it: it can come back, and its own narrow run is [no evidence](queue-active.md#the-merge).
 - With `off` and no batch, only this: `pending_splits` and `suspects` are removed, and `serial_due` stays.
 
 ## The groups of a failed batch
@@ -166,7 +167,8 @@ The first row that fits decides:
 - The base is the one of the listing, or else the one in the read of the first ready member. When it is absent or damaged:
   halt with `PR_STATE_UNKNOWN`.
 
-When no group runs, the scan and the open go on without the suspects.
+When no group runs, the scan and the open go on without the suspects. One that the election takes gets its own
+batch [before its mark](#before-a-mark), or its full run.
 
 ### Failed CI
 
@@ -217,7 +219,7 @@ The [rehearsal](queue-rehearsal.md#the-output) shows the decision as `batch_deci
 - `left_out`: each reason with its numbers. The reason of one that the gate refused is the code.
 - `scan_cut`: `inspection_limit` when one was not read, else `null`.
 - `reason`: why no batch opened. `main_red`: on a red base branch no batch opens and nothing is read, also
-  for a recovery. `too_few_ready`: less than two. `base_unknown`: the listing does not show the base, and
+  for a recovery. `active_not_batchable`: see [before a mark](#before-a-mark). `too_few_ready`: less than two. `base_unknown`: the listing does not show the base, and
   the first base in the reads of the ready ones is absent or damaged. `solo_turn`: one gets the
   [turn alone](#the-turn-alone). `split_suspect_alone`: the failed member of a group goes to the election.
   `gate_refused`: see [the open](#the-open). A code: this code ended the pass or refused the batch. `null`: a batch opened.
@@ -239,6 +241,31 @@ first, with the priority high, and no batch opens. The first row that fits decid
 needs a mark, this read is not done, unless it is the first high one. A stop code halts.
 
 This turn is no permission: the election and the merge step check the evidence as for each other one.
+
+## Before a mark
+
+A mark starts a full CI run for one pull request. With `coalesce`, the queue first tries to put the active one in a batch
+that opens now. It does this at each point of the [mark](queue-active.md#the-mark), and for a suspect that
+[needs its full run](queue-active.md#the-merge). `before_mark` in `merge_guard/queue_coalesce.py` uses the read of that point. The
+first row that fits decides:
+
+| The active pull request | Effect |
+| --- | --- |
+| is on a [red base branch](queue-election.md#a-red-base-branch), where only a recovery is active | No batch: `main_red` |
+| is not in the listing or could not be read, is a draft, has a hold, is parked or `low_withheld` (but not a suspect), or has a reason of the [scan](#the-scan) in this read | No batch: `active_not_batchable` |
+| is there with a staging pull request that no record names | Halt with `BATCH_ORPHAN_UNTRUSTED` |
+| is a suspect | [Open](#the-open) a batch of this one alone, with no scan |
+| is any other one | [Scan](#the-scan). It is ready and is not read again, but counts as one of the 16 reads. Nobody gets the [turn alone](#the-turn-alone). With two or more ready ones, open a batch |
+
+The active one has the turn, also when an owed one is first in the batch. So the [rows of a refusal](#the-open) for the first
+member apply to the active one and to no other. When the batch opens, the active record ends. Then, and after a halt, nothing is marked or
+merged in this turn. An unknown outcome ends the pass. In each other case the mark follows, or the record
+`SUSPECT_NEEDS_FULL_RUN` for a suspect that needs no mark.
+
+A batch that this turn aborted is still in the listing, so it counts as one that no record names. Then the turn halts, and the
+next run goes on. No person must act.
+
+In a turn that looked for a batch before the election, the first read does not look again.
 
 ## The open
 

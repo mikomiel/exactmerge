@@ -82,8 +82,9 @@ class RepositoryTurn:
     ``base_head`` is the head of the base branch, from the listing or from a later merge of the turn.
     None when it is not known, and before the row is prepared.
     ``withheld`` are the low pull requests that a deep queue holds back.
-    ``batch_decision`` says who is ready for a batch, or why a group of suspects got the turn. None without both,
-    and after a stop code of the scan.
+    ``batch_decision`` says who is ready for a batch, or why a group of suspects or the active one got the turn.
+    None when nothing looked for a batch, and after a stop code of the scan.
+    ``batch_checked`` says that the step of the batch looked for one in this turn, because no pull request was active.
     ``priorities`` replace those of the listing in the election of this turn.
     ``sleep`` waits some seconds, only for the first run of a head that a refresh made.
     """
@@ -102,6 +103,7 @@ class RepositoryTurn:
     base_head: str | None = None
     withheld: set[int] = field(default_factory=set)
     batch_decision: dict[str, Any] | None = None
+    batch_checked: bool = False
     priorities: dict[int, int] = field(default_factory=dict)
     sleep: Callable[[float], None] = time.sleep
 
