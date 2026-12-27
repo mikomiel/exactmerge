@@ -120,7 +120,7 @@ def test_the_groups_have_sixteen_reads(row, options, read, groups):
 
 def test_a_waiting_suspect_of_a_deep_queue_is_owed_a_turn():
     seen = turn_of(numbers=FIVE, row=splits([4, 5]), reads={4: UNREADY, 5: UNREADY}, withheld=(4, 5, 3))
-    assert (seen.batch, seen.decision["left_out"]) == ([1, 2], {"suspect": [4, 5], "low_withheld": [3]})
+    assert (seen.batch, seen.decision["left_out"]) == ([1, 2, 3], {"suspect": [4, 5]})  # 3 fills a place
     stopped = turn_of(numbers=FIVE, row=splits([4]), reads={4: UNREADY, 1: refused("EXAMPLE_STOP")}, stops=["EXAMPLE_STOP"])
     assert (stopped.stopped, stopped.asked, stopped.decision, stopped.row["pending_splits"]) == (True, [], {}, [[4]])
 

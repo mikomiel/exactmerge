@@ -144,7 +144,8 @@ also applies before the scan [before a mark](#before-a-mark).
 
 With `coalesce` on a green base branch, `pending_splits` comes before the scan. A member of a group is a suspect: it can be in a
 batch only with others of the same group. The queue reads the first group as in [the scan](#the-scan). It does not
-read a member that is a draft, has a hold, is parked or had a failed read in this run.
+read a member that is a draft, has a hold, is parked or had a failed read in this run. It reads a parked one only
+when a new head can [end the park](#a-parked-one-with-a-new-head). When the park stays, the member takes no part.
 The first row that fits decides:
 
 | The group has | Effect |
@@ -179,7 +180,7 @@ not count: only its author can help it.
 ## The scan
 
 With `coalesce`, `merge_guard/queue_scan.py` runs after the clean-up when no group ran. It says who is ready to land in one
-batch, and gives each other one a reason. It writes nothing on the forge. "Ready" is no permission: when a
+batch, and gives each other one a reason. The scan itself writes nothing on the forge. "Ready" is no permission: when a
 batch [opens](#the-open), the gate must check each member again.
 
 It reads at most 16 pull requests with `inspect_batch_candidate`, or with
@@ -189,7 +190,7 @@ It reads at most 16 pull requests with `inspect_batch_candidate`, or with
 | Reason | The pull request |
 | --- | --- |
 | `suspect` | is in `pending_splits`. Only an owed one is read |
-| `draft`, `held`, `low_withheld`, `parked` | is a draft, has a hold, is low in a [deep queue](queue-order.md#pressure), or is parked. It is not read |
+| `draft`, `held`, `low_withheld`, `parked` | is a draft, has a hold, is low in a [deep queue](queue-order.md#pressure), or is parked. It is not read, but see [a new head](#a-parked-one-with-a-new-head) and [the free places](#low-ones-in-the-free-places) |
 | `not_read` | comes after the 16 reads |
 | `unreadable` | has a failed read, or a list or an object as `renovate_hold` or `claim_error`. Another unknown value of the two is no obstacle |
 | `not_open` | has a `pr_state` other than `open` |
@@ -214,7 +215,7 @@ record says why.
 
 The [rehearsal](queue-rehearsal.md#the-output) shows the decision as `batch_decision`:
 
-- `ready`: the numbers in the order of the scan, without those that the gate refused. `null` when the scan did
+- `ready`: the numbers in the order of the scan, then the low ones that fill free places, without those that the gate refused. `null` when the scan did
   not run, as in a turn of a [group](#the-groups-of-a-failed-batch). A batch takes the first eight.
 - `left_out`: each reason with its numbers. The reason of one that the gate refused is the code.
 - `scan_cut`: `inspection_limit` when one was not read, else `null`.
@@ -224,6 +225,28 @@ The [rehearsal](queue-rehearsal.md#the-output) shows the decision as `batch_deci
   [turn alone](#the-turn-alone). `split_suspect_alone`: the failed member of a group goes to the election.
   `gate_refused`: see [the open](#the-open). A code: this code ended the pass or refused the batch. `null`: a batch opened.
 
+### A parked one with a new head
+
+The scan reads a parked pull request when the [listing](queue-order.md#the-listing) shows another head than the park. A
+Renovate hold never counts. The park ends only when the read shows this too:
+
+- its `head_sha` is a full SHA and is not the head of the park,
+- it has no reason of the table. But a missing CI result, a failed run that is not `red`, or `refresh_first` alone does not keep
+  the park: the [election](queue-election.md) reads that one as each other one. With `ci_state` `red` the park stays.
+
+The row is saved without the park, and the pull request is then judged as each other one. When the park stays, the reason is
+`parked`, whatever the read shows.
+
+### Low ones in the free places
+
+A [deep queue](queue-order.md#pressure) holds back its low pull requests. When two or more others are ready, the base is known
+and nobody gets the [turn alone](#the-turn-alone), low ones can fill the places that are free. The queue reads them in
+its order until the group has eight, but at most 10, and no new one after 30 seconds. One that has no reason of the table goes to the end of
+`ready`. Each other one stays `low_withheld`. A stop code ends the pass, and there is no decision.
+
+Low ones never count for the two that a batch needs. One that the gate refuses leaves alone. When no batch opens, none of them gets the
+turn. A group of a failed batch gets no low one.
+
 ## The turn alone
 
 After the scan, one pull request can get the turn before a batch, because a batch does not help it. The election reads it
@@ -231,7 +254,7 @@ first, with the priority high, and no batch opens. The first row that fits decid
 
 | The pull request | More conditions |
 | --- | --- |
-| is high or in `serial_due`, and [its CI failed](#failed-ci) | It is no suspect, and no other high one goes [before it](#the-open) |
+| is high or in `serial_due`, and [its CI failed](#failed-ci) | It is no suspect and not parked, and no other high one goes [before it](#the-open) |
 | is in `serial_due`, and no other one is ready | It is high, or no high one goes before it |
 | is the first high one of `ready` | Two or more are ready, and it can merge now |
 | is in `serial_due` and in `ready` | Two or more are ready, and it can merge now |
@@ -255,7 +278,7 @@ first row that fits decides:
 | is not in the listing or could not be read, is a draft, has a hold, is parked or `low_withheld` (but not a suspect), or has a reason of the [scan](#the-scan) in this read | No batch: `active_not_batchable` |
 | is there with a staging pull request that no record names | Halt with `BATCH_ORPHAN_UNTRUSTED` |
 | is a suspect | [Open](#the-open) a batch of this one alone, with no scan |
-| is any other one | [Scan](#the-scan). It is ready and is not read again, but counts as one of the 16 reads. Nobody gets the [turn alone](#the-turn-alone). With two or more ready ones, open a batch |
+| is any other one | [Scan](#the-scan). It is ready and is not read again, but counts as one of the 16 reads. Nobody gets the [turn alone](#the-turn-alone). With two or more ready ones, open a batch, also with [low ones](#low-ones-in-the-free-places) |
 
 The active one has the turn, also when an owed one is first in the batch. So the [rows of a refusal](#the-open) for the first
 member apply to the active one and to no other. When the batch opens, the active record ends. Then, and after a halt, nothing is marked or
@@ -271,7 +294,7 @@ In a turn that looked for a batch before the election, the first read does not l
 
 `merge_guard/queue_coalesce.py` asks for one batch with `batch_open`, for a [group](#the-groups-of-a-failed-batch) or
 when the scan gives no `reason` and nobody gets the turn alone. It sends the first eight ready ones, in their order, and
-the base. The first of all has the turn.
+the base. The first of all has the turn. [Low ones](#low-ones-in-the-free-places) are the last, and "others" and "left" below do not count them.
 
 After `ok` `true` the record is saved before anything else happens, and the turn ends. When the one with the
 turn is not in the batch, `serial_due` gets its number, but an older `serial_due` stays. So it is the first in the
@@ -293,7 +316,7 @@ first row that fits decides:
 | no name, or a name that is not in the group | A result with the code on the one with the turn. Then the election reads that one first, with the priority high |
 | the first member of a [group](#the-groups-of-a-failed-batch) | The election reads it first, with the priority high |
 | the first of another batch, but not with `PR_REVIEW_NOT_APPROVED`, when less than two others are left or `serial_due` is set, and no high one goes before it | The election reads it first, with the priority high |
-| any other member | It leaves the group, and the queue asks again. When less than two are left, the election reads the last one with the priority high. For a group, one that is left still gets its batch |
+| any other member, also each low one | It leaves the group, and the queue asks again. When less than two are left, the election reads the last one with the priority high. For a group, one that is left still gets its batch |
 
 "It leaves the group" is only for this batch: `pending_splits` stays. When a group gets no batch and there
 is no halt, the election reads its first ready member first, with the priority high, and `serial_due` gets that number. An
@@ -333,6 +356,8 @@ run, `serial_due_dropped` with the reason (also `changes_requested`), and `batch
 with the turn was refused last or left the group, else `insufficient_members`. Both have the refused members
 in `dropped`. A halt at the open has the name of the refusal. An abort that leaves the branch is a warning,
 because no later pass removes it.
+
+`park_released` has the reason and the two heads of a park that [ended early](#a-parked-one-with-a-new-head).
 
 `batch_rerun` says that a rerun started. After the abort of a [red or slow batch](#a-red-or-slow-batch) comes one of these
 warnings: `batch_bisected` with the two groups, `suspect_red` with the count, `batch_parked`, or `suspect_requeued` when

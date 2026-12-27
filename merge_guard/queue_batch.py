@@ -20,7 +20,7 @@ from .queue_evidence import TERMINAL_FAILURE_CONCLUSIONS
 from .queue_holds import forget_consent
 from .queue_order import ListingFacts
 from .queue_parks import observed_run
-from .queue_scan import scan_ready
+from .queue_scan import scan_ready, unready_reason
 from .queue_state import SHA, note_progress, stall_since
 from .queue_turn import STOP_CODES, RepositoryTurn
 
@@ -325,6 +325,29 @@ def _drop_dead_due(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFact
         _drop_due(turn, row, save, reason)
 
 
+def _release_park(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, save: Callable[[], None],
+                  pr: int, read: Mapping[str, Any]) -> bool:
+    """End the park of ``pr`` when ``read`` proves a new head that lacks at most CI or a refresh. A red one stays."""
+    park, head = row["parked"][str(pr)], read.get("head_sha")
+    try:
+        if (SHA.fullmatch(head) is None or head == park["head"] or unready_reason(
+                row, pr, {**read, "ci_run_conclusion": "success", "refresh_first": False}, renovate=pr in facts.renovate)):
+            return False
+    except TypeError:  # a damaged value can hide a hold
+        return False
+    del row["parked"][str(pr)]
+    save()
+    _log(turn, "park_released", logging.INFO, pr=pr, reason=park["reason"], old_head=park["head"], head=head)
+    return True
+
+
+def _scan(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, save: Callable[[], None],
+          reads: dict[int, Mapping[str, Any]]) -> tuple[tuple[int, str] | None, str | None]:
+    """``scan_ready`` with what it can change in the row."""
+    return scan_ready(turn, row, facts, _suspects(row), lambda: _drop_due(turn, row, save, "changes_requested"),
+                      lambda pr, read: _release_park(turn, row, facts, save, pr, read), reads)
+
+
 def _clean_up(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, open_prs: Collection[int],
               save: Callable[[], None]) -> None:
     """Drop an owed turn that is dead, and the suspects that landed or are not open."""
@@ -372,8 +395,7 @@ def batch_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, nu
         if stopped is not None:
             return stopped
     reads: dict[int, Mapping[str, Any]] = {}
-    stop, base = scan_ready(turn, row, facts, _suspects(row), lambda: _drop_due(turn, row, save, "changes_requested"),
-                            reads)
+    stop, base = _scan(turn, row, facts, save, reads)
     if stop is not None:
         return _halt(turn, *stop)
     if turn.recovery_only:

@@ -17,6 +17,7 @@ The listing is the answer of the [`candidates` operation](executor-operations.md
 | `drafts` | list of the numbers that are drafts |
 | `queue_label_events` | number to label name to the newest event, `{actor, added}` |
 | `main_head_sha` | SHA of the head of the base branch, 40 lower-case hex digits. Any other value counts as absent |
+| `head_shas` | number to the SHA of its head, in the same form. A [batch](queue-batch.md#a-parked-one-with-a-new-head) uses it to see a new head of a parked one. An absent or malformed entry shows no new head |
 
 A number is a text in the keys of an object. A Renovate pull request has a branch that
 starts with `renovate/` or the label `renovate`. A staging pull request has a branch that
@@ -79,7 +80,7 @@ while the low slot is due, nor the one that `serial_due` names.
 
 A withheld pull request gets no place for a new review, so that reviews go to the others first.
 This is no hold and no park. It keeps its place in the order. It can still get its turn, and it
-can merge when it is ready.
+can merge when it is ready. A [batch](queue-batch.md#low-ones-in-the-free-places) can take it when a place is free.
 
 ## The command
 
