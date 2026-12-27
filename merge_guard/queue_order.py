@@ -12,7 +12,7 @@ import argparse
 import json
 import sys
 from collections.abc import Collection, Container, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -82,6 +82,8 @@ class ListingFacts:
     renovate_branches: Collection[int] = frozenset()
     #: Those that the operator marked with the recovery label.
     recovery: Collection[int] = frozenset()
+    #: The head of each pull request that has a usable entry in ``head_shas``.
+    heads: Mapping[int, str] = field(default_factory=dict)
 
 
 def _labels(listed: Mapping[str, Any], number: int) -> set[str]:
@@ -180,11 +182,13 @@ def listing_facts(listed: Mapping[str, Any], numbers: list[int], rules: QueueRul
     allowed = set(numbers)
     drafts = {item for item in (raw if isinstance(raw, list) else [])
               if type(item) is int and item in allowed}
-    head = listed.get("main_head_sha")
+    head, shas = listed.get("main_head_sha"), listed.get("head_shas")
+    heads = {number: sha for number in numbers if isinstance(shas, dict)
+             and isinstance(sha := shas.get(str(number)), str) and SHA.fullmatch(sha)}
     return ListingFacts(renovate, drafts, renovate_holds, holds, *_priorities(listed, numbers, rules), rules,
                         head if isinstance(head, str) and SHA.fullmatch(head) else None,
                         staging=_staging_branches(listed), renovate_branches=branches,
-                        recovery=_recovery(listed, numbers, rules))
+                        recovery=_recovery(listed, numbers, rules), heads=heads)
 
 
 def queue_row(state: dict[str, Any], name: str) -> dict[str, Any]:

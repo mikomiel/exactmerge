@@ -38,7 +38,7 @@ def refused(code, pr=None, key="member_pr"):
 
 
 def turn_of(*answers, numbers=(1, 2, 3), row=None, reads=None, later=None, high=(), batching="coalesce", red=False, stops=(), save=None,
-            full=None, marks=False, withheld=(), unread=(), **listed):
+            full=None, marks=False, withheld=(), unread=(), clock=lambda events: 100, **listed):
     """One turn. ``answers`` are those of ``batch_open``; without one it opens what it is asked for. ``later`` changes the reads after it.
 
     A list in ``reads`` has one value for each read of a pull request, and ``full`` has the values that only ``inspect`` gives.
@@ -71,7 +71,7 @@ def turn_of(*answers, numbers=(1, 2, 3), row=None, reads=None, later=None, high=
     facts = listing_facts(listed, list(numbers), QueueRules("owner"))
     row, order = {"active": None, "parked": {}, **deepcopy(row or {})}, sorted({*numbers} - {*unread}, key=facts.priorities.get)
     before = deepcopy(row)
-    turn = RepositoryTurn("example", CheckedOperations(gate, batching=batching != "off"), lambda: 100,
+    turn = RepositoryTurn("example", CheckedOperations(gate, batching=batching != "off"), lambda: clock(events),
                           TurnRules(EvidenceRules(marks), batching=batching, stop_codes=STOP_CODES | {*stops}), queued=list(order), base_red=red,
                           base_head=BASE, withheld={*withheld})
     given = {"open_prs": frozenset(numbers), "save": save or (lambda: events.append(deepcopy(row)))}

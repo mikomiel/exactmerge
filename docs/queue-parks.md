@@ -106,6 +106,11 @@ closed or merged state, no hold, no requested change and no `mergeable` `false`.
 | `mergeability_unknown` | `mergeable` is `true` |
 | `conflict` | `mergeable` is `true`, and the code `PR_NOT_MERGEABLE` or another head |
 
+## A new head in a batch
+
+With `coalesce`, a [batch scan](queue-batch.md#a-parked-one-with-a-new-head) can end a park before the turn, for each reason
+but a Renovate hold. It needs a new head in the listing and in the read, and does not use the two functions above.
+
 ## The stuck counter
 
 `stuck` counts in `active.retained` the passes in a row that kept the active pull request

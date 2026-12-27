@@ -37,10 +37,10 @@ object where a text is expected can raise `TypeError`. The first row that fits w
 | `claim_error:CODE` | the claim has one of the four [claim errors](queue-parks.md#early-release) |
 | `approved` | the head has an approval |
 | `not_mergeable` | `mergeable` is `false` |
-| the base `agent_comment_review_base` | parked as `changes_requested`, with [comments due](#comments-due), and the change is still requested or the head is still the parked one |
+| the base `agent_comment_review_base` | parked as `changes_requested`, with [comments due](#comments-due), and the `blocking_reason` is `PR_REVIEW_CHANGES_REQUESTED` or the head is still the parked one |
 | `parked` | the [early release](queue-parks.md#early-release) does not prove that the park is over |
-| the base `agent_comment_review_base` | the change is still requested, with comments due |
-| `changes_requested` | the change is still requested |
+| the base `agent_comment_review_base` | `blocking_reason` is `PR_REVIEW_CHANGES_REQUESTED`, with comments due |
+| `changes_requested` | `blocking_reason` is `PR_REVIEW_CHANGES_REQUESTED` |
 | `refresh_first` | `refresh_first` is `true` |
 | `PR_BASE_STALE`, `PR_BASE_UNVERIFIED` | `blocking_reason` says so: a refresh comes first |
 | `needs_full_run` | the repository marks candidates, this one has no mark, `ci_required_profile` is the full profile, and no CI is accepted. Not for `CI_RUN_QUEUED` or `CI_RUN_IN_PROGRESS` |
@@ -48,6 +48,9 @@ object where a text is expected can raise `TypeError`. The first row that fits w
 | `base_unknown` | the base of the next two rows is no SHA |
 | the base `base_sha` | `ci_state` is `green` |
 | the base `recorded_base_sha` | a review accepts CI that is not green, or a successful run is on an older base |
+
+Only the `blocking_reason` shows a requested change here, as in the [turn](queue-active.md). `review_state` and
+`latest_delegated_review_state` alone do not. So the gate must give `PR_REVIEW_CHANGES_REQUESTED` for each requested change.
 
 When the gate could not decide the CI evidence, `ci_evidence_unknown:REASON` replaces
 `needs_full_run`, the `blocking_reason` and `ci_not_green`.
