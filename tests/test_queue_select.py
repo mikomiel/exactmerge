@@ -115,6 +115,13 @@ def test_a_parked_one_that_left_loses_its_park_and_place(state):
     assert (one.pr, one.calls, one.row["parked"], one.turn.queued) == (None, [1], {}, [])
 
 
+@pytest.mark.parametrize("reason", ["changes_requested", "stuck"])
+def test_a_draft_does_not_end_a_park_that_did_not_change(reason):
+    park = {**PARK, "reason": reason}
+    one = run({1: {**NEW, "pr_state": "draft"}}, row={"parked": {"1": park}})
+    assert (one.pr, one.calls, one.row["parked"], one.turn.queued) == (None, [1], {"1": park}, [1])
+
+
 def test_a_stop_code_ends_the_scan_with_no_election():
     one = run({1: NEW, 2: OperationRefused("INTERNAL_ERROR"), 3: {}}, steps=[elect_row])
     assert (one.stopped, one.pr, one.calls, one.saved) == (True, None, [1, 2], 0)

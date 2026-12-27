@@ -132,6 +132,7 @@ def _rank(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, number
                 return True
             numbers.remove(pr)
             continue
+        # Before the state: a change to a draft and back must not end a park.
         if parked is not None and not parked_changed(parked, inspected):
             continue
         if inspected.get("pr_state") in {"draft", "closed", "merged"}:

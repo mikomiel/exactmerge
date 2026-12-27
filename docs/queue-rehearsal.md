@@ -107,8 +107,8 @@ with the usage message of `argparse` and no JSON.
    reason `-` and no eligible reasons. The order is made when step 2 starts. A pull request
    that step 2 gave no turn is not in it and keeps its published record. One that the
    election could not read stays in the published order. One that the election found draft,
-   closed or merged leaves it. An integrity stop in step 2 or 3 skips this step. It adds no
-   result record.
+   closed or merged leaves it, but not one with a park that did not change. An integrity stop
+   in step 2 or 3 skips this step. It adds no result record.
 
 ## Result records and stop codes
 

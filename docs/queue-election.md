@@ -18,10 +18,12 @@ park wait in that priority. The scan ends before a lower priority when it has a 
 
 ## What cannot win
 
+The first row that fits wins.
+
 | The read shows | Effect |
 | --- | --- |
 | a failure | A result record with the code. No turn in this pass. A stop code ends the pass |
-| a park that [did not change](queue-parks.md) | It stays parked. A hold park is not read |
+| a park that [did not change](queue-parks.md) | It stays parked and in the queue, also as a draft: a change to a draft and back must not end a park. A closed or merged one leaves with the next listing. A hold park is not read |
 | `draft`, `closed` or `merged` | It leaves the queue, and its park is removed |
 | `queue_hold` or a `renovate_hold` | Parked for the hold. A `renovate_major` or `renovate_premerge` hold withdraws the consent. A `changes_requested` park stays |
 | `PR_REVIEW_CHANGES_REQUESTED` | See [Requested changes](#requested-changes) |
@@ -36,9 +38,9 @@ run then parks it for the hold.
 
 The pull request is parked as `changes_requested`, one from Renovate as
 `renovate_changes_requested`. When new agent comments ask for another review, one that is not
-from Renovate waits with no new park. The queue starts no review itself. Then
-[`review_attempt`](executor-operations.md#what-each-operation-does) decides: with
-`recovery_action` `operator` it is parked as `review_execution_failed`. A refused answer and
+from Renovate waits with no new park and keeps the park that it has. The queue starts no
+review itself. Then [`review_attempt`](executor-operations.md#what-each-operation-does)
+decides: with `recovery_action` `operator` it is parked as `review_execution_failed`. A refused answer and
 a failed call count as no review, whatever their code, and are only logged. An absent
 operation also counts as no review, and logs nothing.
 
