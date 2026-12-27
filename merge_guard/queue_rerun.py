@@ -14,7 +14,7 @@ from typing import Any
 from .operations import NOT_OFFERED
 from .queue_order import ListingFacts
 from .queue_state import MAIN_RERUN_SETTLED, QueueStateError
-from .queue_turn import RepositoryTurn
+from .queue_turn import RepositoryTurn, failure_record
 
 LOGGER = logging.getLogger(__name__)
 
@@ -32,18 +32,18 @@ def _job_ids(jobs: Any) -> str:
 
 
 def rerun_lost(turn: RepositoryTurn, pr: int) -> dict[str, Any] | None:
-    """Ask once for the rerun of a pull request. Its result when the rerun started, else None.
+    """Ask once for the rerun of a pull request. Its result when the rerun started or met a stop code, else None.
 
-    Any other answer and each error proves no rerun, so the caller parks as without the question.
+    Any other answer and each other error proves no rerun, so the caller parks as without the question.
+    A stop code, returned or raised, says nothing about the pull request: its result ends the pass.
     """
     try:
         answer = turn.gate.rerun_lost(turn.name, pr)
-    except QueueStateError:
-        raise
-    except Exception as exc:  # noqa: BLE001 - any adapter error: no proof of a rerun
-        LOGGER.warning("automerge: %s#%s lost-job rerun not asked: %s", turn.name, pr, type(exc).__name__)
-        return None
+    except Exception as exc:  # noqa: BLE001 - any adapter error: read below as a refusal with its code
+        answer = {"ok": False, "code": failure_record(pr, exc)["reason"]}  # damaged queue state passes
     code = answer.get("code") if isinstance(answer.get("code"), str) else "-"
+    if code in turn.rules.stop_codes:
+        return {"pr": pr, "outcome": "retained", "reason": code}
     if answer.get("ok") is not True or code != "RERUN_STARTED":
         if code != NOT_OFFERED:
             LOGGER.info("automerge: %s#%s no lost-job rerun: %s", turn.name, pr, code)

@@ -124,7 +124,7 @@ A mark starts a full CI run. Give `changed` for each successful mark: without it
 
 The codes of both reruns are `RERUN_STARTED` (with `ok` `true`), `RERUN_NOT_RED`,
 `RERUN_RUN_ACTIVE`, `RERUN_NOT_LOST` and `RERUN_LIMIT_REACHED`. For `rerun_lost` of one pull request, any answer but
-`RERUN_STARTED` [parks it](queue-active.md#lost-ci). The queue also asks for the staging pull request of a batch: there the code
+`RERUN_STARTED` [parks it](queue-active.md#lost-ci). A stop code parks nothing and ends the pass. The queue also asks for the staging pull request of a batch: there the code
 says [whether the red run counts](queue-batch.md#a-red-or-slow-batch). So give `RERUN_NOT_LOST`, `RERUN_LIMIT_REACHED` and
 `RERUN_NOT_RED` only when you read the run, and another code when you could not. For `rerun_lost_main`, set `settled` to `true` only
 for a refusal that stays true for this head. `rerun_started` and `rerun_jobs` are lists of
