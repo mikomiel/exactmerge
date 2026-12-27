@@ -68,7 +68,8 @@ when the first is. An object "by pull request" has the number as its key, as a s
 
 In `consented`, the reason is `renovate_major` or `renovate_premerge`. In `suspects`, the
 second number can be `null`. In `main_rerun_checked`, the result is `RERUN_NOT_RED` or
-`RERUN_LIMIT_REACHED`.
+`RERUN_LIMIT_REACHED`. [The batch](queue-batch.md#the-clean-up) says what ends `pending_splits`,
+`suspects` and `serial_due`.
 
 ## Active
 
