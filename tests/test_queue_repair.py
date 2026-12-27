@@ -89,6 +89,12 @@ def test_a_read_that_shows_no_claim_to_renew_costs_only_the_read(read):
     assert (seen.calls, seen.results, seen.row["review_ahead"], seen.turn.refreshed) == ([2], [], 2, False)
 
 
+@pytest.mark.parametrize("more", [{"mergeable": False}, {"blocking_reason": "PR_REVIEW_CHANGES_REQUESTED"}], ids=str)
+def test_an_outdated_claim_with_refresh_first_is_renewed_also_with_an_obstacle(more):
+    seen = repair(reads={2: {**CLAIM, "refresh_first": True, **more}})
+    assert (seen.calls[0], len(seen.calls), seen.turn.refreshed) == (2, 2, True)
+
+
 def test_one_read_for_each_turn_goes_round_by_number():
     place, asked = {}, []
     for _ in range(5):  # number 9 is first in the queue, and 5 is the active one

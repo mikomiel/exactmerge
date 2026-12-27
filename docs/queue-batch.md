@@ -292,8 +292,9 @@ of all. `review_ahead` then gets this number, whatever the read shows. The prior
 take each turn. The place is saved with a new park or with the texts, not before the read. A run that is cut off reads the same one
 again. A caller must save the row also after a stop code.
 
-A refresh follows only when the read has the claim error `PR_CLAIM_OUTDATED_HEAD`, no `queue_hold`, `mergeable` that is not `false`, and a
-`blocking_reason` that is not `PR_REVIEW_CHANGES_REQUESTED`. `refresh_first` alone is not enough. No other value of the read stops it, also not
+A refresh follows only when the read has the claim error `PR_CLAIM_OUTDATED_HEAD` and no `queue_hold`. `refresh_first` alone is not enough.
+Without `refresh_first`, `mergeable` `false` or the `blocking_reason` `PR_REVIEW_CHANGES_REQUESTED` stops it too. With `refresh_first` `true`
+these two do not count, as in the scan: such a head needs a refresh before any review. No other value of the read stops it, also not
 `pr_state` or `renovate_hold`. So the gate must refuse a pull request that is closed or merged. The park and the consent are as for the
 [refresh ahead](#the-refresh-ahead). An answer with `ok` `true` that changes nothing gives a new refresh each time that the round comes
 back to this pull request.
