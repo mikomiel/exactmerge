@@ -35,6 +35,8 @@ is none. `--now` is the time of the run; without it the clock gives it.
 Each section is optional and has the pull request number, as a text, as its key.
 
 - A read with no recorded answer is refused with `REHEARSAL_ANSWER_MISSING`.
+- An `inspect` value can also be a list that is not empty. Each read takes the next answer, and the last one
+  repeats. Use it to show a pull request that changed between two reads.
 - A write is noted in `operations`. It succeeds unless the file has its answer. The section
   `queue_status` is one answer for the repository and not an object by number.
 - The section `rerun_lost_main` is one answer for the repository too. Without it the
@@ -45,7 +47,7 @@ Each section is optional and has the pull request number, as a text, as its key.
   `operations`.
 - `inspect_batch_candidate` is optional in the same way: a number without an answer is read from `inspect`.
 - Without the answer of `queue_status`, every status write is proven. Its head is the one of the
-  description, else the recorded `head_sha` of `inspect`, else 40 zeros.
+  description, else the `head_sha` that the next `inspect` would show, else 40 zeros.
 - A recorded `queue_status` answer with `"ok": true` needs `published`. Its keys are numbers
   of the descriptions, as text, and each value is `[SHA, text]` or `null`. Any other form
   counts as a failed call.
@@ -121,8 +123,9 @@ with the usage message of `argparse` and no JSON.
 5. **Follow** the active pull request, also one that step 4 elected. The step
    [reads it](queue-active.md) and stops, waits or parks. For a failed run it can ask for a
    [rerun of lost CI](queue-active.md#lost-ci), and it can [refresh](queue-active.md#the-refresh)
-   the branch. When a mark or a merge is next, the step
-   keeps the active record and ends: the rehearsal does none of them yet. One run
+   the branch or [mark](queue-active.md#the-mark) it. The
+   rehearsal does not wait between the reads after a refresh. When a merge is next, the step
+   keeps the active record and ends: the rehearsal does not merge it yet. One run
    makes one election at most, so a park leaves the turn free until the next run.
 
 6. **Publish** the [queue status](queue-status.md) of the queued order, with the active
@@ -136,8 +139,8 @@ with the usage message of `argparse` and no JSON.
 
 A result record is `{pr, outcome, reason, code, claim_error, authority_integrity_failed}`.
 The last three are present only when they apply. Steps 4 and 5 can add `hold_reason`,
-`comment_rereview` and the keys of `review_attempt` and `rerun_lost`, and step 5 `refresh_refused`. After a refresh the `outcome` is
-`refreshed`, with the `head_sha` of the answer and no `reason`. A member of a merged
+`comment_rereview` and the keys of `review_attempt` and `rerun_lost`, and step 5 `refresh_refused` and `detail`. After a refresh the `outcome` is
+`refreshed`, with the `head_sha` of the answer. It has a `reason` only for a stop code of the mark after it. A member of a merged
 [batch](queue-batch.md#the-merge) has the `outcome` `merged` and `staging_pr`. `code` is in a
 `RENOVATE_CONSENT_STALE` record, as the hold reason in upper case, and in a `PR_STUCK` record. A failed operation gives the `outcome`
 `retained`. Its `reason` is the code of an
@@ -148,7 +151,8 @@ After a result record with a stop code the turn does no more work: `INTERNAL_ERR
 `PR_MERGE_POSTCONDITION_FAILED`, `PR_MERGE_POSTCONDITION_FETCH_FAILED`,
 `REVIEW_SUPERVISOR_INVALID` and `REVIEW_SUPERVISOR_UNAVAILABLE`. The record and the
 summary then have `authority_integrity_failed` `true`. A failed read of a departed pull
-request and a failed clear of a mark add no record. They are only logged, whatever the code.
+request and a failed clear of a mark add no record. They are only logged, whatever the code. The same
+is true for a failed [read after a refresh](queue-active.md#the-mark): it stops nothing, and nothing is marked.
 
 An adapter adds its own codes of this kind in `TurnRules.stop_codes`, and gives
 `TurnRules.executor_login`. It raises `OperationRefused` with a code, and with

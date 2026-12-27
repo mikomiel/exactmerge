@@ -33,12 +33,13 @@ SETTLED = {"unmergeable": [A, B, NOW - 60]}
 RED, NARROW_ONLY = {"ci_state": "red", "ci_run_conclusion": "failure"}, "CI_PROFILE_INSUFFICIENT"
 STARTED = {"ok": True, "code": "RERUN_STARTED", "run_id": 7, "head_sha": A, "rerun_jobs": [3]}
 MOVED, CALLED = {"ok": True, "code": "EXAMPLE", "head_sha": C}, ("refresh", 1, A, B)
+NEW_MARK = {"ok": True, "changed": True}
 
 
 def follow(*reads, ref="task/x", active=None, row=None, labels=None, attempt=None, cleared=True, steps=(active_row,), refs=True,
-           rerun=None, stops=(), refresh=None, spent=False):
+           rerun=None, stops=(), refresh=None, spent=False, marked=NEW_MARK):
     """Run the steps for number 1. Each read is a change of ``READY`` or an error; the last one repeats."""
-    calls, saved = [], []
+    calls, saved, sleeps = [], [], []
 
     def inspect(_, pr):
         read = reads[min(calls.count("inspect"), len(reads) - 1)] if pr == 1 else {}
@@ -73,8 +74,10 @@ def follow(*reads, ref="task/x", active=None, row=None, labels=None, attempt=Non
 
     def mark(_, pr, candidate):
         calls.append((pr, candidate))
-        if isinstance(cleared, Exception):
-            raise cleared
+        if isinstance(answer := marked if candidate else cleared, Exception):
+            raise answer
+        if candidate:
+            return marked
         return {"ok": True} if cleared else {"ok": False, "code": "EXAMPLE"}
 
     gate.mark_candidate = mark
@@ -84,7 +87,7 @@ def follow(*reads, ref="task/x", active=None, row=None, labels=None, attempt=Non
     facts = listing_facts(listed, [1, 2], QueueRules("owner"))
     record = {"pr": 1, "head": A, "base": B, "run": [7, 1], "wait_since": NOW - 10, "started": True, **(active or {})}
     row = {"active": None if elect_row in steps else record, "parked": {}, "agent_streak": 2, "normal_streak": 2, **(row or {})}
-    turn = RepositoryTurn("example", CheckedOperations(gate), lambda: NOW, TurnRules(EvidenceRules(True), TurnRules().stop_codes | {*stops}), queued=[1, 2], refreshed=spent)
+    turn = RepositoryTurn("example", CheckedOperations(gate), lambda: NOW, TurnRules(EvidenceRules(True), TurnRules().stop_codes | {*stops}), queued=[1, 2], refreshed=spent, sleep=sleeps.append)
     numbers = [1, 2]
     raised = None
     try:
@@ -95,12 +98,14 @@ def follow(*reads, ref="task/x", active=None, row=None, labels=None, attempt=Non
     if not row.get("batch"):
         validate({"version": 1, "cursor": 0, "repositories": {"example": row}}, ["example"])
     park, results = row["parked"].get("1"), turn.summary["results"]
+    last = results[-1] if results else {}
     outcome = ("stops" if stopped else park["reason"] if park else "left" if row["active"] is None
-               else "refreshed" if results and results[-1]["outcome"] == "refreshed" else "waits" if results else "review" if "review" in calls else "goes on")
+               else "refreshed" if last.get("outcome") == "refreshed"
+               else "marked" if last.get("reason") == "PR_CANDIDATE_MARKED" else "waits" if results else "review" if "review" in calls else "goes on")
     return SimpleNamespace(row=row, active=row["active"], park=park, outcome=outcome, calls=calls, saved=len(saved),
                            stored=saved[-1] if saved else None, raised=raised,
                            numbers=numbers, turn=turn, reasons=[r["reason"] for r in results if "reason" in r], results=results,
-                           refreshes=[call for call in calls if call[0] == "refresh"], known=stored)
+                           refreshes=[call for call in calls if call[0] == "refresh"], known=stored, sleeps=sleeps)
 
 
 def consent(head=A):
@@ -383,9 +388,9 @@ UNKNOWN = {"mergeable": None}
     (NO_RUN, {"progress": ["CI_RUN_QUEUED", NOW]}, 1200, "evidence_unavailable", "CI_RUN_MISSING"),
     ({**NO_RUN, "merge_candidate": False}, {}, 0, "evidence_unavailable", "CI_RUN_MISSING"),
     ({**BLOCKED, "blocking_reason": NARROW_ONLY, **UNREVIEWED}, {}, 0, "waits", "REVIEW_BUDGET_EXHAUSTED"),
-    ({"blocking_reason": NARROW_ONLY, "ci_state": "unavailable", "merge_candidate": False}, {}, 9000, "goes on", None),  # a mark is next
+    ({"blocking_reason": NARROW_ONLY, "ci_state": "unavailable", "merge_candidate": False}, {}, 9000, "marked", "PR_CANDIDATE_MARKED"),
     (BLOCKED, {"retained": ["PR_EXAMPLE", 8]}, 0, "waits", "PR_EXAMPLE"), (BLOCKED, {"retained": ["X", 9]}, 0, "waits", "PR_EXAMPLE"),
-    ({**UNREVIEWED, "blocking_reason": NARROW_ONLY, "ci_state": "unavailable", "merge_candidate": False}, {}, 9000, "goes on", None),
+    ({**UNREVIEWED, "blocking_reason": NARROW_ONLY, "ci_state": "unavailable", "merge_candidate": False}, {}, 9000, "marked", "PR_CANDIDATE_MARKED"),
     ({**RED, "blocking_reason": NARROW_ONLY}, {}, 0, "ci_failed", NARROW_ONLY),
     ({"mergeable": False}, {"retained": ["PR_NOT_MERGEABLE", 9]}, 0, "waits", "PR_NOT_MERGEABLE"),
     (BLOCKED, {"retained": ["PR_EXAMPLE", 9]}, 0, "stuck", "PR_STUCK"),
@@ -539,3 +544,69 @@ def test_a_repair_that_leaves_the_head_is_not_done_again(read, park):
     one = follow(read, active=WITHOUT, refresh={"ok": True})
     again = follow(read, active=one.active, refresh=MOVED)
     assert (one.outcome, again.outcome, again.refreshes) == ("refreshed", park, [])
+
+
+NOT_MARKED = {"merge_candidate": False}
+
+
+def refused(code, **more):
+    return {"ok": False, "code": code, **more}
+
+
+def test_the_retained_count_ends_with_a_mark_and_stays_before_a_merge():
+    one = follow(NOT_MARKED, active={"retained": ["PR_X", 8]}, marked=refused("PR_X"))
+    assert one.active["retained"] == ["PR_X", 9] and follow(NOT_MARKED, active=one.active, marked=refused("PR_X")).outcome == "stuck"
+    assert "retained" not in follow(NOT_MARKED, active=one.active).active
+    assert follow({}, active=one.active).active["retained"] == ["PR_X", 9]
+
+
+@pytest.mark.parametrize(("answer", "reason", "new"), [
+    (NEW_MARK, "PR_CANDIDATE_MARKED", True),
+    *[({"ok": True, **more}, "PR_CANDIDATE_MARKED", False) for more in ({"changed": False}, {}, {"changed": 1})],
+    (refused("PR_X", changed=True), "PR_X", False), (UNREAD, "EXAMPLE", False), (OSError(), "CANDIDATE_ERROR:OSError", False),
+    ({"ok": 1, "changed": True}, "CANDIDATE_ERROR:Unusable", False), (STOP, "INTERNAL_ERROR", False)])
+def test_the_mark_of_the_first_read(answer, reason, new):
+    one = follow(NOT_MARKED, {}, row={"serial_due": 1}, marked=answer)
+    assert (one.reasons, one.calls) == ([reason], ["inspect", (1, True)])
+    assert (one.active["wait_since"], one.active["started"]) == ((NOW, False) if new else (NOW - 10, True))
+    assert ("serial_due" in one.row) != new and (one.outcome == "stops") == (answer is STOP)
+
+
+def test_a_mark_on_unknown_evidence_says_so():
+    read = {**NOT_MARKED, "ci_evidence_answer": "unknown", "ci_evidence_reason": "example"}
+    assert follow(read).results[0]["detail"] == "ci_evidence_unknown:example"
+
+
+NEW_HEAD, NO_RUN_YET = {**NOT_MARKED, "head_sha": C}, {**NOT_MARKED, "head_sha": C, "ci_reason": "CI_RUN_MISSING"}
+
+
+@pytest.mark.parametrize(("reads", "marks", "sleeps"), [
+    ([NEW_HEAD], 1, 0), ([NO_RUN_YET, NO_RUN_YET, NEW_HEAD], 1, 2), ([NO_RUN_YET] * 5 + [NEW_HEAD], 1, 5), ([NO_RUN_YET] * 6 + [NEW_HEAD], 0, 5),
+    ([{**NEW_HEAD, **UNREVIEWED}], 0, 0), ([{**NEW_HEAD, **UNREVIEWED, "latest_delegated_review_state": "APPROVED"}], 1, 0),
+    ([{**NO_RUN_YET, "merge_candidate": True}], 0, 0), ([{**NEW_HEAD, "merge_candidate": True}], 0, 0), ([{**NEW_HEAD, "ci_state": "unavailable"}], 0, 0), ([UNREAD], 0, 0), ([STOP], 0, 0),
+    ([NO_RUN_YET, UNREAD, NEW_HEAD], 0, 1)])
+def test_the_head_of_a_refresh_is_marked_when_its_run_is_there(reads, marks, sleeps):
+    one = follow(OLD, *reads, refresh=MOVED, row={"serial_due": 1})
+    assert one.results == [{"pr": 1, "outcome": "refreshed", "head_sha": C}]
+    assert (one.calls.count((1, True)), one.sleeps) == (marks, [2.0] * sleeps)
+    assert (one.active["wait_since"] == NOW, "serial_due" in one.row) == (marks == 1, marks == 0)
+
+
+@pytest.mark.parametrize(("answer", "reasons"), [(refused("PR_X"), []), (OSError(), []), (STOP, ["INTERNAL_ERROR"])])
+def test_a_refused_mark_keeps_the_result_of_the_refresh(answer, reasons):
+    one = follow(OLD, NEW_HEAD, ref=BOT, row=consent(), refresh=MOVED, marked=answer)
+    assert (one.reasons, one.results[0]["outcome"], one.outcome == "stops") == (reasons, "refreshed", bool(reasons))
+    assert one.row["consented"] == consent(C)["consented"] and one.active["wait_since"] == NOW - 10
+
+
+@pytest.mark.parametrize(("read", "active", "answer"), [(FAILED | RED, {}, MOVED), (OUTDATED, {}, MOVED), (OLD, {}, UNREAD)])
+def test_no_other_refresh_has_a_mark_after_it(read, active, answer):
+    one = follow(read, NEW_HEAD, ref=BOT, active=active, refresh=answer)
+    assert (one.calls, one.sleeps) == (["inspect", CALLED], [])
+
+
+def test_an_error_of_the_state_in_a_mark_ends_the_pass():
+    broken = QueueStateError("AUTOMERGE_STATE_INVALID")
+    for reads, options in (([NOT_MARKED], {"marked": broken}), ([OLD, NEW_HEAD], {"marked": broken, "refresh": MOVED})):
+        one = follow(*reads, **options)
+        assert one.raised is broken and one.active["pr"] == 1

@@ -2,11 +2,13 @@
 
 A failed read of one pull request is a result, not the end of the pass. Two failures are
 more: damaged queue state always goes to the caller, and a stop code marks the summary, so
-the pass must do no more work. ``docs/queue-rehearsal.md`` shows the results.
+the pass must do no more work. The read after a refresh is an exception: its failure is only
+logged, also with a stop code. ``docs/queue-rehearsal.md`` shows the results.
 """
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -81,6 +83,7 @@ class RepositoryTurn:
     None when it is not known, and before the row is prepared.
     ``withheld`` are the low pull requests that a deep queue holds back.
     ``batch_decision`` says who is ready for a batch. None without a scan, and after a stop code.
+    ``sleep`` waits some seconds, only for the first run of a head that a refresh made.
     """
 
     name: str
@@ -97,6 +100,7 @@ class RepositoryTurn:
     base_head: str | None = None
     withheld: set[int] = field(default_factory=set)
     batch_decision: dict[str, Any] | None = None
+    sleep: Callable[[float], None] = time.sleep
 
     @property
     def recovery_only(self) -> bool:
