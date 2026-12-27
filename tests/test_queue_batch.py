@@ -1,10 +1,11 @@
-"""A recorded batch: when it stays, when it is aborted, and that nothing gets a turn beside it."""
+"""A recorded batch: when it stays or is aborted, how long it waits, and what is cleaned up after it."""
 
 from __future__ import annotations
 
 import json
 import logging
 from copy import deepcopy
+from itertools import pairwise
 from types import SimpleNamespace
 
 import pytest
@@ -16,13 +17,14 @@ from merge_guard.queue_batch import _RETRYABLE, batch_row
 from merge_guard.queue_order import QueueRules, listing_facts
 from merge_guard.queue_prepare import prepare_row
 from merge_guard.queue_select import elect_row
-from merge_guard.queue_state import QueueStateError, validate
+from merge_guard.queue_state import QueueStateError, stall_since, validate
 from merge_guard.queue_turn import RepositoryTurn, TurnRules
 
 BASE, HEAD, OTHER, BRANCH = "a" * 40, "b" * 40, "c" * 40, "mq/main/staging-1"
 BATCH = {"pr": 9, "branch": BRANCH, "base": BASE, "head": HEAD, "tree": OTHER, "run": [7, 1], "wait_since": 1, "rerun_used": False,
          "members": [{"pr": 1, "head": OTHER, "base": BASE, "claim": "d" * 64, "review": "none"}]}
-OPEN = {"ok": True, "pr_state": "open", "head_sha": HEAD, "base_sha": BASE, "ci_state": "green", "ci_run_id": 8}
+OPEN = {"ok": True, "pr_state": "open", "head_sha": HEAD, "base_sha": BASE, "ci_state": "green", "ci_run_id": 7,
+        "ci_run_attempt": 1}
 ACTIVE = {"pr": 1, "head": OTHER, "base": BASE, "run": [None, None], "wait_since": 99990, "started": True}
 MOVED, UNREAD, GONE = {"main": OTHER}, {"refs": None}, {"refs": {"1": "task/x"}, "pulls": [1]}
 ORPHAN, UNPROVEN = "BATCH_ORPHAN_UNTRUSTED", {"ok": False, "code": "BATCH_OWNERSHIP_UNPROVEN"}
@@ -169,3 +171,139 @@ def test_the_log_names_a_branch_that_stays(caplog, left, level):
 @pytest.mark.parametrize("refs", [{"1" * 5000: "x"}, {"08": "x"}, {"8": ""}])
 def test_one_damaged_branch_entry_makes_all_unknown(refs):
     assert listing_facts({"head_refs": {"9": BRANCH, **refs}}, [9], QueueRules("owner")).staging is None
+
+
+QUEUED, RUNNING, MISSING = "CI_RUN_QUEUED", "CI_RUN_IN_PROGRESS", "CI_RUN_MISSING"
+LATE = {"run": [8, 1], "wait_since": 5000}  # what a new run at the time 5000 writes
+
+
+def step_of(row, read=None, *, now=5000, batching="drain", pulls=(1, 2, 3, 9), results=(), abort=None, **listed):
+    """Run only the step. Each save has a change, and each change is saved."""
+    states = [deepcopy(row)]
+    gate = SimpleNamespace(**dict.fromkeys(_OPERATIONS, pytest.fail))
+    gate.inspect = lambda *_: {**OPEN, "ci_state": "pending", **read}
+    gate.batch_abort = lambda *_: abort or {"ok": True}
+    turn = RepositoryTurn("example", CheckedOperations(gate), lambda: now, TurnRules(batching=batching))
+    turn.summary["results"] += results
+    refs = {"9": BRANCH} if row.get("batch") else {}
+    facts = listing_facts({"main_head_sha": BASE, "head_refs": refs, **listed}, list(pulls), QueueRules("owner"))
+    assert batch_row(turn, row, facts, list(pulls), open_prs=pulls, save=lambda: states.append(deepcopy(row))) is False
+    validate({"version": 1, "cursor": 0, "repositories": {"example": row}}, ["example"])
+    assert states[-1] == row and all(old != new for old, new in pairwise(states))
+    return turn
+
+
+def events(caplog):
+    return [json.loads(text.split("batch_event ")[1]) for text in caplog.messages]
+
+
+@pytest.mark.parametrize(("record", "read", "changed"), [
+    # A new run or attempt starts the wait again, whatever its state is.
+    ({}, {"ci_run_id": 8}, LATE),
+    ({}, {"ci_run_attempt": 2}, {**LATE, "run": [7, 2]}),
+    ({"run": [None, None]}, {}, {**LATE, "run": [7, 1]}),
+    *[({}, {"ci_run_id": 8, "ci_reason": QUEUED, **done}, LATE) for done in (
+        {"ci_state": "green"}, {"ci_state": "red"}, {"ci_run_conclusion": "failure"}, {"ci_run_conclusion": "startup_failure"})],
+    # The same run, or a read without it, does not.
+    ({}, {}, {}),
+    ({}, {"ci_run_id": None, "ci_run_attempt": None}, {}),
+    ({}, {"ci_run_attempt": None}, {}),
+    ({"run": [None, None]}, {"ci_run_id": None, "ci_run_attempt": None}, {}),
+    # The first state takes the start of the wait. Another one has the time of its read.
+    ({}, {"ci_reason": QUEUED}, {"progress": [QUEUED, 1]}),
+    ({}, {"blocking_reason": MISSING}, {"progress": [MISSING, 1]}),
+    ({"progress": [QUEUED, 30]}, {"ci_reason": QUEUED}, {}),
+    ({"progress": [QUEUED, 30]}, {"ci_reason": RUNNING, "blocking_reason": QUEUED}, {"progress": [RUNNING, 5000]}),
+    ({"progress": [QUEUED, 30]}, {"ci_reason": "CI_API_UNAVAILABLE"}, {}),
+    ({"progress": [QUEUED, 30]}, {"ci_run_id": 8, "ci_reason": QUEUED}, LATE),
+    # A run that ended has no state to note.
+    *[({"progress": [QUEUED, 30]}, {"ci_reason": RUNNING, **done}, {}) for done in (
+        {"ci_state": "green"}, {"ci_state": "red"}, {"ci_run_conclusion": "timed_out"}, {"ci_run_conclusion": "startup_failure"})],
+])
+def test_only_a_new_run_or_state_moves_the_wait(caplog, record, read, changed):
+    caplog.set_level(logging.INFO)
+    batch = {**BATCH, **record}
+    row = {"active": None, "parked": {}, "batch": deepcopy(batch), "serial_due": 5, "pending_splits": [[5]]}
+    turn = step_of(row, read)
+    assert row == {"active": None, "parked": {}, "batch": {**batch, **changed}, "serial_due": 5, "pending_splits": [[5]]}
+    assert (turn.ended, turn.summary["results"]) == (True, [{"pr": 9, "outcome": "retained", "reason": "BATCH_WAIT"}])
+    assert events(caplog) == ([] if "run" not in changed else [{
+        "event": "batch_ci_run", "repository": "example", "staging_pr": 9,
+        "ci_run_id": changed["run"][0], "ci_run_attempt": changed["run"][1]}])
+
+
+def test_the_wait_grows_while_no_new_run_comes():
+    row = {"active": None, "parked": {}, "batch": {**deepcopy(BATCH), "run": [None, None]}}
+    lost = {"ci_run_id": None, "ci_run_attempt": None, "ci_reason": MISSING}
+    for now, read in enumerate((lost, {}, lost, {}, {"ci_run_attempt": None}, {"ci_reason": RUNNING}, lost, {"ci_reason": RUNNING}), 100):
+        step_of(row, read, now=now)
+    assert (row["batch"]["run"], row["batch"]["progress"], stall_since(row["batch"])) == ([7, 1], [RUNNING, 105], 105)
+
+
+@pytest.mark.parametrize("read", [
+    {"pr_state": "merged"}, {"pr_state": "x"}, {"queue_hold": True}, {"head_sha": OTHER}, {"ok": False, "code": "EXAMPLE"},
+    {"pr_state": "closed"}, {"base_sha": OTHER}])
+def test_a_batch_that_an_earlier_rule_stops_gets_no_run(read):
+    row = {"active": None, "parked": {}, "batch": deepcopy(BATCH), "serial_due": 5, "pending_splits": [[5]]}
+    before = deepcopy(row)
+    step_of(row, {"ci_run_id": 8, "ci_reason": QUEUED, **read}, abort={"ok": False, "code": "EXAMPLE"})
+    assert row == before
+
+
+NOTE = {"1": [OTHER, 9, None, 1], "2": [OTHER, 9, None, 0]}
+SPLITS = {"pending_splits": [[1, 2], [3]], "suspects": NOTE}
+LANDED, WAITS = {"pr": 1, "outcome": "merged"}, {"pr": 1, "outcome": "retained", "reason": "X"}
+
+
+@pytest.mark.parametrize("batch", [None, BATCH], ids=["no-batch", "cleared"])
+@pytest.mark.parametrize(("row", "options", "left"), [
+    # Only one that landed or is not open is no suspect any more.
+    (SPLITS, {}, SPLITS),
+    (SPLITS, {"results": [WAITS]}, SPLITS),
+    (SPLITS, {"drafts": [1], "labels": {"1": ["gate/hold"], "2": [], "3": []}}, SPLITS),
+    ({**SPLITS, "parked": {"1": {"reason": "stuck", "head": OTHER, "run": [None, None], "review": [None, None]}}}, {}, None),
+    (SPLITS, {"results": [LANDED]}, {"pending_splits": [[2], [3]], "suspects": {"2": NOTE["2"]}}),
+    (SPLITS, {"pulls": (2, 3)}, {"pending_splits": [[2], [3]], "suspects": {"2": NOTE["2"]}}),
+    (SPLITS, {"pulls": (1, 2)}, {"pending_splits": [[1, 2]], "suspects": NOTE}),
+    (SPLITS, {"pulls": (3,)}, {"pending_splits": [[3]]}),
+    (SPLITS, {"pulls": (2,), "results": [LANDED]}, {"pending_splits": [[2]], "suspects": {"2": NOTE["2"]}}),
+    (SPLITS, {"pulls": ()}, {}),
+    ({"suspects": NOTE}, {"pulls": ()}, {"suspects": NOTE}),  # no group, so nothing to compare
+])
+def test_a_free_turn_forgets_only_the_suspects_that_left(batch, row, options, left):
+    fixed = {"active": None, "parked": {}, "batch": None}
+    options = {**options, "pulls": (*options.get("pulls", (1, 2, 3)), *((9,) if batch else ()))}
+    for batching in ("drain", "coalesce", *(("off",) if batch else ())):
+        now = {**fixed, **deepcopy(row), "batch": deepcopy(batch)}
+        assert step_of(now, {"pr_state": "closed"}, batching=batching, **options).ended is False
+        assert now == {**fixed, **(row if left is None else left)}
+
+
+@pytest.mark.parametrize(("options", "reason"), [
+    ({}, None), ({"pulls": (1, 3)}, "gone"), ({"drafts": [2]}, "draft"), ({"drafts": [1], "labels": {"2": []}}, None),
+    ({"labels": {"2": ["gate/hold"]}, "drafts": [2]}, "held"), ({"parked": "2"}, "parked"), ({"parked": "1"}, None)])
+def test_an_owed_turn_ends_when_its_owner_cannot_land(caplog, options, reason):
+    caplog.set_level(logging.INFO)
+    parked = {options.pop("parked", "3"): {"reason": "stuck", "head": OTHER, "run": [None, None], "review": [None, None]}}
+    row = {"active": None, "parked": parked, "serial_due": 2, "pending_splits": [[1]]}
+    step_of(row, **options)
+    assert row == {"active": None, "parked": parked, "pending_splits": [[1]], **({} if reason else {"serial_due": 2})}
+    assert events(caplog) == ([{"event": "serial_due_dropped", "repository": "example", "pr": 2, "reason": reason}] if reason else [])
+
+
+def test_the_clean_up_waits_for_a_free_turn():
+    row = {"active": ACTIVE, "parked": {}, **SPLITS, "serial_due": 5}
+    for batching in ("off", "coalesce", "drain"):
+        now = deepcopy(row)
+        step_of(now, batching=batching, pulls=())
+        assert now == row
+        now["batch"] = deepcopy(BATCH)  # it is cleared, and the active one has the turn
+        step_of(now, {"pr_state": "closed"}, batching=batching, pulls=(9,))
+        assert now == {**row, "batch": None}
+
+
+@pytest.mark.parametrize("row", [SPLITS, {"suspects": NOTE}, {"pending_splits": [[3]]}, {"pending_splits": []}, {}])
+def test_without_batching_the_suspects_are_removed(row):
+    now = {"active": None, "parked": {}, "serial_due": 5, **deepcopy(row)}
+    step_of(now, batching="off")
+    assert now == {"active": None, "parked": {}, "serial_due": 5}

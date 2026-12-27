@@ -104,7 +104,7 @@ with the usage message of `argparse` and no JSON.
       write.
 
 3. **Follow the batch** that the row records. The [step](queue-batch.md) keeps it, aborts it or
-   halts. When it keeps the batch or halts, steps 4 and 5 do nothing.
+   halts. In a free turn it [cleans up](queue-batch.md#the-clean-up). When it keeps the batch or halts, steps 4 and 5 do nothing.
 
 4. **Elect** the next active pull request, when the row has none. The
    [election](queue-election.md) reads the candidates, so the answers file needs their
