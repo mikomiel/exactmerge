@@ -49,7 +49,7 @@ returned) and for a `conflict` whose result was `PR_NOT_MERGEABLE`. The end of a
 
 `parked_changed` compares the record with a new answer. Do not call it for a reason in
 `HOLD_PARK_REASONS`: `author_hold`, `hold_labels_unknown` and the four Renovate holds. Only
-the end of the hold ends these parks. New CI or a new review does not.
+the [end of the hold](queue-holds.md) ends these parks. New CI or a new review does not.
 
 These words are used below:
 
