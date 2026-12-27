@@ -2,7 +2,8 @@
 
 While a batch is open, no other pull request of the repository gets a turn. The merge and the
 abort are the only writes of the step, always with the values of the record. When the turn is
-free, the step removes suspects that left the queue and an owed turn that nobody can take.
+free, the step removes suspects that left the queue and an owed turn that nobody can take. With
+``coalesce`` it then says which pull requests are ready to land together.
 ``docs/queue-batch.md`` has the rules.
 """
 
@@ -18,6 +19,7 @@ from .queue_evidence import TERMINAL_FAILURE_CONCLUSIONS
 from .queue_holds import forget_consent
 from .queue_order import ListingFacts
 from .queue_parks import observed_run
+from .queue_scan import scan_ready
 from .queue_state import SHA, note_progress, stall_since
 from .queue_turn import STOP_CODES, RepositoryTurn
 
@@ -245,10 +247,10 @@ def _clean_up(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, op
 
 def batch_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int], *,
               open_prs: Collection[int], save: Callable[[], None]) -> bool:
-    """Follow the batch of ``row``, or clean up when the turn is free. True for an integrity stop.
+    """Follow the batch of ``row``, or clean up and scan when the turn is free. True for an integrity stop.
 
     ``turn.ended`` is set when the batch stays or is merged, when a staging pull request is not the one of
-    the record, and when the branches could not be read.
+    the record, when the branches could not be read, and after a stop code.
     """
     batch = row.get("batch")
     if batch is None and turn.rules.batching == "off":
@@ -267,6 +269,10 @@ def batch_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, nu
         return _halt(turn, orphan, "BATCH_ORPHAN_UNTRUSTED")
     if batch is not None and _follow(turn, row, numbers, open_prs, save):
         return True
-    if not turn.ended and row["active"] is None:
-        _clean_up(turn, row, facts, open_prs, save)
-    return False
+    if turn.ended or row["active"] is not None:
+        return False
+    _clean_up(turn, row, facts, open_prs, save)
+    if turn.rules.batching != "coalesce":
+        return False
+    stop = scan_ready(turn, row, facts, _suspects(row), lambda: _drop_due(turn, row, save, "changes_requested"))
+    return stop is not None and _halt(turn, *stop)

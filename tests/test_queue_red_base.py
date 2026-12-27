@@ -119,8 +119,9 @@ def test_a_parked_recovery_is_read_only_beside_a_waiting_one():
 ], ids=["ready", "no-review", "ci-pending", "ci-failed", "change", "hold", "closed", "stale-failed", "conflict", "unread", "stop"])
 @pytest.mark.parametrize("active", [None, {"pr": 2, **ACTIVE}], ids=["free", "active"])
 def test_a_recovery_needs_the_same_evidence_as_on_a_green_base(read, active):
-    red, green = (run(answer, reads={2: read}, row={"active": active}, numbers=(2,))
-                  for answer in (RED, {"ok": False, "code": "RERUN_NOT_RED"}))
+    # On a green base 'coalesce' also scans for a batch, so the green side runs 'drain': the same election, no scan.
+    red, green = (run(answer, reads={2: read}, row={"active": active}, numbers=(2,), batching=batching)
+                  for answer, batching in ((RED, "coalesce"), ({"ok": False, "code": "RERUN_NOT_RED"}, "drain")))
     assert (red.turn.base_red, green.turn.base_red) == (True, False)
     for one in (red, green):
         one.row.pop("normal_streak", None)

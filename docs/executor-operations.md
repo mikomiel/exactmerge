@@ -29,8 +29,13 @@ wrapper answers `{"ok": false, "code": "OPERATION_NOT_OFFERED"}`.
 | `rerun_lost(repository, pull_request)` | Run the lost CI jobs of the pull request again, only for a proven loss on its head of now and within its own limit. Refuse a second rerun of the same run | For the result record and the log `run_id`, `head_sha`, `rerun_jobs` |
 | `rerun_lost_main(repository)` | Run the CI of the base branch head again, only for a proven loss and within its own limit | `settled`, `rerun_started`, and for the log `run_id`, `head_sha`, `basis`, `rerun_jobs` |
 | `review_attempt(repository, pull_request, inspected)` | Say what became of the last review of this pull request. `inspected` is the answer of `inspect`, unchanged. It starts no review | `recovery_action`, and for the log `review_error`, `review_error_detail` |
+| `inspect_batch_candidate(repository, pull_request)` | Read one pull request for a [batch](queue-batch.md#the-scan), at less cost than `inspect`. Its answer can leave out only what the scan does not read | The keys of `inspect` that the scan names, `head_sha` and `base_sha` |
 | `batch_abort(repository, pull_request, expected_branch, expected_head)` | Close the staging pull request of a [batch](queue-batch.md) and delete its branch, only at this branch and head. Prove that this queue made it. Refuse one that is merged | `branch_left`: `true` when the branch stays |
 | `batch_merge(repository, pull_request, expected_head, expected_base)` | Merge the staging pull request of a batch only at this head and base. See [below](#the-merge-of-a-batch) | `origin_main_sha`, `members_closed`, `member_branches_deleted`, `members_skipped`, `recovered`, `tree_tested` |
+
+In the answer of both reads, an absent `pr_state`, hold, `claim_error`, `mergeable`, `blocking_reason` or
+`refresh_first` counts as "no obstacle" for a batch. So give each obstacle that you know, and answer
+`ok` `false` when you could not read one. An absent review or CI result is never ready.
 
 A later release adds the operation that opens a batch. An adapter offers all batch writes or none.
 

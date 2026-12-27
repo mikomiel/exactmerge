@@ -3,7 +3,7 @@
 A batch lands several pull requests together through one staging pull request.
 `merge_guard/queue_batch.py` follows the `batch` that the [state](queue-state.md#batch-and-member)
 of a repository records. Only the [rehearsal](queue-rehearsal.md) runs it, and the interface can
-still change. The step merges a batch, but it opens none. The
+still change. The step merges or aborts a batch and says [who is ready](#the-scan) for the next one, but it opens none. The
 [batch preview](cli.md#the-batch-preview) is another function.
 
 **Do not use batching outside the rehearsal yet.** The rules that stop a member of a failed batch
@@ -17,7 +17,7 @@ from a merge on weak evidence are not here.
 | --- | --- |
 | `off` | The default. A recorded batch is followed |
 | `drain` | Also, a staging pull request without a record stops the queue |
-| `coalesce` | As `drain`. On a [red base branch](queue-election.md#a-red-base-branch) only a recovery gets a turn. A later release then opens batches |
+| `coalesce` | As `drain`. On a [red base branch](queue-election.md#a-red-base-branch) only a recovery gets a turn. In a free turn the [scan](#the-scan) runs. A later release then opens batches |
 
 ## The rules
 
@@ -30,7 +30,7 @@ request is elected, followed, refreshed, marked or merged. The status texts are 
 | [branches](queue-order.md#the-listing) that the listing cannot show | Halt with `BATCH_LISTING_UNREADABLE`, on the staging pull request or on number 0 |
 | no batch, and an active pull request | Nothing |
 | a staging pull request that does not have the number and the branch of the record | Halt with `BATCH_ORPHAN_UNTRUSTED` |
-| no batch | The [clean-up](#the-clean-up) |
+| no batch | The [clean-up](#the-clean-up), and with `coalesce` the [scan](#the-scan) |
 | a failed `inspect` of the staging pull request | Halt with its code |
 | `merged` | [Recover](#the-merge). With another head: halt with `BATCH_ORPHAN_UNTRUSTED` |
 | `closed` | Abort, to remove what is left |
@@ -97,6 +97,50 @@ It runs only in a free turn: no active pull request, and no batch or one that th
   it: it can come back, and its own narrow run is weak evidence.
 - With `off` and no batch, both are removed and `serial_due` stays.
 
+## The scan
+
+With `coalesce`, `merge_guard/queue_scan.py` runs after the clean-up. It says who is ready to land in one
+batch, and gives each other one a reason. It writes nothing on the forge. "Ready" is no permission: when a
+batch opens, the gate must check each member again.
+
+It reads at most 16 pull requests with `inspect_batch_candidate`, or with
+[`inspect`](executor-operations.md#what-each-operation-does) when the gate does not offer it. The one in
+`serial_due` is first, then the order of the queue. The first reason that fits counts:
+
+| Reason | The pull request |
+| --- | --- |
+| `suspect` | is in `pending_splits`. Only an owed one is read |
+| `draft`, `held`, `low_withheld`, `parked` | is a draft, has a hold, is low in a [deep queue](queue-order.md#pressure), or is parked. It is not read |
+| `not_read` | comes after the 16 reads |
+| `unreadable` | has a failed read, or a list or an object as `renovate_hold` or `claim_error`. Another unknown value of the two is no obstacle |
+| `not_open` | has a `pr_state` other than `open` |
+| `held` | has `queue_hold` or a [`renovate_hold`](queue-evidence.md#the-answer) |
+| `claim_invalid` | has one of the [four claim codes](queue-parks.md#early-release) |
+| `conflict` | has `mergeable` `false` |
+| `changes_requested` | has a requested change in `review_state`, `latest_delegated_review_state` or `blocking_reason` |
+| `refresh_first` | needs a refresh before its review |
+| `consent_stale` | has another head than its [consent](queue-holds.md#consent) |
+| `labels_unknown` | has no consent and a damaged `label_history`, or none when it is from Renovate |
+| `consent_missing` | has no consent, and `major` or `premerge` in `label_history` |
+| `not_approved` | has no [approval](queue-evidence.md#functions) |
+| `ci_not_green` | has no green CI. A successful run that is not `red` is enough, for example on an older base: the batch gets its own run |
+
+A failed read adds no result record. A stop code ends the pass, and there is no decision.
+`blocking_reason` `PR_REVIEW_CHANGES_REQUESTED` of the owed one removes `serial_due`. The election then
+reads the pull requests again.
+
+A pull request that the prepare step could not read has no turn and is not in the decision. Its result
+record says why.
+
+The [rehearsal](queue-rehearsal.md#the-output) shows the decision as `batch_decision`:
+
+- `ready`: the numbers in the order of the scan. `null` when the scan did not run.
+- `left_out`: each reason with its numbers.
+- `scan_cut`: `inspection_limit` when one was not read, else `null`.
+- `reason`: why no batch can open. `main_red`: on a red base branch no batch opens and nothing is read, also
+  for a recovery. `too_few_ready`: less than two. `base_unknown`: the listing does not show the base, and
+  the first base in the reads of the ready ones is absent or damaged. `null`: nothing here stops a batch.
+
 ## The abort
 
 `batch_abort` gets the number, the branch and the head of the record, never a value of a read.
@@ -111,9 +155,10 @@ the record stays.
 ## Results and log
 
 A code that a later pass cannot end alone is also in `error` of the summary. The log has
-`batch_halted` with the code, `batch_ci_run` with a new run, `serial_due_dropped` with the reason, and
-`batch_aborted` with the reason `closed`, `main_moved`, `base_mismatch`, `rebuild:CODE` or
-`merge_refused:CODE`. An abort that leaves the branch is a warning, because no later pass removes it.
+`batch_halted` with the code, `batch_ci_run` with a new run, `serial_due_dropped` with the reason (also
+`changes_requested`), and `batch_aborted` with the reason `closed`, `main_moved`, `base_mismatch`,
+`rebuild:CODE` or `merge_refused:CODE`. An abort that leaves the branch is a warning, because no later pass
+removes it.
 
 `batch_merged` has the lists of the answer. It is a warning with `tree_tested` `false`, and with
 `cleanup_incomplete`: the answer skips a member, or does not show that each one is closed and its branch deleted.

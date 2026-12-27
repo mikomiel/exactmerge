@@ -88,6 +88,8 @@ class OptionalOperations(Protocol):
 
     def review_attempt(self, repository: str, pull_request: int, inspected: Record) -> Record: ...
 
+    def inspect_batch_candidate(self, repository: str, pull_request: int) -> Record: ...
+
     def batch_abort(self, repository: str, pull_request: int, expected_branch: str,
                     expected_head: str) -> Record: ...
 
@@ -194,6 +196,9 @@ class CheckedOperations:
         if not isinstance(inspected, Mapping):
             raise _unusable_input("inspected")
         return self._record(OptionalOperations.review_attempt, key, number, inspected)
+
+    def inspect_batch_candidate(self, repository: str, pull_request: int) -> Record:
+        return self._record(OptionalOperations.inspect_batch_candidate, _repository(repository), _number(pull_request))
 
     def batch_abort(self, repository: str, pull_request: int, expected_branch: str,
                     expected_head: str) -> Record:

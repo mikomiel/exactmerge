@@ -38,7 +38,7 @@ from .queue_status import descriptions, publish
 from .queue_turn import BATCHING, RepositoryTurn, TurnRules
 
 _SECTIONS = ("inspect", "consent_preserved", "mark_candidate", "queue_status", "refresh", "rerun_lost",
-             "rerun_lost_main", "review_attempt", "batch_abort", "batch_merge")
+             "rerun_lost_main", "review_attempt", "inspect_batch_candidate", "batch_abort", "batch_merge")
 
 
 def publish_row(turn, row, facts, numbers, *, open_prs, save) -> bool:
@@ -90,6 +90,10 @@ class RecordedGate:
 
     def review_attempt(self, repository, pull_request, inspected):
         return self.answers.get("review_attempt", {}).get(
+            str(pull_request), {"ok": False, "code": NOT_OFFERED})
+
+    def inspect_batch_candidate(self, repository, pull_request):
+        return self.answers.get("inspect_batch_candidate", {}).get(
             str(pull_request), {"ok": False, "code": NOT_OFFERED})
 
     def consent_preserved(self, repository, pull_request, consented_head, expected_head, expected_base):
@@ -193,6 +197,8 @@ def _rehearse(args: argparse.Namespace, state: dict[str, Any], before: dict[str,
         stopped = any(step(turn, row, facts, ordered, open_prs=frozenset(numbers), save=save)
                       for step in STEPS)
     extra = {key: turn.summary[key] for key in ("elected", "error") if key in turn.summary}
+    if turn.batch_decision is not None:
+        extra["batch_decision"] = turn.batch_decision
     return {"from": args.source, "stopped": stopped, "results": turn.summary["results"], **extra,
             "operations": gate.operations, "messages": messages, "before": before, "after": row}
 

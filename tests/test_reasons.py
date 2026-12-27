@@ -56,6 +56,10 @@ NOT_A_CODE = {
     "batch_abort", "batch_aborted", "batch_ci_run", "batch_halted", "base_mismatch", "main_moved",
     "batch_merge", "batch_merged", "member_branches_deleted", "members_closed", "members_skipped",
     "merge_refused", "serial_due_dropped",
+    # The report of the batch scan, with the reasons that leave a pull request out: docs/queue-batch.md has them.
+    "base_unknown", "ci_not_green", "claim_invalid", "consent_missing", "consent_stale", "inspect_batch_candidate",
+    "inspection_limit", "labels_unknown", "low_withheld", "main_red", "not_approved", "not_open", "not_read", "refresh_first",
+    "too_few_ready",
     # A field of the queue state: docs/queue-state.md has it.
     "pending_splits",
     # Trusted-context check labels in `merge_guard/engine.py`.

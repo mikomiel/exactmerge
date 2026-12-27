@@ -43,6 +43,7 @@ Each section is optional and has the pull request number, as a text, as its key.
 - `rerun_lost` and `review_attempt` are [optional](executor-operations.md#what-each-operation-does). A number
   without an answer has the answer of an absent member. An offered `rerun_lost` is noted in
   `operations`.
+- `inspect_batch_candidate` is optional in the same way: a number without an answer is read from `inspect`.
 - Without the answer of `queue_status`, every status write is proven. Its head is the one of the
   description, else the recorded `head_sha` of `inspect`, else 40 zeros.
 - A recorded `queue_status` answer with `"ok": true` needs `published`. Its keys are numbers
@@ -66,6 +67,7 @@ One JSON object.
 | `results` | the result records, in the order they came |
 | `elected` | only after an election: a list with `{pr, tier}` ([readiness](queue-election.md#who-wins)) |
 | `error` | only after a [batch](queue-batch.md#results-and-log) halted with a code that a later pass cannot end alone |
+| `batch_decision` | only when the [batch scan](queue-batch.md#the-scan) made a decision: who is ready, and why each other one is not |
 | `operations` | the writes, each with `operation` and its arguments. `pr` is there for a write to one pull request |
 | `messages` | the log lines of the run, in order |
 | `before`, `after` | the row before and after the run |
@@ -108,8 +110,8 @@ with the usage message of `argparse` and no JSON.
       write.
 
 3. **Follow the batch** that the row records. The [step](queue-batch.md) keeps it, merges it, aborts it or
-   halts. In a free turn it [cleans up](queue-batch.md#the-clean-up). When it keeps or merges
-   the batch or halts, steps 4 and 5 do nothing.
+   halts. In a free turn it [cleans up](queue-batch.md#the-clean-up), and with `coalesce` it
+   [scans](queue-batch.md#the-scan). When it keeps or merges the batch or halts, steps 4 and 5 do nothing.
 
 4. **Elect** the next active pull request, when the row has none. The
    [election](queue-election.md) reads the candidates, so the answers file needs their
