@@ -9,7 +9,7 @@ nothing. No merge mode uses the queue yet, and the interface can still change.
 ```sh
 python3 -m merge_guard.queue_rehearsal --state PATH --repository NAME [...] --from NAME \
     --operator LOGIN --executor LOGIN --listing FILE --answers FILE \
-    [--marks-candidates] [--now SECONDS]
+    [--marks-candidates] [--batching off|coalesce|drain] [--now SECONDS]
 ```
 
 Name every repository of the [state file](queue-state.md) with `--repository`, and the row
@@ -18,7 +18,7 @@ to rehearse with `--from`. That name is the repository key of
 the [queue order](queue-order.md), and `--executor` is the account that the queue merges
 with. The listing is the answer of [`candidates`](queue-order.md#the-listing); `-` is
 standard input. `--marks-candidates` says that CI runs in full only on a marked merge
-candidate. `--now` is the time of the run; without it the clock gives it.
+candidate. `--batching` is the [batch option](queue-batch.md#the-option), `off` by default. `--now` is the time of the run; without it the clock gives it.
 
 ## The answers file
 
@@ -45,6 +45,8 @@ Each section is optional and has the pull request number, as a text, as its key.
 - A recorded `queue_status` answer with `"ok": true` needs `published`. Its keys are numbers
   of the descriptions, as text, and each value is `[SHA, text]` or `null`. Any other form
   counts as a failed call.
+- `batch_abort` has its answer by the number of the staging pull request. It is noted in
+  `operations`, but without an answer it is refused with `REHEARSAL_WRITE_REFUSED`.
 - `merge` and `refresh` are always refused with `REHEARSAL_WRITE_REFUSED`.
 
 The answers pass the same [checks](executor-operations.md#errors) as those of an adapter.
@@ -59,6 +61,7 @@ One JSON object.
 | `stopped` | `true` after an integrity stop |
 | `results` | the result records, in the order they came |
 | `elected` | only after an election: a list with `{pr, tier}` ([readiness](queue-election.md#who-wins)) |
+| `error` | only after a [batch](queue-batch.md#results-and-log) halted with a code that a later pass cannot end alone |
 | `operations` | the writes, each with `operation` and its arguments. `pr` is there for a write to one pull request |
 | `messages` | the log lines of the run, in order |
 | `before`, `after` | the row before and after the run |
@@ -99,28 +102,31 @@ with the usage message of `argparse` and no JSON.
       request is only removed from the list. Without the option, the list is emptied with no
       write.
 
-3. **Elect** the next active pull request, when the row has none. The
+3. **Follow the batch** that the row records. The [step](queue-batch.md) keeps it, aborts it or
+   halts. When it keeps the batch or halts, steps 4 and 5 do nothing.
+
+4. **Elect** the next active pull request, when the row has none. The
    [election](queue-election.md) reads the candidates, so the answers file needs their
    `inspect` answers. It can park, add result records and clear marks. After a stop code
    nothing is elected and the next steps do not run.
 
-4. **Follow** the active pull request, also one that step 3 elected. The step
+5. **Follow** the active pull request, also one that step 4 elected. The step
    [reads it](queue-active.md) and stops, waits or parks. For a failed run it can ask for a
    [rerun of lost CI](queue-active.md#lost-ci). When a refresh, a mark or a merge is next, the step
    keeps the active record and ends: the rehearsal does none of them yet. One run
    makes one election at most, so a park leaves the turn free until the next run.
 
-5. **Publish** the [queue status](queue-status.md) of the queued order, with the active
+6. **Publish** the [queue status](queue-status.md) of the queued order, with the active
    reason `-` and no eligible reasons. The order is made when step 2 starts. A pull request
    that step 2 gave no turn is not in it and keeps its published record. One that the
-   election could not read stays in the published order. One that step 3 or 4 found draft,
+   election could not read stays in the published order. One that step 4 or 5 found draft,
    closed or merged leaves it, but not one with a park that did not change. An integrity stop
-   in step 2, 3 or 4 skips this step. It adds no result record.
+   in step 2, 3, 4 or 5 skips this step. It adds no result record.
 
 ## Result records and stop codes
 
 A result record is `{pr, outcome, reason, code, claim_error, authority_integrity_failed}`.
-The last three are present only when they apply. Steps 3 and 4 can add `hold_reason`,
+The last three are present only when they apply. Steps 4 and 5 can add `hold_reason`,
 `comment_rereview` and the keys of `review_attempt` and `rerun_lost`. `code` is in a
 `RENOVATE_CONSENT_STALE` record, as the hold reason in upper case, and in a `PR_STUCK` record. A failed operation gives the `outcome`
 `retained`. Its `reason` is the code of an

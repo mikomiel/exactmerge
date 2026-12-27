@@ -169,3 +169,12 @@ def test_a_rerun_names_one_pull_request():
         with pytest.raises(Unusable, match="operations_input_unusable"):
             checked.rerun_lost(*bad)
     assert CheckedOperations(Gate()).rerun_lost("example", 1) == {"ok": False, "code": "OPERATION_NOT_OFFERED"}
+
+
+def test_batch_abort_checks_its_arguments():
+    call = ("example", 9, "mq/main/staging-1", HEAD)
+    gate = Gate(batch_abort=lambda *arguments: {"ok": True, "got": arguments})
+    assert CheckedOperations(gate).batch_abort(*call)["got"] == call
+    for position, bad in ((0, "A"), (1, 0), (2, ""), (2, None), (3, "x"), (3, None)):
+        with pytest.raises(Unusable, match="operations_input_unusable"):
+            CheckedOperations(gate).batch_abort(*call[:position], bad, *call[position + 1:])

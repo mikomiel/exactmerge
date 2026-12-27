@@ -25,7 +25,9 @@ from .operations import (
     OperationRefused,
     read_answer,
 )
+from .policy import Unusable
 from .queue_active import active_row
+from .queue_batch import batch_row
 from .queue_evidence import EvidenceRules
 from .queue_order import QueueRules, _read_listing, listing_facts, queue_row
 from .queue_prepare import prepare_row
@@ -33,10 +35,10 @@ from .queue_rerun import rerun_base_row
 from .queue_select import elect_row
 from .queue_state import SHA, QueueStateError, QueueStore, encoded_state
 from .queue_status import descriptions, publish
-from .queue_turn import RepositoryTurn, TurnRules
+from .queue_turn import BATCHING, RepositoryTurn, TurnRules
 
 _SECTIONS = ("inspect", "consent_preserved", "mark_candidate", "queue_status", "rerun_lost",
-             "rerun_lost_main", "review_attempt")
+             "rerun_lost_main", "review_attempt", "batch_abort")
 
 
 def publish_row(turn, row, facts, numbers, *, open_prs, save) -> bool:
@@ -50,7 +52,7 @@ def publish_row(turn, row, facts, numbers, *, open_prs, save) -> bool:
 
 #: The steps of one turn, in order. Each takes the arguments of ``prepare_row``.
 #: True stops the turn.
-STEPS = (rerun_base_row, prepare_row, elect_row, active_row, publish_row)
+STEPS = (rerun_base_row, prepare_row, batch_row, elect_row, active_row, publish_row)
 
 
 class RecordedGate:
@@ -96,6 +98,12 @@ class RecordedGate:
     def mark_candidate(self, repository, pull_request, candidate):
         self.operations.append({"operation": "mark_candidate", "pr": pull_request, "candidate": candidate})
         return self.answers.get("mark_candidate", {}).get(str(pull_request), {"ok": True})
+
+    def batch_abort(self, repository, pull_request, expected_branch, expected_head):
+        self.operations.append({"operation": "batch_abort", "pr": pull_request,
+                                "branch": expected_branch, "head": expected_head})
+        return self.answers.get("batch_abort", {}).get(
+            str(pull_request), {"ok": False, "code": "REHEARSAL_WRITE_REFUSED"})
 
     def queue_status(self, repository, descriptions, published):
         self.operations.append({"operation": "queue_status", "descriptions": dict(descriptions),
@@ -162,7 +170,7 @@ def _rehearse(args: argparse.Namespace, state: dict[str, Any], before: dict[str,
     gate = RecordedGate(answers)
     turn = RepositoryTurn(
         args.source, CheckedOperations(gate), time.time if args.now is None else lambda: args.now,
-        TurnRules(EvidenceRules(args.marks_candidates), executor_login=args.executor))
+        TurnRules(EvidenceRules(args.marks_candidates), executor_login=args.executor, batching=args.batching))
     # Renovate comes after the others inside each priority.
     ordered = sorted(numbers, key=lambda n: (facts.priorities[n], n in facts.renovate))
 
@@ -172,8 +180,8 @@ def _rehearse(args: argparse.Namespace, state: dict[str, Any], before: dict[str,
     with _captured_log() as messages:
         stopped = any(step(turn, row, facts, ordered, open_prs=frozenset(numbers), save=save)
                       for step in STEPS)
-    elected = {"elected": turn.summary["elected"]} if "elected" in turn.summary else {}
-    return {"from": args.source, "stopped": stopped, "results": turn.summary["results"], **elected,
+    extra = {key: turn.summary[key] for key in ("elected", "error") if key in turn.summary}
+    return {"from": args.source, "stopped": stopped, "results": turn.summary["results"], **extra,
             "operations": gate.operations, "messages": messages, "before": before, "after": row}
 
 
@@ -189,6 +197,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--answers", required=True, metavar="FILE")
     parser.add_argument("--marks-candidates", action="store_true",
                         help="CI runs in full only on a marked merge candidate")
+    parser.add_argument("--batching", choices=BATCHING, default="off",
+                        help="'drain' follows an open batch and opens none (default: off)")
     parser.add_argument("--now", type=float, metavar="SECONDS", help="default: the clock")
     args = parser.parse_args(argv)
     if args.source not in args.repository:
@@ -207,7 +217,8 @@ def main(argv: list[str] | None = None) -> int:
         before = copy.deepcopy(queue_row(state, args.source))
         try:
             report = _rehearse(args, state, before, listed, numbers, answers)
-        except RecursionError as exc:  # an answer value that is too deep to log
+        # An answer value that is too deep to log, or a batch write with no usable answer.
+        except (RecursionError, Unusable) as exc:
             raise AnswerUnusable from exc
     except (AnswerUnusable, QueueStateError, OSError, RecursionError) as exc:
         if isinstance(exc, AnswerUnusable):

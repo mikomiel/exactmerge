@@ -29,6 +29,16 @@ wrapper answers `{"ok": false, "code": "OPERATION_NOT_OFFERED"}`.
 | `rerun_lost(repository, pull_request)` | Run the lost CI jobs of the pull request again, only for a proven loss on its head of now and within its own limit. Refuse a second rerun of the same run | For the result record and the log `run_id`, `head_sha`, `rerun_jobs` |
 | `rerun_lost_main(repository)` | Run the CI of the base branch head again, only for a proven loss and within its own limit | `settled`, `rerun_started`, and for the log `run_id`, `head_sha`, `basis`, `rerun_jobs` |
 | `review_attempt(repository, pull_request, inspected)` | Say what became of the last review of this pull request. `inspected` is the answer of `inspect`, unchanged. It starts no review | `recovery_action`, and for the log `review_error`, `review_error_detail` |
+| `batch_abort(repository, pull_request, expected_branch, expected_head)` | Close the staging pull request of a [batch](queue-batch.md) and delete its branch, only at this branch and head. Prove that this queue made it. Refuse one that is merged | `branch_left`: `true` when the branch stays |
+
+A later release adds the operations that open and merge a batch. An adapter then offers all
+three batch writes or none.
+
+A refusal of `batch_abort` does not prove that nothing was written. The code says what is known:
+`EXPECTED_REFS_CHANGED` only for a batch that is merged. `BATCH_OWNERSHIP_UNPROVEN` for one that
+this queue did not make, or whose branch or head is not the expected one. This is also the code for
+a closed one when another writer moved the branch. For one that is already closed, remove what is
+left and answer `ok` `true`.
 
 The codes of both reruns are `RERUN_STARTED` (with `ok` `true`), `RERUN_NOT_RED`,
 `RERUN_RUN_ACTIVE`, `RERUN_NOT_LOST` and `RERUN_LIMIT_REACHED`. For `rerun_lost`, any answer but
@@ -45,7 +55,7 @@ counts as `None`.
 
 The repository key is a short name of the adapter, not `owner/name`. It has lower-case
 letters and digits, with single dots or with hyphens between them. The wrapper checks the
-key, each pull request number and each SHA argument. In `queue_status` it checks only the
+key, each pull request number, each SHA argument and that a branch is not empty. In `queue_status` it checks only the
 key and the numbers in `descriptions`: the adapter checks the heads, the texts and
 `published`.
 
