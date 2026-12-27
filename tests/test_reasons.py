@@ -46,7 +46,7 @@ NOT_A_CODE = {
     # The text for CI evidence that the gate could not decide: docs/queue-evidence.md has it.
     "ci_evidence_unknown",
     # Operations of the gate: docs/executor-operations.md has them.
-    "consent_preserved", "mark_candidate", "queue_status",
+    "consent_preserved", "mark_candidate", "queue_status", "rerun_lost_main",
     # Trusted-context check labels in `merge_guard/engine.py`.
     "event_not_allowed", "not_github_actions", "ref_mismatch",
     "ref_not_protected", "repository_mismatch", "workflow_ref_mismatch",

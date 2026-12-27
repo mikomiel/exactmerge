@@ -16,6 +16,7 @@ The listing is the answer of the [`candidates` operation](executor-operations.md
 | `labels` | number to list of label names, or `null` when they could not be read |
 | `drafts` | list of the numbers that are drafts |
 | `queue_label_events` | number to label name to the newest event, `{actor, added}` |
+| `main_head_sha` | SHA of the head of the base branch, 40 lower-case hex digits. Any other value counts as absent |
 
 A number is a text in the keys of an object. A Renovate pull request has a branch that
 starts with `renovate/` or the label `renovate`. A staging pull request has a branch that

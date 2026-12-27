@@ -21,6 +21,18 @@ order, and checks the answer. It does not check the authority to write: the adap
 | `mark_candidate(repository, pull_request, candidate)` | Set or clear the candidate mark | None defined |
 | `queue_status(repository, descriptions, published)` | Publish the descriptions ([queue status](queue-status.md)), which map a pull request number to `(description, head)`. The head is `None` for a text that is bound to no head | On success, `published` |
 
+A gate can also offer the members of `OptionalOperations`. For an absent member the
+wrapper answers `{"ok": false, "code": "OPERATION_NOT_OFFERED"}`.
+
+| Optional operation | It must | Result keys beside `ok` and `code` |
+| --- | --- | --- |
+| `rerun_lost_main(repository)` | Run the CI of the base branch head again, only for a proven loss and within its own limit | `settled`, `rerun_started`, and for the log `run_id`, `head_sha`, `basis`, `rerun_jobs` |
+
+The codes of `rerun_lost_main` are `RERUN_STARTED` (with `ok` `true`), `RERUN_NOT_RED`,
+`RERUN_RUN_ACTIVE`, `RERUN_NOT_LOST` and `RERUN_LIMIT_REACHED`. Set `settled` to `true` only
+for a refusal that stays true for this head. `rerun_started` and `rerun_jobs` are lists of
+job numbers. `rerun_started` names the jobs of a rerun that started before a refusal.
+
 In the answer of `queue_status`, `published` maps the pull request number as a string to a
 `[head, description]` pair, or to `None` for a write that is not proven. An absent key
 counts as `None`.
