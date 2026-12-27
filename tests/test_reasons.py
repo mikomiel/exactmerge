@@ -67,6 +67,8 @@ NOT_A_CODE = {
     "inspection_limit", "labels_unknown", "low_withheld", "main_red", "not_approved", "not_open", "not_read", "refresh_first",
     "solo_turn", "split_suspect_alone", "too_few_ready",
     "after_batch", "head_shas", "park_released", "refresh_ahead",
+    # Why a pull request gets no early review: docs/queue-review.md has them.
+    "claim_error", "head_unknown", "needs_full_run", "not_in_order", "not_mergeable",
     # A field of the queue state: docs/queue-state.md has it.
     "pending_splits",
     # Trusted-context check labels in `merge_guard/engine.py`.
