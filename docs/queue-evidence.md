@@ -17,7 +17,7 @@ or an object where a text is expected can raise `TypeError`.
 | `blocking_reason` | text or `null` | the first reason that stops a merge. See the codes below |
 | `ci_head_sha` | SHA | the head that the forge last gave to CI. Leave it out when it was not read. Only the [active one](queue-active.md#the-verdict) uses it, for a head without a run |
 | `ci_state` | text | `green`, `red`, `pending`, `unavailable` or `no_run` |
-| `ci_reason` | text or `null` | the reason of the CI verdict, also when another one blocks. Only `CI_BASE_STALE` is tested |
+| `ci_reason` | text or `null` | the reason of the CI verdict, also when another one blocks. These functions test only `CI_BASE_STALE`, and the [mark after a refresh](queue-active.md#the-mark) `CI_RUN_MISSING` |
 | `ci_run_conclusion` | text or `null` | the conclusion of the CI run |
 | `ci_accepted_profile` | text or `null` | the profile that the run of the head satisfied |
 | `ci_merge_profile` | text | the profile that a merge of this change needs |

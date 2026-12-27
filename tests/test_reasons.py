@@ -47,11 +47,14 @@ NOT_A_CODE = {
     "renovate_consent_missing", "review_execution_failed",
     # The text for CI evidence that the gate could not decide: docs/queue-evidence.md has it.
     "ci_evidence_unknown",
+    # A log text of the queue: CI that the gate could not read.
+    "ci_unavailable",
     # Operations of the gate: docs/executor-operations.md has them.
     "consent_preserved", "mark_candidate", "queue_status", "rerun_lost", "rerun_lost_main",
     "review_attempt",
     # Keys of its answer.
-    "recovery_action", "review_error", "review_error_detail", "head_sha", "rerun_jobs", "run_id",
+    "approval_basis", "reviewed_base_sha", "reviewed_head_sha", "recovery_action",
+    "review_error", "review_error_detail", "head_sha", "rerun_jobs", "run_id",
     # A write, log events and abort reasons of a batch: docs/queue-batch.md has them.
     "batch_abort", "batch_aborted", "batch_ci_run", "batch_halted", "base_mismatch", "main_moved",
     "batch_merge", "batch_merged", "member_branches_deleted", "members_closed", "members_skipped",

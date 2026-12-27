@@ -16,9 +16,9 @@ order, and checks the answer. It does not check the authority to write: the adap
 | `candidates(repository)` | List the pull requests to consider | `pull_requests`, and the keys of [the queue order](queue-order.md#the-listing) |
 | `inspect(repository, pull_request)` | Read one pull request. After a write the read must be fresh | `pr_state`, `head_sha`, `base_sha`, and the keys of the [CI evidence](queue-evidence.md#the-answer), of [an election](queue-election.md#what-it-reads) and of [the active one](queue-active.md#what-it-reads) |
 | `consent_preserved(repository, pull_request, consented_head, expected_head, expected_base)` | Say whether the consent for `consented_head` still covers this head and base. It returns a `bool`, and only `True` counts | None |
-| `merge(repository, pull_request, expected_head, expected_base)` | Merge only at this head and base, or refuse | None defined |
+| `merge(repository, pull_request, expected_head, expected_base)` | Merge only at this head and base, or refuse. See [below](#a-mark-and-a-merge) | On a refusal, `hold_reason` |
 | `refresh(repository, pull_request, expected_head, expected_base)` | Add this base to the branch only at this head, or refuse. See [below](#a-refresh) | On success, `head_sha` |
-| `mark_candidate(repository, pull_request, candidate)` | Set or clear the candidate mark | None defined |
+| `mark_candidate(repository, pull_request, candidate)` | Set or clear the candidate mark | On success, `changed`: `true` only when this call changed the mark |
 | `queue_status(repository, descriptions, published)` | Publish the descriptions ([queue status](queue-status.md)), which map a pull request number to `(description, head)`. The head is `None` for a text that is bound to no head | On success, `published` |
 
 A gate can also offer the members of `OptionalOperations`. For an absent member the
@@ -82,6 +82,19 @@ queue moves no consent then, and the next pass reads the head again.
 | `PR_ALREADY_IN_BASE` | the head adds nothing to the base. The pull request is parked |
 | another `PR_REFRESH_` code | only that the refresh is not proven. The queue [waits, with a limit](queue-active.md#before-a-write) |
 | another code or an error | nothing about the branch |
+
+### A mark and a merge
+
+The queue gives no permission to merge. `merge` must check the approval, the CI, the holds, the head and the base again,
+under its own lock. The queue read them before, and they can change. It must also refuse a pull request that is not
+open or is a draft, and one that adds nothing to its base: the queue checks `pr_state` and `adds_nothing` only in its first read.
+
+Answer `ok` `true` only for a merge that is proven. The queue then forgets the pull request. When the merge
+[found a hold](queue-parks.md#result-of-a-pass-to-park-reason), answer `PR_QUEUE_HOLD`, or `PR_RENOVATE_HOLD` with its
+`hold_reason`. After any other refusal or error, the queue reads the pull request again in a later pass. It can then call
+`merge` again, so a second request must not merge a second time.
+
+A mark starts a full CI run. Give `changed` for each successful mark: without it, the wait for that run does not start again.
 
 The codes of both reruns are `RERUN_STARTED` (with `ok` `true`), `RERUN_NOT_RED`,
 `RERUN_RUN_ACTIVE`, `RERUN_NOT_LOST` and `RERUN_LIMIT_REACHED`. For `rerun_lost`, any answer but

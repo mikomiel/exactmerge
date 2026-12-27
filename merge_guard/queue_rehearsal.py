@@ -37,7 +37,7 @@ from .queue_state import SHA, QueueStateError, QueueStore, encoded_state
 from .queue_status import descriptions, publish
 from .queue_turn import BATCHING, RepositoryTurn, TurnRules
 
-_SECTIONS = ("inspect", "consent_preserved", "mark_candidate", "queue_status", "refresh", "rerun_lost",
+_SECTIONS = ("inspect", "consent_preserved", "mark_candidate", "merge", "queue_status", "refresh", "rerun_lost",
              "rerun_lost_main", "review_attempt", "inspect_batch_candidate", "batch_abort", "batch_merge")
 
 
@@ -86,7 +86,10 @@ class RecordedGate:
         return answer
 
     def inspect(self, repository, pull_request):
-        return self._read("inspect", pull_request)
+        answer = self._read("inspect", pull_request)
+        if isinstance(answer, list) and answer:  # one answer for each read, and the last one repeats
+            return answer.pop(0) if len(answer) > 1 else answer[0]
+        return answer
 
     def review_attempt(self, repository, pull_request, inspected):
         return self.answers.get("review_attempt", {}).get(
@@ -101,7 +104,7 @@ class RecordedGate:
 
     def mark_candidate(self, repository, pull_request, candidate):
         self.operations.append({"operation": "mark_candidate", "pr": pull_request, "candidate": candidate})
-        return self.answers.get("mark_candidate", {}).get(str(pull_request), {"ok": True})
+        return self.answers.get("mark_candidate", {}).get(str(pull_request), {"ok": True, "changed": True})
 
     def batch_abort(self, repository, pull_request, expected_branch, expected_head):
         self.operations.append({"operation": "batch_abort", "pr": pull_request,
@@ -139,20 +142,25 @@ class RecordedGate:
 
     def _head(self, number: int, head: str | None) -> str:
         recorded = self.answers.get("inspect", {}).get(str(number))
+        if isinstance(recorded, list) and recorded:
+            recorded = recorded[0]  # what the next read would show
         if head is None and isinstance(recorded, dict):
             head = recorded.get("head_sha")
         return head if isinstance(head, str) and SHA.fullmatch(head) else "0" * 40
 
-    def merge(self, repository, pull_request, expected_head, expected_base):
-        raise OperationRefused("REHEARSAL_WRITE_REFUSED")
-
-    def refresh(self, repository, pull_request, expected_head, expected_base):
-        self.operations.append({"operation": "refresh", "pr": pull_request,
+    def _write(self, operation: str, pull_request: int, expected_head: str, expected_base: str) -> Any:
+        self.operations.append({"operation": operation, "pr": pull_request,
                                 "expected_head": expected_head, "expected_base": expected_base})
-        answer = self.answers.get("refresh", {}).get(str(pull_request))
+        answer = self.answers.get(operation, {}).get(str(pull_request))
         if answer is None:
             raise OperationRefused("REHEARSAL_WRITE_REFUSED")
         return answer
+
+    def merge(self, repository, pull_request, expected_head, expected_base):
+        return self._write("merge", pull_request, expected_head, expected_base)
+
+    def refresh(self, repository, pull_request, expected_head, expected_base):
+        return self._write("refresh", pull_request, expected_head, expected_base)
 
 
 @contextmanager
@@ -186,7 +194,8 @@ def _rehearse(args: argparse.Namespace, state: dict[str, Any], before: dict[str,
     gate = RecordedGate(answers)
     turn = RepositoryTurn(
         args.source, CheckedOperations(gate), time.time if args.now is None else lambda: args.now,
-        TurnRules(EvidenceRules(args.marks_candidates), executor_login=args.executor, batching=args.batching))
+        TurnRules(EvidenceRules(args.marks_candidates), executor_login=args.executor, batching=args.batching),
+        sleep=lambda _: None)
     # Renovate comes after the others inside each priority.
     ordered = sorted(numbers, key=lambda n: (facts.priorities[n], n in facts.renovate))
 
