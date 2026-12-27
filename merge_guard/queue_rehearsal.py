@@ -210,7 +210,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--marks-candidates", action="store_true",
                         help="CI runs in full only on a marked merge candidate")
     parser.add_argument("--batching", choices=BATCHING, default="off",
-                        help="'drain' follows an open batch and opens none (default: off)")
+                        help="each value follows a recorded batch; see docs/queue-batch.md (default: off)")
     parser.add_argument("--recovery-label", metavar="NAME",
                         help="marks what can merge into a red base branch (default: none)")
     parser.add_argument("--now", type=float, metavar="SECONDS", help="default: the clock")

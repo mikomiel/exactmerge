@@ -102,8 +102,9 @@ It runs only in a free turn: no active pull request, and no batch or one that th
 `batch_abort` gets the number, the branch and the head of the record, never a value of a read.
 Only `ok` `true` clears the record. Then the turn goes on in the same run.
 
-A refusal keeps the record and halts with its code. `BATCH_OWNERSHIP_UNPROVEN` halts with
-`BATCH_ORPHAN_UNTRUSTED`, but it clears the record of a `closed` one: the branch belongs to another
+A refusal keeps the record and halts. The code of the halt is the code of the refusal, or
+`BATCH_ORPHAN_UNTRUSTED` for `BATCH_OWNERSHIP_UNPROVEN`. One refusal is different: `BATCH_OWNERSHIP_UNPROVEN`
+for a `closed` one does not halt. It clears the record and the turn goes on, because the branch belongs to another
 writer. After any other error of `batch_abort` or `batch_merge` the outcome is unknown: the pass ends and
 the record stays.
 

@@ -6,7 +6,7 @@ mode uses it yet, and the interface can still change. The step can [refresh](#th
 branch and ask the gate to [run lost CI again](#lost-ci). It marks and merges nothing: when one of
 these is next, it keeps the active record and ends.
 
-It does nothing while the row has a `batch`, or when the listing cannot show the
+It does nothing after an earlier step ended the turn, while the row has a `batch`, or when the listing cannot show the
 [branches](queue-order.md#the-listing). Then the active record stays as it is, and its times go
 on. So no later refresh, mark or merge can follow in that pass.
 
