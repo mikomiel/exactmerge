@@ -43,6 +43,14 @@ Otherwise the pull request is normal, and it is listed as unverified (no usable 
 untrusted (another account). A pull request that has `queue/normal` or `queue/low` too is
 in neither list, because `queue/high` does not count there.
 
+## The recovery label
+
+The recovery label marks a pull request that repairs a [red base branch](queue-election.md#a-red-base-branch).
+Its name is `recovery_label` of the queue rules. It has no default, and without a name no pull
+request is a recovery. As for `queue/high`, the label counts only when its newest event is an add
+by the operator, so `queue_label_events` must have the events of both labels. An absent or damaged
+event is no proof. The label does not change the priority in this order.
+
 ## Holds
 
 | Reason | Cause |

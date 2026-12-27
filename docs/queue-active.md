@@ -10,6 +10,11 @@ It does nothing while the row has a `batch`, or when the listing cannot show the
 [branches](queue-order.md#the-listing). Then the active record stays as it is, and its times go
 on. So no later refresh, mark or merge can follow in that pass.
 
+While only a [recovery](queue-election.md#a-red-base-branch) can have the turn, any other active
+pull request loses it without a read. The step tries one time to clear the candidate mark, and a
+failed clear is only logged. The pull request keeps its place in the queue with no park and no
+result record. The next run can elect a recovery.
+
 ## What it reads
 
 The keys of the [CI evidence](queue-evidence.md#the-answer) and the

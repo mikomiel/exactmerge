@@ -9,7 +9,8 @@ nothing. No merge mode uses the queue yet, and the interface can still change.
 ```sh
 python3 -m merge_guard.queue_rehearsal --state PATH --repository NAME [...] --from NAME \
     --operator LOGIN --executor LOGIN --listing FILE --answers FILE \
-    [--marks-candidates] [--batching off|coalesce|drain] [--now SECONDS]
+    [--marks-candidates] [--batching off|coalesce|drain] \
+    [--recovery-label NAME] [--now SECONDS]
 ```
 
 Name every repository of the [state file](queue-state.md) with `--repository`, and the row
@@ -18,7 +19,9 @@ to rehearse with `--from`. That name is the repository key of
 the [queue order](queue-order.md), and `--executor` is the account that the queue merges
 with. The listing is the answer of [`candidates`](queue-order.md#the-listing); `-` is
 standard input. `--marks-candidates` says that CI runs in full only on a marked merge
-candidate. `--batching` is the [batch option](queue-batch.md#the-option), `off` by default. `--now` is the time of the run; without it the clock gives it.
+candidate. `--batching` is the [batch option](queue-batch.md#the-option), `off` by default.
+`--recovery-label` names the [recovery label](queue-order.md#the-recovery-label); without it there
+is none. `--now` is the time of the run; without it the clock gives it.
 
 ## The answers file
 
@@ -85,7 +88,8 @@ with the usage message of `argparse` and no JSON.
    head removes an old entry. An error or an absent member changes nothing. Only
    `RERUN_NOT_RED` stops the next question. Without a usable `main_head_sha`, the step asks
    and stores nothing. Each answer and each error is only logged: the step adds no result
-   record and does not stop the turn. An absent member is silent.
+   record and does not stop the turn. An absent member is silent. An answer can show a
+   [red base branch](queue-election.md#a-red-base-branch), which limits steps 4 and 5.
 
 2. **Prepare** the row from the listing. The [staging](queue-election.md#staging) pull
    requests leave the turn first. Then, in this order:

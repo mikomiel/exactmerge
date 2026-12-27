@@ -73,9 +73,10 @@ class RepositoryTurn:
     ``queued`` is the order of the next selection, or None before the row is prepared.
     ``skipped`` are the pull requests with no turn in this pass, because no read proved their head.
     ``election`` is set only in the turn that made the active record.
-    ``ended`` is set when a batch owns the turn: nothing is elected or followed, but the texts
-    are still published. It is not an integrity stop.
+    ``ended`` is set when a batch owns the turn, or a red base branch leaves nobody to elect:
+    nothing is elected or followed, but the texts are still published. It is not an integrity stop.
     ``refreshed`` says that the one refresh of the turn was asked for, whatever came of it.
+    ``base_red`` is set when the CI of the base branch is known to have failed.
     """
 
     name: str
@@ -88,6 +89,12 @@ class RepositoryTurn:
     election: Election | None = None
     ended: bool = False
     refreshed: bool = False
+    base_red: bool = False
+
+    @property
+    def recovery_only(self) -> bool:
+        """Whether only a pull request that repairs the base branch can get a turn."""
+        return self.base_red and self.rules.batching == "coalesce"
 
     def inspect(self, pull_request: int) -> dict[str, Any]:
         """The answer of ``inspect``. A read that raised has ``ok`` false and its code."""

@@ -37,7 +37,11 @@ HOLD_LABELS_UNKNOWN = "hold_labels_unknown"
 
 @dataclass(frozen=True)
 class QueueRules:
-    """The names and limits of one queue. ``operator_login`` may raise a priority to high."""
+    """The names and limits of one queue.
+
+    ``operator_login`` may raise a priority to high, and mark what repairs a red base branch
+    with ``recovery_label``. Without that label nothing is marked.
+    """
 
     operator_login: str
     hold_label: str = "gate/hold"
@@ -50,6 +54,7 @@ class QueueRules:
     renovate_slot_every: int = 3
     low_slot_every: int = 5
     ticket_slot_every: int = 3
+    recovery_label: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.operator_login, str) or not self.operator_login:
@@ -75,6 +80,8 @@ class ListingFacts:
     staging: Mapping[int, str] | None = None
     #: Those of ``renovate`` whose head branch is from Renovate. The label alone is not enough.
     renovate_branches: Collection[int] = frozenset()
+    #: Those that the operator marked with the recovery label.
+    recovery: Collection[int] = frozenset()
 
 
 def _labels(listed: Mapping[str, Any], number: int) -> set[str]:
@@ -107,6 +114,23 @@ def _unread_labels(listed: Mapping[str, Any], numbers: set[int]) -> set[int]:
             or not all(isinstance(name, str) for name in names)}
 
 
+def _added_by_operator(listed: Mapping[str, Any], number: int, label: str, rules: QueueRules) -> bool | None:
+    """Whether the operator made the newest event of ``label``, an add. None without a usable add."""
+    events = listed.get("queue_label_events")
+    newest = events.get(str(number)) if isinstance(events, dict) else None
+    event = newest.get(label) if isinstance(newest, dict) else None
+    if (not isinstance(event, dict) or not isinstance(event.get("actor"), str)
+            or event.get("added") is not True):
+        return None
+    return event["actor"].lower() == rules.operator_login.lower()
+
+
+def _recovery(listed: Mapping[str, Any], numbers: list[int], rules: QueueRules) -> set[int]:
+    label = rules.recovery_label
+    return {number for number in numbers if label and label in _labels(listed, number)
+            and _added_by_operator(listed, number, label, rules) is True}
+
+
 def _priorities(listed: Mapping[str, Any], numbers: list[int],
                 rules: QueueRules) -> tuple[dict[int, int], list[int], list[int]]:
     """Each rank, the high labels left unverified and those that another account added.
@@ -116,8 +140,6 @@ def _priorities(listed: Mapping[str, Any], numbers: list[int],
     """
     by_label = {rules.high_label: PRIORITY_HIGH, rules.normal_label: PRIORITY_NORMAL,
                 rules.low_label: PRIORITY_LOW}
-    events = listed.get("queue_label_events")
-    events = events if isinstance(events, dict) else {}
     ranks: dict[int, int] = {}
     unverified: list[int] = []
     untrusted: list[int] = []
@@ -125,14 +147,9 @@ def _priorities(listed: Mapping[str, Any], numbers: list[int],
         rank = max((by_label[name] for name in _labels(listed, number) if name in by_label),
                    default=PRIORITY_NORMAL)
         if rank == PRIORITY_HIGH:
-            newest = events.get(str(number))
-            event = newest.get(rules.high_label) if isinstance(newest, dict) else None
-            if (not isinstance(event, dict) or not isinstance(event.get("actor"), str)
-                    or event.get("added") is not True):
-                unverified.append(number)
-                rank = PRIORITY_NORMAL
-            elif event["actor"].lower() != rules.operator_login.lower():
-                untrusted.append(number)
+            proof = _added_by_operator(listed, number, rules.high_label, rules)
+            if proof is not True:
+                (unverified if proof is None else untrusted).append(number)
                 rank = PRIORITY_NORMAL
         ranks[number] = rank
     return ranks, unverified, untrusted
@@ -166,7 +183,8 @@ def listing_facts(listed: Mapping[str, Any], numbers: list[int], rules: QueueRul
     head = listed.get("main_head_sha")
     return ListingFacts(renovate, drafts, renovate_holds, holds, *_priorities(listed, numbers, rules), rules,
                         head if isinstance(head, str) and SHA.fullmatch(head) else None,
-                        staging=_staging_branches(listed), renovate_branches=branches)
+                        staging=_staging_branches(listed), renovate_branches=branches,
+                        recovery=_recovery(listed, numbers, rules))
 
 
 def queue_row(state: dict[str, Any], name: str) -> dict[str, Any]:

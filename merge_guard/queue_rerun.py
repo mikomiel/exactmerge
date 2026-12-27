@@ -1,8 +1,8 @@
 """Ask the gate to run lost CI again: the step for the base branch, and one pull request.
 
-The gate reads the head, proves the loss and owns the limit. The queue only remembers in the
-row that a head of the base branch needs no more asking. ``docs/queue-rehearsal.md`` and
-``docs/queue-active.md`` have the rules.
+The gate reads the head, proves the loss and owns the limit. The queue remembers in the row
+that a head of the base branch needs no more asking, and in the turn that this branch is red.
+``docs/queue-rehearsal.md`` and ``docs/queue-active.md`` have the rules.
 """
 
 from __future__ import annotations
@@ -21,6 +21,8 @@ LOGGER = logging.getLogger(__name__)
 #: Refusals that are normal: a debug line, or an info line, and no warning.
 _QUIET = frozenset({"RERUN_NOT_RED", "RERUN_RUN_ACTIVE"})
 _DECLINED = frozenset({"RERUN_NOT_LOST", "RERUN_LIMIT_REACHED"})
+#: The CI of the base branch failed. ``RERUN_STARTED`` too: the new run has no result yet.
+_RED = _DECLINED | {"RERUN_STARTED"}
 
 
 def _job_ids(jobs: Any) -> str:
@@ -57,6 +59,7 @@ def rerun_base_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFact
     if turn.summary["authority_integrity_failed"]:
         return True
     head, checked = facts.main_head_sha, row.get("main_rerun_checked")
+    turn.base_red = head is not None and checked == [head, "RERUN_LIMIT_REACHED"]
     # A green head stays green. A head at the rerun limit is asked again: a person can repair it.
     if head is not None and checked == [head, "RERUN_NOT_RED"]:
         LOGGER.debug("automerge: %s main lost-job rerun skipped (green on %s)", turn.name, head[:12])
@@ -71,6 +74,7 @@ def rerun_base_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFact
     code = answer.get("code") if isinstance(answer.get("code"), str) else "-"
     if code == NOT_OFFERED:
         return False
+    turn.base_red |= code in _RED
     refused = answer.get("ok") is not True
     if not refused and code == "RERUN_STARTED":
         basis = answer.get("basis") if isinstance(answer.get("basis"), str) else "-"
@@ -90,6 +94,7 @@ def rerun_base_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFact
         return False
     if (refused and not answer.get("rerun_started") and answer.get("settled") is True
             and code in MAIN_RERUN_SETTLED):
+        turn.base_red = code in _RED  # a proven green answer ends a stored limit
         if checked != [head, code]:
             row["main_rerun_checked"] = [head, code]
             save()

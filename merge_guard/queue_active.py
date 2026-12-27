@@ -325,12 +325,17 @@ def active_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, n
     """Read the active pull request and stop, park, refresh or keep it. True for an integrity stop.
 
     Beside a batch, after the turn ended, or when the listing cannot show which are staging,
-    it does nothing.
+    it does nothing. With ``turn.recovery_only`` a pull request that is no recovery loses the turn.
     """
     active = row["active"]
     if turn.ended or active is None or row.get("batch") is not None or facts.staging is None:
         return False
     pr = active["pr"]
+    if turn.recovery_only and pr not in facts.recovery:  # it keeps its place in the queue
+        clear_candidate(turn, pr)
+        row["active"] = None
+        save()
+        return False
     if turn.election is not None:
         inspected = turn.election.inspected  # the record is from this read
     else:

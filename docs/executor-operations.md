@@ -64,6 +64,8 @@ The codes of both reruns are `RERUN_STARTED` (with `ok` `true`), `RERUN_NOT_RED`
 `RERUN_STARTED` [parks the pull request](queue-active.md#lost-ci). For `rerun_lost_main`, set `settled` to `true` only
 for a refusal that stays true for this head. `rerun_started` and `rerun_jobs` are lists of
 job numbers. `rerun_started` names the jobs of a rerun that started before a refusal.
+`RERUN_STARTED`, `RERUN_NOT_LOST` and `RERUN_LIMIT_REACHED` say that the base branch is
+[red](queue-election.md#a-red-base-branch): give them only for a run of its head that failed.
 
 Set `recovery_action` to `operator` only for a review that ended without a result and that
 only a person can start again. Any other value [parks nothing](queue-election.md#requested-changes).
