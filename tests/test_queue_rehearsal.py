@@ -137,6 +137,18 @@ def test_the_command_elects(tmp_path, capsys):
     assert (report["results"], report["after"]["parked"]) == ([], {})
 
 
+def test_the_command_follows_the_active_one(tmp_path, capsys):
+    active = {"pr": 1, "head": "b" * 40, "base": "c" * 40, "run": [None, None], "wait_since": 1}
+    answers = {"ok": True, "inspect": {"1": {"ok": True, "head_sha": "b" * 40, "base_sha": "c" * 40, "queue_hold": True}}}
+    report = run(tmp_path, capsys, answers, {**LISTING, "head_refs": {}}, {"active": active, "parked": {}})[1]
+    assert (report["after"]["active"], report["after"]["parked"]["1"]["reason"]) == (None, "author_hold")
+    assert report["operations"][0]["descriptions"]["1"][0].startswith("queue=parked reason=author_hold")
+    del answers["inspect"]["1"]["queue_hold"]
+    answers["inspect"]["1"]["adds_nothing"] = True  # elected and parked in one run
+    report = run(tmp_path, capsys, answers, {**LISTING, "head_refs": {}}, {"active": None, "parked": {}})[1]
+    assert report["elected"] and report["after"]["parked"]["1"]["reason"] == "already_in_base"
+
+
 def test_the_published_order_is_the_one_from_before_the_step(tmp_path, capsys, monkeypatch):
     def use_up_a_slot(turn, row, facts, numbers, **_):
         row["agent_streak"] = 99  # a new order would now put the Renovate pull request first
