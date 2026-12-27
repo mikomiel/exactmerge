@@ -37,6 +37,8 @@ Each section is optional and has the pull request number, as a text, as its key.
 - The section `rerun_lost_main` is one answer for the repository too. Without it the
   [optional member](executor-operations.md#what-each-operation-does) is not offered, and
   `operations` has no entry for it.
+- `review_attempt` is [optional](executor-operations.md#what-each-operation-does). A number
+  without an answer has the answer of an absent member.
 - Without a `queue_status` answer, every status write is proven. Its head is the one of the
   description, else the recorded `head_sha` of `inspect`, else 40 zeros.
 - A recorded `queue_status` answer with `"ok": true` needs `published`. Its keys are numbers
@@ -55,6 +57,7 @@ One JSON object.
 | `from` | the row |
 | `stopped` | `true` after an integrity stop |
 | `results` | the result records, in the order they came |
+| `elected` | only after an election: a list with `{pr, tier}` ([readiness](queue-election.md#who-wins)) |
 | `operations` | the writes, each with `operation` and its arguments. `pr` is there for a write to one pull request |
 | `messages` | the log lines of the run, in order |
 | `before`, `after` | the row before and after the run |
@@ -79,7 +82,8 @@ with the usage message of `argparse` and no JSON.
    and stores nothing. Each answer and each error is only logged: the step adds no result
    record and does not stop the turn. An absent member is silent.
 
-2. **Prepare** the row from the listing, in this order:
+2. **Prepare** the row from the listing. The [staging](queue-election.md#staging) pull
+   requests leave the turn first. Then, in this order:
    1. Warn when a held or consented Renovate pull request left the listing and was merged
       outside the queue. Its consent is removed.
    2. Drop the parks of pull requests that left the listing.
@@ -87,20 +91,30 @@ with the usage message of `argparse` and no JSON.
    4. Change `ci_failed` to `renovate_ci_failed` for a Renovate pull request.
    5. Remove an active record whose pull request left the listing.
    6. Apply the [holds and consents](queue-holds.md). This step can add result records.
-      After a stop code, step 2.7 and the publish step do not run.
+      After a stop code, step 2.7 and the next steps do not run.
    7. With `--marks-candidates`, clear the candidate marks that wait in `clear_candidates`.
-      A failed clear waits for the next run. A closed or active pull request is only
-      removed from the list. Without the option, the list is emptied with no write.
+      A failed clear stays in the list. When the election runs, it tries that clear once
+      more in the same run. Then the clear waits for the next run. A closed or active pull
+      request is only removed from the list. Without the option, the list is emptied with no
+      write.
 
-3. **Publish** the [queue status](queue-status.md) of the queued order, with the active
-   reason `-` and no eligible reasons. The order is made when step 2 starts, without the
-   pull requests with no turn in this pass. Those keep their published record. An integrity
-   stop in step 2 skips it. This step adds no result record.
+3. **Elect** the next active pull request, when the row has none. The
+   [election](queue-election.md) reads the candidates, so the answers file needs their
+   `inspect` answers. It can park, add result records and clear marks. After a stop code
+   nothing is elected and the publish step does not run.
+
+4. **Publish** the [queue status](queue-status.md) of the queued order, with the active
+   reason `-` and no eligible reasons. The order is made when step 2 starts. A pull request
+   that step 2 gave no turn is not in it and keeps its published record. One that the
+   election could not read stays in the published order. One that the election found draft,
+   closed or merged leaves it, but not one with a park that did not change. An integrity stop
+   in step 2 or 3 skips this step. It adds no result record.
 
 ## Result records and stop codes
 
 A result record is `{pr, outcome, reason, code, claim_error, authority_integrity_failed}`.
-The last three are present only when they apply. `code` is in a `RENOVATE_CONSENT_STALE`
+The last three are present only when they apply. An election can add `hold_reason`,
+`comment_rereview` and the keys of `review_attempt`. `code` is in a `RENOVATE_CONSENT_STALE`
 record: the hold reason in upper case. A failed operation gives the `outcome`
 `retained`. Its `reason` is the code of an
 [`OperationRefused`](executor-operations.md#errors), else `CANDIDATE_ERROR:` and the type

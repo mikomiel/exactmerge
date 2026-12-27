@@ -110,11 +110,31 @@ def test_one_with_no_turn_keeps_its_published_record(tmp_path, capsys):
     old = ["a" * 40, "queue=eligible reason=- owner=queue pos=2"]
     row = {"active": None, "parked": {}, "consented": {"2": ["a" * 40, "renovate_major"]}, "published": {"2": old}}
     listing = {"ok": True, "pull_requests": [1, 2], "head_refs": {"2": "renovate/x"}}
-    answers = {"ok": True, "inspect": {"2": {"ok": False, "code": "EXAMPLE"}}}
+    read = {"ok": True, "head_sha": "b" * 40, "base_sha": "c" * 40}
+    answers = {"ok": True, "inspect": {"1": read, "2": {"ok": False, "code": "EXAMPLE"}}}
     report = run(tmp_path, capsys, answers, listing, row)[1]
     assert report["results"] == [{"pr": 2, "outcome": "retained", "reason": "EXAMPLE"}]
     assert report["after"]["published"]["2"] == old
     assert list(report["operations"][0]["descriptions"]) == ["1"]
+
+
+def test_the_command_elects(tmp_path, capsys):
+    read = {"ok": True, "head_sha": "b" * 40, "base_sha": "c" * 40, "ci_state": "green", "review_state": "approved"}
+    asked = {**read, "blocking_reason": "PR_REVIEW_CHANGES_REQUESTED", "agent_comments_pending": True,
+             "agent_comment_review_base": "c" * 40}
+    listing = {"ok": True, "pull_requests": [1, 2, 3], "head_refs": {"3": "mq/main/staging-1"}}
+    answers = {"ok": True, "inspect": {"1": asked, "2": read},
+               "review_attempt": {"1": {"ok": True, "recovery_action": "operator"}}}
+    report = run(tmp_path, capsys, answers, listing, {"active": None, "parked": {}})[1]
+    assert report["elected"] == [{"pr": 2, "tier": 0}] and report["after"]["active"]["pr"] == 2
+    assert report["results"] == [{"pr": 1, "outcome": "retained", "reason": "REVIEW_EXECUTION_FAILED",
+                                  "recovery_action": "operator", "comment_rereview": True}]
+    texts = {number: text for number, (text, _) in report["operations"][0]["descriptions"].items()}
+    assert texts == {"1": "queue=parked reason=review_execution_failed owner=operator pos=-",
+                     "2": "queue=active reason=- owner=queue pos=1"}
+    del answers["review_attempt"]  # not offered: 1 waits, with no park and no record
+    report = run(tmp_path, capsys, answers, listing, {"active": None, "parked": {}})[1]
+    assert (report["results"], report["after"]["parked"]) == ([], {})
 
 
 def test_the_published_order_is_the_one_from_before_the_step(tmp_path, capsys, monkeypatch):

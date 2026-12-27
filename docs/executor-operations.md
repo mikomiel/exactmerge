@@ -14,7 +14,7 @@ order, and checks the answer. It does not check the authority to write: the adap
 | Operation | It must | Result keys beside `ok` and `code` |
 | --- | --- | --- |
 | `candidates(repository)` | List the pull requests to consider | `pull_requests`, and the keys of [the queue order](queue-order.md#the-listing) |
-| `inspect(repository, pull_request)` | Read one pull request. After a write the read must be fresh | `pr_state`, `head_sha`, `base_sha`, and the [CI evidence keys](queue-evidence.md#the-answer) |
+| `inspect(repository, pull_request)` | Read one pull request. After a write the read must be fresh | `pr_state`, `head_sha`, `base_sha`, and the keys of the [CI evidence](queue-evidence.md#the-answer) and of [an election](queue-election.md#what-it-reads) |
 | `consent_preserved(repository, pull_request, consented_head, expected_head, expected_base)` | Say whether the consent for `consented_head` still covers this head and base. It returns a `bool`, and only `True` counts | None |
 | `merge(repository, pull_request, expected_head, expected_base)` | Merge only at this head and base, or refuse | None defined |
 | `refresh(repository, pull_request, expected_head, expected_base)` | Update the branch only from this head and base, or refuse | On success, `head_sha` |
@@ -27,11 +27,15 @@ wrapper answers `{"ok": false, "code": "OPERATION_NOT_OFFERED"}`.
 | Optional operation | It must | Result keys beside `ok` and `code` |
 | --- | --- | --- |
 | `rerun_lost_main(repository)` | Run the CI of the base branch head again, only for a proven loss and within its own limit | `settled`, `rerun_started`, and for the log `run_id`, `head_sha`, `basis`, `rerun_jobs` |
+| `review_attempt(repository, pull_request, inspected)` | Say what became of the last review of this pull request. `inspected` is the answer of `inspect`, unchanged. It starts no review | `recovery_action`, and for the log `review_error`, `review_error_detail` |
 
 The codes of `rerun_lost_main` are `RERUN_STARTED` (with `ok` `true`), `RERUN_NOT_RED`,
 `RERUN_RUN_ACTIVE`, `RERUN_NOT_LOST` and `RERUN_LIMIT_REACHED`. Set `settled` to `true` only
 for a refusal that stays true for this head. `rerun_started` and `rerun_jobs` are lists of
 job numbers. `rerun_started` names the jobs of a rerun that started before a refusal.
+
+Set `recovery_action` to `operator` only for a review that ended without a result and that
+only a person can start again. Any other value [parks nothing](queue-election.md#requested-changes).
 
 In the answer of `queue_status`, `published` maps the pull request number as a string to a
 `[head, description]` pair, or to `None` for a write that is not proven. An absent key

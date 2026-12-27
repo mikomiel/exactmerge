@@ -29,11 +29,13 @@ from .queue_evidence import EvidenceRules
 from .queue_order import QueueRules, _read_listing, listing_facts, queue_row
 from .queue_prepare import prepare_row
 from .queue_rerun import rerun_base_row
+from .queue_select import elect_row
 from .queue_state import SHA, QueueStateError, QueueStore, encoded_state
 from .queue_status import descriptions, publish
 from .queue_turn import RepositoryTurn, TurnRules
 
-_SECTIONS = ("inspect", "consent_preserved", "mark_candidate", "queue_status", "rerun_lost_main")
+_SECTIONS = ("inspect", "consent_preserved", "mark_candidate", "queue_status", "rerun_lost_main",
+             "review_attempt")
 
 
 def publish_row(turn, row, facts, numbers, *, open_prs, save) -> bool:
@@ -47,7 +49,7 @@ def publish_row(turn, row, facts, numbers, *, open_prs, save) -> bool:
 
 #: The steps of one turn, in order. Each takes the arguments of ``prepare_row``.
 #: True stops the turn.
-STEPS = (rerun_base_row, prepare_row, publish_row)
+STEPS = (rerun_base_row, prepare_row, elect_row, publish_row)
 
 
 class RecordedGate:
@@ -75,6 +77,10 @@ class RecordedGate:
 
     def inspect(self, repository, pull_request):
         return self._read("inspect", pull_request)
+
+    def review_attempt(self, repository, pull_request, inspected):
+        return self.answers.get("review_attempt", {}).get(
+            str(pull_request), {"ok": False, "code": NOT_OFFERED})
 
     def consent_preserved(self, repository, pull_request, consented_head, expected_head, expected_base):
         return self._read("consent_preserved", pull_request)
@@ -158,7 +164,8 @@ def _rehearse(args: argparse.Namespace, state: dict[str, Any], before: dict[str,
     with _captured_log() as messages:
         stopped = any(step(turn, row, facts, ordered, open_prs=frozenset(numbers), save=save)
                       for step in STEPS)
-    return {"from": args.source, "stopped": stopped, "results": turn.summary["results"],
+    elected = {"elected": turn.summary["elected"]} if "elected" in turn.summary else {}
+    return {"from": args.source, "stopped": stopped, "results": turn.summary["results"], **elected,
             "operations": gate.operations, "messages": messages, "before": before, "after": row}
 
 

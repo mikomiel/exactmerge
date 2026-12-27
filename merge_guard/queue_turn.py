@@ -7,7 +7,7 @@ the pass must do no more work. ``docs/queue-rehearsal.md`` shows the results.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -49,12 +49,22 @@ def failure_record(pull_request: int, error: Exception) -> dict[str, Any]:
     return record
 
 
+@dataclass(frozen=True)
+class Election:
+    """The read of the new active pull request, and the slots that it took."""
+
+    inspected: Mapping[str, Any]
+    agent_slot: bool
+    normal_slot: bool
+
+
 @dataclass
 class RepositoryTurn:
     """One repository in one pass. ``summary`` holds the results in the order they came.
 
     ``queued`` is the order of the next selection, or None before the row is prepared.
     ``skipped`` are the pull requests with no turn in this pass, because no read proved their head.
+    ``election`` is set only in the turn that made the active record.
     """
 
     name: str
@@ -64,6 +74,7 @@ class RepositoryTurn:
     summary: dict[str, Any] = field(default_factory=_summary)
     queued: list[int] | None = None
     skipped: set[int] = field(default_factory=set)
+    election: Election | None = None
 
     def inspect(self, pull_request: int) -> dict[str, Any]:
         """The answer of ``inspect``. A read that raised has ``ok`` false and its code."""
