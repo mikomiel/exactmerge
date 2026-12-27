@@ -60,16 +60,16 @@
       "bytes": 42359
     },
     "merge_guard/queue_active.py": {
-      "sha256": "cefaaddf828cf853a921bba673033d802be0142202f6f884b35f4dea963476b9",
-      "bytes": 23926
+      "sha256": "29e1b9d405722a0a791c602881103efa26347bff6d692bd1f95b01fefb6ef02e",
+      "bytes": 24028
     },
     "merge_guard/queue_batch.py": {
       "sha256": "1c33350c3c6a87115ef0791ad795a33813cc609ad48924ed382d8bb04608232e",
       "bytes": 20948
     },
     "merge_guard/queue_coalesce.py": {
-      "sha256": "a94067a4f5e3a5492f2a7d67720306f0dc0c9360fba77e349f5edb7a15ce39b8",
-      "bytes": 30077
+      "sha256": "8bc276a3ded1e708bd06e4e78e760502ef26be1f1d5349ce8029aa17516da023",
+      "bytes": 30062
     },
     "merge_guard/queue_evidence.py": {
       "sha256": "5f7d25108b593306bceeaf6b42a7d1dbbac65ca2acd97aad533d533c0d695ed4",
@@ -100,8 +100,8 @@
       "bytes": 5962
     },
     "merge_guard/queue_rehearsal.py": {
-      "sha256": "f092e19de7882d8f2b615cfbfc509c6a218961f29bc4352075c30c902b27ec62",
-      "bytes": 14641
+      "sha256": "e982da7cf0a1f9a7714e92647529fbfae623d28784c0788cdb728e6e52cecb32",
+      "bytes": 15226
     },
     "merge_guard/queue_rerun.py": {
       "sha256": "bc4d02a3ddbeaecb69005018bcaf9e0a9955dd27e94f29ea9f9ded9f1c9c1f5c",
@@ -112,8 +112,8 @@
       "bytes": 8068
     },
     "merge_guard/queue_scan.py": {
-      "sha256": "d7ba673f44783cb1437fc8d8bf7174a735729ebf11de5be66b28e65906bb08c5",
-      "bytes": 9209
+      "sha256": "9bcf61ea3be6aa58892c144144fa78430111033749ed4cbbb71d39afaf327d05",
+      "bytes": 9204
     },
     "merge_guard/queue_select.py": {
       "sha256": "941a2f6755883440b89c5b3914ce9972cc87e527926da84d75bf32b12460399a",
@@ -130,6 +130,10 @@
     "merge_guard/queue_turn.py": {
       "sha256": "ce0e2379fe2d492cb8ede1bc17db342c5dcce7ca1e8c155e64e60018496e12e1",
       "bytes": 8327
+    },
+    "merge_guard/queue_turns.py": {
+      "sha256": "e1a14a16800da75f76e4f5955c6392b299aede626acb8e9b2596dc72c2bbbf59",
+      "bytes": 2329
     },
     "merge_guard/reasons.py": {
       "sha256": "b2ddcbedacbd213f47de1c0f98b24a680d369ac09993abd603727a30f594646c",
