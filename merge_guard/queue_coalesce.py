@@ -1,7 +1,8 @@
-"""Open one batch of the pull requests that the scan found ready, without those that the gate refuses.
+"""Open one batch of the pull requests that are ready, without those that the gate refuses.
 
-The gate checks each member again. After an open with an unknown outcome the pass ends, so the
-queue never asks for a second batch. ``docs/queue-batch.md`` has the rules.
+A group of a failed batch comes first, and alone. Then come those that the scan found ready, or the
+turn of one that a batch does not help. The gate checks each member again. After an open with an
+unknown outcome the pass ends, so the queue never asks for a second batch. ``docs/queue-batch.md`` has the rules.
 """
 
 from __future__ import annotations
@@ -11,11 +12,12 @@ from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
 from .policy import Unusable
-from .queue_batch import _halt, _log
-from .queue_evidence import TERMINAL_FAILURE_CONCLUSIONS
+from .queue_batch import _halt, _log, _suspects
+from .queue_evidence import TERMINAL_FAILURE_CONCLUSIONS, mark_needed
 from .queue_order import PRIORITY_HIGH, ListingFacts
 from .queue_parks import CLAIM_ERROR_CODES
-from .queue_state import _BATCH, BATCH_MEMBERS
+from .queue_scan import SCAN_READS, unready_reason
+from .queue_state import _BATCH, BATCH_MEMBERS, SHA
 from .queue_turn import STOP_CODES, RepositoryTurn
 
 #: The forge, git or the lock failed for everybody, also when the gate names one member.
@@ -40,29 +42,36 @@ def _record(turn: RepositoryTurn, answer: Mapping[str, Any], group: list[int], b
 
 def _failed(read: Mapping[str, Any]) -> bool:
     """Whether the CI run failed, also on an old base. Only the election can rerun or park it."""
-    return (read.get("ci_run_conclusion") in TERMINAL_FAILURE_CONCLUSIONS
-            and (read.get("ci_state") in ("red", "unavailable")
-                 or read.get("blocking_reason") in ("CI_BASE_STALE", "PR_BASE_STALE")))
+    end, blocker = read.get("ci_run_conclusion"), read.get("blocking_reason")
+    return (isinstance(end, str) and end in TERMINAL_FAILURE_CONCLUSIONS and blocker != "PR_REVIEW_CHANGES_REQUESTED"
+            and (read.get("ci_state") in ("red", "unavailable") or blocker in ("CI_BASE_STALE", "PR_BASE_STALE")))
+
+
+def _stops_at(turn: RepositoryTurn, pr: int, read: Mapping[str, Any]) -> bool:
+    """Whether ``read`` has a stop code. The pass then ends."""
+    if read.get("ok") is True or read.get("code") not in turn.rules.stop_codes:
+        return False
+    turn.batch_decision["reason"] = read["code"]
+    return _halt(turn, pr, read["code"])
 
 
 def _goes_first(turn: RepositoryTurn, row: Mapping[str, Any], facts: ListingFacts, numbers: list[int],
-                pr: int) -> bool:
+                pr: int, *, ready: bool = True) -> bool:
     """Whether the election can take ``pr`` before a batch. A stop code ends the search.
 
-    A high one waits for nobody. Any other one waits for a high one that is ready, or that only
-    waits for CI or a review: the election would take that one.
+    A high one that is ``ready`` waits for nobody. Any other one waits for a high one that is ready, or that only
+    waits for CI or a review. A hold that only this read shows does not count.
     """
-    if facts.priorities[pr] == PRIORITY_HIGH:
+    if ready and facts.priorities[pr] == PRIORITY_HIGH:
         return True
     for other, rank in facts.priorities.items():
-        if (rank != PRIORITY_HIGH or other not in numbers or other in facts.drafts or other in facts.holds
+        if (rank != PRIORITY_HIGH or other == pr or other not in numbers or other in facts.drafts or other in facts.holds
                 or str(other) in row["parked"]):
             continue
         read = turn.inspect_candidate(other)
+        if _stops_at(turn, other, read):
+            return True
         if read.get("ok") is not True:
-            if read.get("code") in turn.rules.stop_codes:
-                turn.batch_decision["reason"] = read["code"]
-                return _halt(turn, other, read["code"])
             continue
         try:
             stuck = (_failed(read) or read.get("blocking_reason") == "PR_REVIEW_CHANGES_REQUESTED"
@@ -80,16 +89,128 @@ def _give_turn(turn: RepositoryTurn, numbers: list[int], pr: int) -> None:
     numbers.sort(key=lambda number: number != pr)
 
 
-def coalesce(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int], base: str, *,
-             open_prs: Collection[int], save: Callable[[], None]) -> bool:
-    """Open one batch of ``turn.batch_decision``, or leave the turn to the election. True for an integrity stop.
+def _lands_now(turn: RepositoryTurn, read: Mapping[str, Any]) -> bool:
+    """Whether the read permits a merge without a new CI run. Only ``inspect`` gives ``merge_eligible``."""
+    try:
+        return read.get("merge_eligible") is True and not mark_needed(read, turn.rules.evidence)
+    except TypeError:  # a damaged value proves nothing
+        return False
+
+
+def _solo_turn(turn: RepositoryTurn, row: Mapping[str, Any], facts: ListingFacts, numbers: list[int],
+               reads: Mapping[int, Mapping[str, Any]]) -> int | None:
+    """The one that the election takes before a batch, because waiting cannot help it.
+
+    It is the owed one or a high one, when its CI failed or it can merge now, or the owed one when no other is ready.
+    """
+    ready, due, suspects = turn.batch_decision["ready"], row.get("serial_due"), _suspects(row)
+    high = [pr for pr in reads if facts.priorities[pr] == PRIORITY_HIGH]
+    for pr, read in reads.items():
+        if ((pr == due or pr in high) and pr not in suspects and _failed(read)
+                and _goes_first(turn, row, facts, numbers, pr, ready=False)):
+            return pr
+    if len(ready) < 2:
+        return due if due and {due}.issuperset(ready) and _goes_first(turn, row, facts, numbers, due) else None
+    first = next((pr for pr in ready if pr in high), None)
+    for pr in dict.fromkeys((first, due)):
+        # The scan shows already that an owed one needs a full run, so that costs no second read.
+        if pr not in ready or pr != first and not _lands_now(turn, {**reads[pr], "merge_eligible": True}):
+            continue
+        read = turn.inspect(pr)
+        if _stops_at(turn, pr, read) or _lands_now(turn, read):
+            return pr
+    return None
+
+
+def coalesce(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int], base: str | None,
+             reads: Mapping[int, Mapping[str, Any]], *, open_prs: Collection[int], save: Callable[[], None]) -> bool:
+    """Open one batch of ``turn.batch_decision``, or leave the turn to the election. True for an integrity stop."""
+    if (solo := _solo_turn(turn, row, facts, numbers, reads)) is not None:
+        if turn.ended:
+            return True
+        _give_turn(turn, numbers, solo)
+        turn.batch_decision["reason"] = "solo_turn"
+        return False
+    return base is not None and _open(turn, row, facts, numbers, turn.batch_decision["ready"], base,
+                                      open_prs=open_prs, save=save)
+
+
+def run_split(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int], *,
+              open_prs: Collection[int], save: Callable[[], None]) -> bool | None:
+    """Run the first group of ``pending_splits`` that can, without the members that are not ready.
+
+    True for an integrity stop, and None when each group waits: the queue then goes on. A group that
+    cannot run goes to the end. It keeps its members until they land, close or fail in a batch.
+    """
+    decision = turn.batch_decision = {"reason": None, "ready": None, "left_out": {}, "scan_cut": None}
+    left = SCAN_READS
+    for group in list(row["pending_splits"]):
+        if (left := left - len(group)) < 0:
+            break  # those that waited are at the end now, so the next turn starts here
+        turn.withheld.difference_update(group)  # a deep queue must not keep a suspect from its run
+        reads: dict[int, Mapping[str, Any]] = {}
+        ready: list[int] = []
+        for pr in group:
+            if pr not in numbers or pr in facts.drafts or pr in facts.holds or str(pr) in row["parked"]:
+                continue
+            reads[pr] = read = turn.inspect_candidate(pr)
+            if _stops_at(turn, pr, read):
+                return True
+            try:
+                if unready_reason(row, pr, read, renovate=pr in facts.renovate) is None:
+                    ready.append(pr)
+            except TypeError:  # a damaged value can hide a hold
+                continue
+        first = next(iter(ready), None) or next((pr for pr in reads if _failed(reads[pr])), None)
+        if first is not None and len(ready) < 2:
+            left -= sum(rank == PRIORITY_HIGH for rank in facts.priorities.values())  # the search can read these
+            goes = _goes_first(turn, row, facts, numbers, first, ready=bool(ready))
+            if turn.ended:
+                return True
+            first = first if goes else None
+        if first is None:
+            owed = next((pr for pr, read in reads.items() if not read.get("queue_hold")
+                         and read.get("blocking_reason") != "PR_REVIEW_CHANGES_REQUESTED"), None)
+            if owed is not None:
+                row.setdefault("serial_due", owed)
+            _rotate(row, group, save)
+            continue
+        if ready:
+            base = facts.main_head_sha or reads[first].get("base_sha")
+            if not isinstance(base, str) or SHA.fullmatch(base) is None:
+                decision["reason"] = "PR_STATE_UNKNOWN"
+                return _halt(turn, first, "PR_STATE_UNKNOWN")
+            stop = _open(turn, row, facts, numbers, ready, base, open_prs=open_prs, save=save, split=True)
+            if turn.ended:
+                if not stop and row.get("batch") is None:  # a fault that stays must not hold the other groups
+                    _rotate(row, group, save)
+                return stop
+        else:
+            decision["reason"] = "split_suspect_alone"
+        row.setdefault("serial_due", first)
+        save()
+        _give_turn(turn, numbers, first)  # the election can refresh, rerun or park it
+        return False
+    turn.batch_decision = None
+    return None
+
+
+def _rotate(row: dict[str, Any], group: list[int], save: Callable[[], None]) -> None:
+    row["pending_splits"].remove(group)
+    row["pending_splits"].append(group)
+    save()
+
+
+def _open(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int], ready: list[int],
+          base: str, *, open_prs: Collection[int], save: Callable[[], None], split: bool = False) -> bool:
+    """Open one batch of ``ready``, or leave the turn to the election. True for an integrity stop.
 
     Each pull request that a refusal names leaves the group, and the queue asks again without it.
+    Only a ``split`` group can have one member, and its first one goes alone after any refusal.
     """
     decision = turn.batch_decision
-    ready = decision["ready"]
     first, dropped = ready[0], []
-    while len(ready) > 1:
+    while len(ready) > (not split):
         group = ready[:BATCH_MEMBERS]
         answer = turn.batch_write(turn.gate.batch_open, group, base)
         if answer.get("ok") is True:
@@ -119,11 +240,12 @@ def coalesce(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, num
             _give_turn(turn, numbers, first)
             return False
         ready.remove(bad)
-        decision["left_out"].setdefault(code, []).append(bad)
+        if not split:  # no scan ran
+            decision["left_out"].setdefault(code, []).append(bad)
         dropped.append({"pr": bad, "code": code})
         # One that no batch can take goes alone, but not without its review.
-        if (bad == group[0] and code != "PR_REVIEW_NOT_APPROVED" and ("serial_due" in row or len(ready) < 2)
-                and _goes_first(turn, row, facts, numbers, bad)):
+        if bad == group[0] and (split or code != "PR_REVIEW_NOT_APPROVED" and ("serial_due" in row or len(ready) < 2)
+                                and _goes_first(turn, row, facts, numbers, bad)):
             if turn.ended:
                 return True
             _give_turn(turn, numbers, bad)

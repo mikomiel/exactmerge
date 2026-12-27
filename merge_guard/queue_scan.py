@@ -59,18 +59,18 @@ def unready_reason(row: Mapping[str, Any], pr: int, read: Mapping[str, Any], *, 
 
 
 def scan_ready(turn: RepositoryTurn, row: Mapping[str, Any], facts: ListingFacts, suspects: Collection[int],
-               drop_due: Callable[[], None]) -> tuple[tuple[int, str] | None, str | None]:
+               drop_due: Callable[[], None], reads: dict[int, Mapping[str, Any]]) -> tuple[tuple[int, str] | None, str | None]:
     """Fill ``turn.batch_decision``. The pull request and the code after a stop code, and the base of the next batch.
 
     Each is None when there is none. Only with a base can a batch open.
 
     Each of ``suspects`` runs only with its own group, so it is never ready here. ``drop_due`` ends
-    the owed turn of one with a requested change.
+    the owed turn of one with a requested change. ``reads`` gets each answer.
     """
     if turn.recovery_only:  # no batch opens, and the election takes only a recovery
         turn.batch_decision = {"reason": "main_red", "ready": None, "left_out": {}, "scan_cut": None}
         return None, None
-    due, base, reads, cut = row.get("serial_due"), facts.main_head_sha, 0, None
+    due, base, cut = row.get("serial_due"), facts.main_head_sha, None
     ready: list[int] = []
     left_out: dict[str, list[int]] = {}
     for pr in sorted(turn.queued or (), key=lambda number: number != due):
@@ -78,11 +78,10 @@ def scan_ready(turn: RepositoryTurn, row: Mapping[str, Any], facts: ListingFacts
         reason = ("suspect" if pr in suspects and pr != due else "draft" if pr in facts.drafts
                   else "held" if pr in facts.holds else "low_withheld" if pr in turn.withheld
                   else "parked" if str(pr) in row["parked"] else None)
-        if reason is None and reads >= SCAN_READS:
+        if reason is None and len(reads) >= SCAN_READS:
             reason, cut = "not_read", "inspection_limit"
         if reason is None:
-            reads += 1
-            read = turn.inspect_candidate(pr)
+            reads[pr] = read = turn.inspect_candidate(pr)
             if read.get("ok") is not True and read.get("code") in turn.rules.stop_codes:
                 return (pr, read["code"]), None
             try:

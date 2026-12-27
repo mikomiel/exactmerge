@@ -69,7 +69,7 @@ when the first is. An object "by pull request" has the number as its key, as a s
 In `consented`, the reason is `renovate_major` or `renovate_premerge`. In `suspects`, the
 numbers are the staging pull request and the CI run that counted last, and the count is of the
 [red and slow runs](queue-batch.md#a-red-or-slow-batch) of that head alone. The second number can be `null`. In `main_rerun_checked`, the result is `RERUN_NOT_RED` or
-`RERUN_LIMIT_REACHED`. [The batch](queue-batch.md#a-red-or-slow-batch) says what fills `pending_splits` and `suspects`, and its [clean-up](queue-batch.md#the-clean-up) what ends `pending_splits`,
+`RERUN_LIMIT_REACHED`. [The batch](queue-batch.md#a-red-or-slow-batch) says what fills `pending_splits` and `suspects`, its [groups](queue-batch.md#the-groups-of-a-failed-batch) what changes the order, and its [clean-up](queue-batch.md#the-clean-up) what ends `pending_splits`,
 `suspects` and `serial_due`.
 
 ## Active

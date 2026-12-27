@@ -13,6 +13,7 @@ from merge_guard.operations import _OPERATIONS, CheckedOperations, OperationRefu
 from merge_guard.policy import Unusable
 from merge_guard.queue_batch import batch_row
 from merge_guard.queue_coalesce import _SHARED_FAULTS
+from merge_guard.queue_evidence import EvidenceRules
 from merge_guard.queue_order import QueueRules, listing_facts
 from merge_guard.queue_select import elect_row
 from merge_guard.queue_state import QueueStateError, validate
@@ -36,21 +37,31 @@ def refused(code, pr=None, key="member_pr"):
     return {"ok": False, "code": code, **({} if pr is None else {key: pr})}
 
 
-def turn_of(*answers, numbers=(1, 2, 3), row=None, reads=None, high=(), batching="coalesce", red=False, stops=(), save=None, **listed):
-    """One turn. ``answers`` are those of ``batch_open``; without one it opens what it is asked for."""
+def turn_of(*answers, numbers=(1, 2, 3), row=None, reads=None, later=None, high=(), batching="coalesce", red=False, stops=(), save=None,
+            full=None, marks=False, withheld=(), unread=(), **listed):
+    """One turn. ``answers`` are those of ``batch_open``; without one it opens what it is asked for. ``later`` changes the reads after it.
+
+    A list in ``reads`` has one value for each read of a pull request, and ``full`` has the values that only ``inspect`` gives.
+    The prepare step could not read those in ``unread``.
+    """
     asked, events, left, raised, stopped = [], [], list(answers), None, False
 
     def batch_open(repository, prs, base):
         events.append("open")
         asked.append(prs)
-        assert (repository, base) == ("example", BASE)
-        answer = left.pop(0) if left else opened(prs)
+        assert (repository, base) == ("example", listed["main_head_sha"] or BASE)
+        answer = left.pop(0) if left else opened(prs, base_sha=base)
         if isinstance(answer, Exception):
             raise answer
         return answer
 
+    def values(pr, past=None):
+        given = (reads or {}).get(pr, {})
+        return {**READY, **(given if isinstance(given, dict) else given[min(len(given) - 1, events.count(("scan", pr)) - 1 if past is None else past)])}
+
     def inspect(kind):
-        return lambda _, pr: events.append((kind, pr)) or {**READY, **(reads or {}).get(pr, {})}
+        return lambda _, pr: events.append((kind, pr)) or {
+            **values(pr), **((full or {}).get(pr, {}) if kind == "elect" else {}), **((later or {}).get(pr, {}) if asked else {})}
 
     gate = SimpleNamespace(**dict.fromkeys(_OPERATIONS, pytest.fail), batch_open=batch_open, batch_merge=pytest.fail, batch_abort=pytest.fail,
                            inspect_batch_candidate=inspect("scan"))
@@ -58,10 +69,11 @@ def turn_of(*answers, numbers=(1, 2, 3), row=None, reads=None, high=(), batching
     listed = {"main_head_sha": BASE, "head_refs": {}, "labels": {str(pr): ["queue/high"] if pr in high else [] for pr in numbers},
               "queue_label_events": {str(pr): HIGH for pr in high}, **listed}
     facts = listing_facts(listed, list(numbers), QueueRules("owner"))
-    row, order = {"active": None, "parked": {}, **deepcopy(row or {})}, sorted(numbers, key=facts.priorities.get)
+    row, order = {"active": None, "parked": {}, **deepcopy(row or {})}, sorted({*numbers} - {*unread}, key=facts.priorities.get)
     before = deepcopy(row)
     turn = RepositoryTurn("example", CheckedOperations(gate, batching=batching != "off"), lambda: 100,
-                          TurnRules(batching=batching, stop_codes=STOP_CODES | {*stops}), queued=list(order), base_red=red, base_head=BASE)
+                          TurnRules(EvidenceRules(marks), batching=batching, stop_codes=STOP_CODES | {*stops}), queued=list(order), base_red=red,
+                          base_head=BASE, withheld={*withheld})
     given = {"open_prs": frozenset(numbers), "save": save or (lambda: events.append(deepcopy(row)))}
     try:
         stopped = any(step(turn, row, facts, order, **given) for step in (batch_row, elect_row))
@@ -69,9 +81,10 @@ def turn_of(*answers, numbers=(1, 2, 3), row=None, reads=None, high=(), batching
         raised = exc
     validate({"version": 1, "cursor": 0, "repositories": {"example": row}}, ["example"])
     decision = turn.batch_decision or {}
-    for group in asked:  # the worst mistake: one that the scan did not find ready
-        assert 2 <= len(group) <= 8 and len(set(group)) == len(group)
-        assert all(("scan", pr) in events and {**READY, **(reads or {}).get(pr, {})} == READY for pr in group)
+    for group in asked:  # the worst mistake: one that no read of this turn found ready, or a suspect with another one
+        own = [split for split in before.get("pending_splits", ()) if {*split} & {*group}]
+        assert (2 <= len(group) <= 8 if not own else len(own) == 1 and {*group} <= {*own[0]}) and len(set(group)) == len(group)
+        assert all(READY in [values(pr, past) for past in range(events.count(("scan", pr)))] for pr in group)
     batch = row.get("batch")
     return SimpleNamespace(asked=asked, events=events, row=row, before=before, turn=turn, raised=raised, stopped=stopped, decision=decision,
                            active=(row["active"] or {}).get("pr"), batch=batch and [member["pr"] for member in batch["members"]],
@@ -192,7 +205,7 @@ def test_the_one_with_the_turn_that_is_left_out_goes_first_in_the_next_batch(row
     ([refused("EXAMPLE", 3)], {"row": {"serial_due": 3}, "high": (2,)}, 2, None),
     ([refused("EXAMPLE", 3)], {"row": {"serial_due": 3}, "high": (4,), "numbers": (1, 2, 3, 4), "reads": {4: UNREADY}}, 2, None),
     ([refused("EXAMPLE", 3)], {"row": {"serial_due": 3}, "high": (3, 2)}, 1, 3),
-    *[([refused("EXAMPLE", 3)], {"row": {"serial_due": 3}, "high": (4,), "numbers": (1, 2, 3, 4), "reads": {4: {**UNREADY, **stuck}}}, 1, 3)
+    *[([refused("EXAMPLE", 3)], {"row": {"serial_due": 3}, "high": (4,), "numbers": (1, 2, 3, 4), "reads": {4: UNREADY}, "later": {4: stuck}}, 1, 3)
       for stuck in ({"ok": False, "code": "X"}, {"mergeable": False}, {"claim_error": "PR_CLAIM_MISSING"}, {"claim_error": []},
                     {"blocking_reason": "PR_REVIEW_CHANGES_REQUESTED"}, {"ci_state": "red", "ci_run_conclusion": "failure"},
                     {"ci_state": "unavailable", "ci_run_conclusion": "failure"},

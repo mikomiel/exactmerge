@@ -16,7 +16,8 @@ in `refresh_first` counts: a refresh of the branch comes before its review.
 It reads the pull requests in the [order of the queue](queue-order.md#slots), and at most 10
 without a park. At most 5 of these in one priority are from Renovate, while others without a
 park wait in that priority. The scan ends before a lower priority when it has a candidate. After the gate
-[refused a batch](queue-batch.md#the-open), one pull request can have the priority high for this election only.
+[refused a batch](queue-batch.md#the-open), or for a [turn alone](queue-batch.md#the-turn-alone) or a failed
+[group](queue-batch.md#the-groups-of-a-failed-batch), one pull request can have the priority high for this election only.
 
 ## What cannot win
 

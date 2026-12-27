@@ -4,7 +4,7 @@ While a batch is open, no other pull request of the repository gets a turn. The 
 abort and the rerun of lost CI are the only writes to it, always with the values of the
 record. A batch that failed is split into smaller groups, to find the bad member. When the turn is
 free, the step removes suspects that left the queue and an owed turn that nobody can take. With
-``coalesce`` it then opens a batch of those that are ready to land together.
+``coalesce`` a ready group of suspects then runs again, else a batch of others that are ready opens.
 ``docs/queue-batch.md`` has the rules.
 """
 
@@ -364,10 +364,18 @@ def batch_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, nu
     _clean_up(turn, row, facts, open_prs, save)
     if turn.rules.batching != "coalesce":
         return False
-    stop, base = scan_ready(turn, row, facts, _suspects(row), lambda: _drop_due(turn, row, save, "changes_requested"))
+    # Not at the top: that module needs the helpers of this one.
+    from .queue_coalesce import coalesce, run_split
+
+    if not turn.recovery_only and _suspects(row):
+        stopped = run_split(turn, row, facts, numbers, open_prs=open_prs, save=save)
+        if stopped is not None:
+            return stopped
+    reads: dict[int, Mapping[str, Any]] = {}
+    stop, base = scan_ready(turn, row, facts, _suspects(row), lambda: _drop_due(turn, row, save, "changes_requested"),
+                            reads)
     if stop is not None:
         return _halt(turn, *stop)
-    # Not at the top: that module needs the helpers of this one.
-    from .queue_coalesce import coalesce
-
-    return base is not None and coalesce(turn, row, facts, numbers, base, open_prs=open_prs, save=save)
+    if turn.recovery_only:
+        return False
+    return coalesce(turn, row, facts, numbers, base, reads, open_prs=open_prs, save=save)
