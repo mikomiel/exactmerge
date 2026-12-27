@@ -72,7 +72,7 @@ One JSON object.
 | `results` | the result records, in the order they came |
 | `elected` | only after an election: a list with `{pr, tier}` ([readiness](queue-election.md#who-wins)) |
 | `error` | only after a [batch](queue-batch.md#results-and-log) step met a code that a later pass cannot end alone, or a fault at the open |
-| `batch_decision` | only when the [batch scan](queue-batch.md#the-scan) or a [group](queue-batch.md#the-groups-of-a-failed-batch) made a decision: who is ready, why each other one is not, and why no batch opened |
+| `batch_decision` | only when the [batch scan](queue-batch.md#the-scan), a [group](queue-batch.md#the-groups-of-a-failed-batch) or the try [before a mark](queue-batch.md#before-a-mark) made a decision: who is ready, why each other one is not, and why no batch opened |
 | `operations` | the writes, each with `operation` and its arguments. `pr` is there for a write to one pull request |
 | `messages` | the log lines of the run, in order |
 | `before`, `after` | the row before and after the run |
@@ -119,7 +119,7 @@ with the usage message of `argparse` and no JSON.
    runs the [groups](queue-batch.md#the-groups-of-a-failed-batch) of a failed batch or [scans](queue-batch.md#the-scan), and can
    [open](queue-batch.md#the-open) a batch. When it keeps, merges or opens
    a batch or halts, steps 4 and 5 do nothing. After a refusal of an open that [names no member](queue-batch.md#the-open),
-   the log has `batch_halted` too, but steps 4 and 5 run.
+   the log has `batch_halted` too, but steps 4 and 5 run. Step 5 can also open a batch, [before a mark](queue-batch.md#before-a-mark).
 
 4. **Elect** the next active pull request, when the row has none. The
    [election](queue-election.md) reads the candidates, so the answers file needs their

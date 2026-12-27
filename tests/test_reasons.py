@@ -63,7 +63,7 @@ NOT_A_CODE = {
     "batch_bisected", "batch_parked", "batch_rerun", "group_limit", "red_ci", "rerun_refused", "split_dropped", "suspect_red",
     "suspect_requeued",
     # The report of the batch scan, with the reasons that leave a pull request out: docs/queue-batch.md has them.
-    "base_unknown", "ci_not_green", "claim_invalid", "consent_missing", "consent_stale", "inspect_batch_candidate",
+    "active_not_batchable", "base_unknown", "ci_not_green", "claim_invalid", "consent_missing", "consent_stale", "inspect_batch_candidate",
     "inspection_limit", "labels_unknown", "low_withheld", "main_red", "not_approved", "not_open", "not_read", "refresh_first",
     "solo_turn", "split_suspect_alone", "too_few_ready",
     # A field of the queue state: docs/queue-state.md has it.

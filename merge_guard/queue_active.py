@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Collection, Mapping
+from functools import partial
 from typing import Any
 
+from .queue_coalesce import before_mark
 from .queue_evidence import (
     TERMINAL_FAILURE_CONCLUSIONS,
     EvidenceRules,
@@ -23,7 +25,9 @@ from .queue_evidence import (
 from .queue_holds import forget_consent, observe_hold
 from .queue_land import (
     CANDIDATE_MARKED,
+    STAGED,
     Attempt,
+    Stage,
     land,
     mark_refreshed,
     refuse_damaged_hold,
@@ -208,20 +212,23 @@ def _repaired(turn: RepositoryTurn, row: dict[str, Any], inspected: Mapping[str,
     return {**result, "refresh_refused": repair["reason"]}, park, limited
 
 
-def _attempt(turn: RepositoryTurn, row: dict[str, Any], inspected: Mapping[str, Any], *,
+def _attempt(turn: RepositoryTurn, row: dict[str, Any], inspected: Mapping[str, Any], stage: Stage, *,
              renovate: bool, red_renovate: bool) -> Attempt:
-    """Do the one write that is next, if any. Only a refresh of a green head can have a mark after it."""
+    """Do the one write that is next, if any. Only a refresh of a green head can have a mark after it.
+
+    ``stage`` comes before each mark, but not before that of the first read when the same turn looked for a batch.
+    """
     pr = row["active"]["pr"]
     step = before_write(row["active"], inspected, turn.rules.evidence, red_renovate=red_renovate)
     if step == MARK:
-        return set_mark(turn, pr, inspected)
+        return STAGED if not turn.batch_checked and stage(inspected) else set_mark(turn, pr, inspected)
     if step == MERGE:
-        return land(turn, pr, row.get("consented", {}).get(str(pr)))
+        return land(turn, row, stage)
     if step != REFRESH:
         return step, False, False
     result = _refresh(turn, row, inspected, renovate=renovate)
     marked = (result["outcome"] == "refreshed" and refresh_eligible(inspected)
-              and mark_refreshed(turn, pr, result))
+              and mark_refreshed(turn, pr, result, stage))
     return result, marked, False
 
 
@@ -352,6 +359,8 @@ def active_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, n
                open_prs: Collection[int], save: Callable[[], None]) -> bool:
     """Read the active pull request and stop, park, refresh, mark, merge or keep it. True for an integrity stop.
 
+    Before a mark it tries a batch. When one opens, the turn ends.
+
     Beside a batch, after the turn ended, or when the listing cannot show which are staging,
     it does nothing. With ``turn.recovery_only`` a pull request that is no recovery loses the turn.
     """
@@ -398,9 +407,16 @@ def active_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, n
                         missing_since=_missing_since(active, inspected, turn.now), refreshed=turn.refreshed)
         if found is None:
             try:
-                result, marked, refused = _attempt(turn, row, inspected, renovate=renovate, red_renovate=red_renovate)
-            except Exception as exc:  # noqa: BLE001 - one damaged answer must not end the pass
+                stage = partial(before_mark, turn, row, facts, numbers, open_prs=open_prs, save=save)
+                result, marked, refused = _attempt(turn, row, inspected, stage, renovate=renovate, red_renovate=red_renovate)
+            except Exception as exc:  # one damaged answer must not end the pass
+                if turn.ended:  # but an open with an unknown outcome must
+                    save()  # a refresh before it moved the consent
+                    raise
                 result, marked, failed = failure_record(pr, exc), False, True
+            if turn.ended:  # a batch opened, or the try halted
+                save()
+                return turn.summary["authority_integrity_failed"]
             if marked:  # its run is not there at once
                 active.update(wait_since=turn.now(), started=False)
             if row.get("serial_due") == pr and (marked or result["outcome"] == "merged"):

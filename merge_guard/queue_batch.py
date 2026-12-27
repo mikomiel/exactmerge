@@ -342,7 +342,7 @@ def batch_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, nu
     ``turn.ended`` is set when a batch stays, is merged or opens, when a staging pull request is not the one of
     the record, when the branches could not be read, and after a stop code.
     """
-    batch = row.get("batch")
+    batch, turn.batch_checked = row.get("batch"), row["active"] is None
     if batch is None and turn.rules.batching == "off":
         if row["active"] is None and not row.keys().isdisjoint(_SPLIT_KEYS):
             for key in _SPLIT_KEYS:

@@ -161,9 +161,10 @@ already used, the pull request waits for the next turn.
 
 ## The mark
 
-[`mark_candidate`](executor-operations.md#a-mark-and-a-merge) with `true` starts the full CI run. The step calls it at three points:
+[`mark_candidate`](executor-operations.md#a-mark-and-a-merge) with `true` starts the full CI run. With the option `coalesce`, the step first tries [a batch](queue-batch.md#before-a-mark). When one
+opens, or the try halts, there is no mark and no merge in this turn. The step calls it at three points:
 
-- **The first read** has a mark that is due.
+- **The first read** has a mark that is due. When the step of the batch already looked in this turn, there is no second try.
 - **The second read** needs a mark, and `lands_next` is true for it. When `lands_next` is false, the pull request
   gets a record with the `blocking_reason`, or `PR_CI_NOT_GREEN`, and that [result can park it](queue-parks.md#result-of-a-pass-to-park-reason).
 - **After an ordinary refresh of a head with a successful run**, a new read is `approved` and needs a mark. With `ci_reason`
@@ -197,6 +198,7 @@ The step reads the pull request a second time. The first row that fits wins.
 | `queue_hold` or a `renovate_hold` | Parked for the hold |
 | `review_state` not `approved` | A record with the `blocking_reason`, or `PR_REVIEW_NOT_APPROVED`. That [result can park](queue-parks.md#result-of-a-pass-to-park-reason) the pull request |
 | a mark that is needed | The [mark](#the-mark) |
+| only a narrowed run of a member of a [failed batch](queue-batch.md#the-groups-of-a-failed-batch), with `coalesce` | A [batch](queue-batch.md#before-a-mark) of this one, or else a record with `SUSPECT_NEEDS_FULL_RUN` |
 | all else | One call of [`merge`](executor-operations.md#a-mark-and-a-merge), with the head and base of this read |
 
 Without a consent, a head that moved since the first read is not a stop. The second read must show its approval. The
@@ -212,8 +214,13 @@ The result comes from the second read or from the merge, but the verdict on it, 
 Nothing merges on the first read: the merge uses the head and the base of the second one. The next read of the pull request
 finds the new head.
 
+`SUSPECT_NEEDS_FULL_RUN` is for a `ci_merge_profile` of the narrowed profile, when `ci_accepted_profile` is not the full one. The
+narrowed run does not show the fault that the batch had. The full run of a batch, or its own, permits the merge. The queue starts no
+own run here: the [stuck counter](queue-parks.md#the-stuck-counter) counts this record and ends the wait. It does not count a halt of the
+try, so a code that stays in each turn, for example `GATE_LOCK_BUSY`, has no limit. On a red base branch a recovery does not need it.
+
 Only `ok` `true` is a merge. Then the active record, the consent and the `serial_due` of this pull request go, and it leaves
-the queue with the outcome `merged`. After a refusal or an error the active record stays, and no turn calls `merge`
+the queue with the outcome `merged`. After an error, or a refusal that does not park, the active record stays, and no turn calls `merge`
 two times. The next pass reads the pull request first, and `merged` there ends its place in the queue.
 
 ## Lost CI

@@ -58,6 +58,11 @@ def unready_reason(row: Mapping[str, Any], pr: int, read: Mapping[str, Any], *, 
     return None
 
 
+def no_scan(reason: str | None = None) -> dict[str, Any]:
+    """A ``batch_decision`` without a scan."""
+    return {"reason": reason, "ready": None, "left_out": {}, "scan_cut": None}
+
+
 def scan_ready(turn: RepositoryTurn, row: Mapping[str, Any], facts: ListingFacts, suspects: Collection[int],
                drop_due: Callable[[], None], reads: dict[int, Mapping[str, Any]]) -> tuple[tuple[int, str] | None, str | None]:
     """Fill ``turn.batch_decision``. The pull request and the code after a stop code, and the base of the next batch.
@@ -65,15 +70,18 @@ def scan_ready(turn: RepositoryTurn, row: Mapping[str, Any], facts: ListingFacts
     Each is None when there is none. Only with a base can a batch open.
 
     Each of ``suspects`` runs only with its own group, so it is never ready here. ``drop_due`` ends
-    the owed turn of one with a requested change. ``reads`` gets each answer.
+    the owed turn of one with a requested change. ``reads`` gets each answer. One that it has at the
+    start is ready and is not read again: the active pull request.
     """
     if turn.recovery_only:  # no batch opens, and the election takes only a recovery
-        turn.batch_decision = {"reason": "main_red", "ready": None, "left_out": {}, "scan_cut": None}
+        turn.batch_decision = no_scan("main_red")
         return None, None
-    due, base, cut = row.get("serial_due"), facts.main_head_sha, None
-    ready: list[int] = []
+    due, cut, ready = row.get("serial_due"), None, list(reads)
+    base = facts.main_head_sha or next((read.get("base_sha") for read in reads.values()), None)
     left_out: dict[str, list[int]] = {}
     for pr in sorted(turn.queued or (), key=lambda number: number != due):
+        if pr in ready:
+            continue
         # A suspect with the owed turn is read, only to see a requested change.
         reason = ("suspect" if pr in suspects and pr != due else "draft" if pr in facts.drafts
                   else "held" if pr in facts.holds else "low_withheld" if pr in turn.withheld
@@ -91,7 +99,7 @@ def scan_ready(turn: RepositoryTurn, row: Mapping[str, Any], facts: ListingFacts
             if pr == due and read.get("ok") is True and read.get("blocking_reason") == "PR_REVIEW_CHANGES_REQUESTED":
                 drop_due()
             if reason is None:
-                ready.append(pr)
+                ready.insert(0 if pr == due else len(ready), pr)
                 base = read.get("base_sha") if base is None else base
                 continue
         left_out.setdefault(reason, []).append(pr)

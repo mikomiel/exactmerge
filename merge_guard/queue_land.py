@@ -8,9 +8,10 @@ mark merges. The gate checks all evidence again and can refuse.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
+from .queue_coalesce import needs_full_run
 from .queue_evidence import (
     RENOVATE_HOLD_REASONS,
     approved,
@@ -32,6 +33,9 @@ _APPROVAL_KEYS = ("approval_basis", "reviewed_head_sha", "reviewed_base_sha")
 
 #: A result record, whether a new mark was set, and whether the gate refused a merge.
 Attempt = tuple[dict[str, Any], bool, bool]
+#: Tries a batch before a mark. True when that ended the turn: the result then counts for nothing.
+Stage = Callable[[Mapping[str, Any]], bool]
+STAGED: Attempt = {}, False, False
 
 
 def refuse_damaged_hold(inspected: Mapping[str, Any]) -> None:
@@ -54,7 +58,7 @@ def set_mark(turn: RepositoryTurn, pr: int, inspected: Mapping[str, Any]) -> Att
     return result, answer.get("changed") is True, False
 
 
-def mark_refreshed(turn: RepositoryTurn, pr: int, result: dict[str, Any]) -> bool:
+def mark_refreshed(turn: RepositoryTurn, pr: int, result: dict[str, Any], stage: Stage) -> bool:
     """Mark the head that a refresh made, when a new read shows its approval. True for a new mark.
 
     ``result`` stays the one of the refresh. It gets the ``reason`` only of a stop code
@@ -77,6 +81,8 @@ def mark_refreshed(turn: RepositoryTurn, pr: int, result: dict[str, Any]) -> boo
         LOGGER.info("automerge: %s#%s refreshed and not marked: %s", turn.name, pr,
                     inspected.get("ci_reason") or "ci_unavailable")
         return False
+    if stage(inspected):
+        return False
     marked, changed, _ = set_mark(turn, pr, inspected)
     if marked["reason"] in turn.rules.stop_codes:
         result["reason"] = marked["reason"]
@@ -85,12 +91,13 @@ def mark_refreshed(turn: RepositoryTurn, pr: int, result: dict[str, Any]) -> boo
     return changed
 
 
-def land(turn: RepositoryTurn, pr: int, consent: list[str] | None) -> Attempt:
-    """Read the pull request again, and then mark it, merge it or keep it. An error passes.
+def land(turn: RepositoryTurn, row: Mapping[str, Any], stage: Stage) -> Attempt:
+    """Read the active pull request again, and then mark it, merge it or keep it. An error passes.
 
-    Without a ``consent`` a head that moved since the first read can merge: it is approved too.
+    Without a consent a head that moved since the first read can merge: it is approved too.
     """
-    current = turn.gate.inspect(turn.name, pr)
+    pr = row["active"]["pr"]
+    consent, current = row.get("consented", {}).get(str(pr)), turn.gate.inspect(turn.name, pr)
 
     def retained(reason: str, *, refused: bool = False, **more: str) -> Attempt:
         return {"pr": pr, "outcome": "retained", "reason": reason, **more}, False, refused
@@ -107,7 +114,9 @@ def land(turn: RepositoryTurn, pr: int, consent: list[str] | None) -> Attempt:
     if mark_needed(current, turn.rules.evidence):
         if not lands_next(current):
             return retained(str(current.get("blocking_reason") or "PR_CI_NOT_GREEN"))
-        return set_mark(turn, pr, current)
+        return STAGED if stage(current) else set_mark(turn, pr, current)
+    if needs_full_run(turn, row, current):
+        return STAGED if stage(current) else retained("SUSPECT_NEEDS_FULL_RUN")
     answer = turn.gate.merge(turn.name, pr, current.get("head_sha"), current.get("base_sha"))
     if answer.get("ok") is True:
         return {"pr": pr, "outcome": "merged",
