@@ -94,9 +94,11 @@ Give `head_sha` only when you proved that the new head is the expected head with
 merged into it, and nothing else. The [consent](queue-holds.md#consent) moves to that head with no
 other question. Without this proof, leave `head_sha` out. The queue also asks for a refresh when only the claim is outdated: then renew the
 claim, also when the branch already has the base. Refuse a refresh that changes nothing.
+A [refresh ahead](queue-batch.md#the-refresh-ahead) can be for the active pull request or for a waiting one. It moves no consent, also when you give `head_sha`.
 
 A refresh writes to a branch. So no refusal and no error proves that the branch is unchanged. The
 queue moves no consent then, and the next pass reads the head again.
+The effects in this table are those for the active pull request. After a refresh ahead, [these rules](queue-batch.md#the-refresh-ahead) apply.
 
 | Answer | It proves |
 | --- | --- |

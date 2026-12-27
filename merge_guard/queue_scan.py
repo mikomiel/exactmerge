@@ -16,6 +16,7 @@ from .queue_parks import CLAIM_ERROR_CODES
 from .queue_state import BATCH_MEMBERS, SHA
 from .queue_turn import RepositoryTurn
 
+Stale = tuple[int, Mapping[str, Any]]
 #: How many pull requests one scan reads.
 SCAN_READS = 16
 #: The limits of ``fill_low``.
@@ -67,6 +68,13 @@ def moved_parks(row: Mapping[str, Any], facts: ListingFacts, numbers: Iterable[i
             and park["reason"] not in RENOVATE_HOLD_REASONS and facts.heads.get(pr, park["head"]) != park["head"]}
 
 
+def needs_refresh_ahead(read: Mapping[str, Any]) -> bool:
+    """Whether no review can start before a refresh: the base changed a file of it, or its claim is for an older head."""
+    return read.get("ok") is True and not read.get("queue_hold") and (read.get("refresh_first") is True or (
+        read.get("claim_error") == "PR_CLAIM_OUTDATED_HEAD" and read.get("mergeable") is not False
+        and read.get("blocking_reason") != "PR_REVIEW_CHANGES_REQUESTED"))
+
+
 def no_scan(reason: str | None = None) -> dict[str, Any]:
     """A ``batch_decision`` without a scan."""
     return {"reason": reason, "ready": None, "left_out": {}, "scan_cut": None}
@@ -74,8 +82,9 @@ def no_scan(reason: str | None = None) -> dict[str, Any]:
 
 def scan_ready(turn: RepositoryTurn, row: Mapping[str, Any], facts: ListingFacts, suspects: Collection[int],
                drop_due: Callable[[], None], release: Callable[[int, Mapping[str, Any]], bool],
-               reads: dict[int, Mapping[str, Any]]) -> tuple[tuple[int, str] | None, str | None]:
-    """Fill ``turn.batch_decision``. The pull request and the code after a stop code, and the base of the next batch.
+               reads: dict[int, Mapping[str, Any]]) -> tuple[tuple[int, str] | None, str | None, Stale | None]:
+    """Fill ``turn.batch_decision``. The pull request and the code after a stop code, the base of the next batch,
+    and the first one that needs a refresh ahead, with its read.
 
     Each is None when there is none. Only with a base can a batch open.
 
@@ -86,8 +95,8 @@ def scan_ready(turn: RepositoryTurn, row: Mapping[str, Any], facts: ListingFacts
     """
     if turn.recovery_only:  # no batch opens, and the election takes only a recovery
         turn.batch_decision = no_scan("main_red")
-        return None, None
-    due, cut, ready = row.get("serial_due"), None, list(reads)
+        return None, None, None
+    due, cut, ready, stale = row.get("serial_due"), None, list(reads), None
     moved = moved_parks(row, facts, turn.queued or ())
     base = facts.main_head_sha or next((read.get("base_sha") for read in reads.values()), None)
     left_out: dict[str, list[int]] = {}
@@ -103,7 +112,7 @@ def scan_ready(turn: RepositoryTurn, row: Mapping[str, Any], facts: ListingFacts
         if reason is None:
             reads[pr] = read = turn.inspect_candidate(pr)
             if read.get("ok") is not True and read.get("code") in turn.rules.stop_codes:
-                return (pr, read["code"]), None
+                return (pr, read["code"]), None, None
             parked = pr in moved and not release(pr, read)
             try:
                 reason = "parked" if parked else "suspect" if pr in suspects else unready_reason(row, pr, read, renovate=pr in facts.renovate)
@@ -115,11 +124,14 @@ def scan_ready(turn: RepositoryTurn, row: Mapping[str, Any], facts: ListingFacts
                 ready.insert(0 if pr == due else len(ready), pr)
                 base = read.get("base_sha") if base is None else base
                 continue
+            if (stale is None and needs_refresh_ahead(read)
+                    and not (parked and read.get("head_sha") == row["parked"][str(pr)]["head"])):
+                stale = pr, read
         left_out.setdefault(reason, []).append(pr)
     known = isinstance(base, str) and SHA.fullmatch(base) is not None
     reason = "too_few_ready" if len(ready) < 2 else None if known else "base_unknown"
     turn.batch_decision = {"reason": reason, "ready": ready, "left_out": left_out, "scan_cut": cut}
-    return None, base if reason is None else None
+    return None, base if reason is None else None, stale
 
 
 def fill_low(turn: RepositoryTurn, row: Mapping[str, Any], facts: ListingFacts) -> tuple[tuple[int, str] | None, set[int]]:
