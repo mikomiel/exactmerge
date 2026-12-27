@@ -33,11 +33,13 @@ SETTLED = {"unmergeable": [A, B, NOW - 60]}
 RED, NARROW_ONLY = {"ci_state": "red", "ci_run_conclusion": "failure"}, "CI_PROFILE_INSUFFICIENT"
 STARTED = {"ok": True, "code": "RERUN_STARTED", "run_id": 7, "head_sha": A, "rerun_jobs": [3]}
 MOVED, CALLED = {"ok": True, "code": "EXAMPLE", "head_sha": C}, ("refresh", 1, A, B)
+MERGED, MERGE = {"ok": True, "code": "EXAMPLE"}, ("merge", 1, A, B)
 NEW_MARK = {"ok": True, "changed": True}
 
 
 def follow(*reads, ref="task/x", active=None, row=None, labels=None, attempt=None, cleared=True, steps=(active_row,), refs=True,
-           rerun=None, stops=(), refresh=None, spent=False, marked=NEW_MARK):
+           rerun=None, stops=(), refresh=None, spent=False,
+           merge=None, marked=NEW_MARK):
     """Run the steps for number 1. Each read is a change of ``READY`` or an error; the last one repeats."""
     calls, saved, sleeps = [], [], []
 
@@ -72,6 +74,15 @@ def follow(*reads, ref="task/x", active=None, row=None, labels=None, attempt=Non
     if refresh is not None:
         gate.refresh = refreshing
 
+    def merging(_, *args):
+        calls.append(("merge", *args))
+        if isinstance(merge, Exception):
+            raise merge
+        return merge
+
+    if merge is not None:
+        gate.merge = merging
+
     def mark(_, pr, candidate):
         calls.append((pr, candidate))
         if isinstance(answer := marked if candidate else cleared, Exception):
@@ -99,13 +110,14 @@ def follow(*reads, ref="task/x", active=None, row=None, labels=None, attempt=Non
         validate({"version": 1, "cursor": 0, "repositories": {"example": row}}, ["example"])
     park, results = row["parked"].get("1"), turn.summary["results"]
     last = results[-1] if results else {}
-    outcome = ("stops" if stopped else park["reason"] if park else "left" if row["active"] is None
+    outcome = ("stops" if stopped else park["reason"] if park else "merged" if last.get("outcome") == "merged" else "left" if row["active"] is None
                else "refreshed" if last.get("outcome") == "refreshed"
                else "marked" if last.get("reason") == "PR_CANDIDATE_MARKED" else "waits" if results else "review" if "review" in calls else "goes on")
     return SimpleNamespace(row=row, active=row["active"], park=park, outcome=outcome, calls=calls, saved=len(saved),
                            stored=saved[-1] if saved else None, raised=raised,
                            numbers=numbers, turn=turn, reasons=[r["reason"] for r in results if "reason" in r], results=results,
-                           refreshes=[call for call in calls if call[0] == "refresh"], known=stored, sleeps=sleeps)
+                           refreshes=[call for call in calls if call[0] == "refresh"], known=stored,
+                           merges=[call for call in calls if call[0] == "merge"], sleeps=sleeps)
 
 
 def consent(head=A):
@@ -113,8 +125,8 @@ def consent(head=A):
 
 
 @pytest.mark.parametrize(("read", "options", "outcome", "reason"), [
-    ({}, {}, "goes on", None),
-    ({}, {"ref": BOT}, "goes on", None),
+    ({}, {}, "merged", None),
+    ({}, {"ref": BOT}, "merged", None),
     # One stop alone, with approval and green CI.
     ({"queue_hold": True}, {}, "author_hold", "PR_QUEUE_HOLD"),
     *[({"renovate_hold": hold}, {}, hold, "PR_RENOVATE_HOLD") for hold in (
@@ -122,15 +134,15 @@ def consent(head=A):
     ({}, {"ref": BOT, "row": consent(B)}, MAJOR, "RENOVATE_CONSENT_STALE"),
     *[({"label_history": history}, {"ref": BOT}, "renovate_consent_missing", "RENOVATE_CONSENT_MISSING")
       for history in (None, "major", ["x", 7], ["x", "major"], ["premerge"])],
-    ({"label_history": None}, {"ref": BOT, "row": consent()}, "goes on", None),
-    ({"label_history": None}, {}, "goes on", None),
+    ({"label_history": None}, {"ref": BOT, "row": consent()}, "merged", None),
+    ({"label_history": None}, {}, "merged", None),
     (CHANGE, {}, "changes_requested", "PR_REVIEW_CHANGES_REQUESTED"),
     (CHANGE, {"ref": BOT}, "renovate_changes_requested", "PR_REVIEW_CHANGES_REQUESTED"),
     (CONFLICT, {"active": SETTLED}, "conflict", "PR_NOT_MERGEABLE"),
     (FAILED, {}, "ci_failed", STALE),
     ({**FAILED, "blocking_reason": "PR_BASE_STALE"}, {}, "ci_failed", "PR_BASE_STALE"),
     ({"adds_nothing": True}, {}, "already_in_base", "PR_ALREADY_IN_BASE"),
-    ({"adds_nothing": 1}, {}, "goes on", None),
+    ({"adds_nothing": 1}, {}, "merged", None),
     (UNREVIEWED, {}, "review", None),
     (UNREVIEWED, {"attempt": OPERATOR}, "review_execution_failed", "REVIEW_EXECUTION_FAILED"),
     # The order: the first of two stops wins.
@@ -166,11 +178,11 @@ def consent(head=A):
     ({**PENDING, "blocking_reason": "INTERNAL_ERROR"}, {}, "stops", "INTERNAL_ERROR"),
 ])
 def test_the_verdict(read, options, outcome, reason):
-    one = follow(read, **options, refresh=MOVED if outcome == "refreshed" else None)
-    assert (one.outcome, one.reasons) == (outcome, [reason] if reason else [])
+    one = follow(read, **options, refresh=MOVED if outcome == "refreshed" else None, merge=MERGED)
+    assert (one.outcome, one.reasons, one.merges) == (outcome, [reason] if reason else [], [MERGE] * (outcome == "merged"))
     assert one.refreshes == [CALLED] * (outcome == "refreshed")
     assert outcome == "refreshed" or one.stored == one.row  # a park, a stop and a new time are all saved
-    assert (one.active is None) == (one.park is not None) == (1 not in one.numbers)
+    assert (one.active is None) == (one.park is not None or outcome == "merged") == (1 not in one.numbers)
 
 
 NARROW = {**UNREVIEWED, "ci_state": "pending", "ci_review_accepted": True, "recorded_base_sha": C}
@@ -221,7 +233,6 @@ def test_the_active_record_follows_the_read():
     one = follow({**PENDING, "blocking_reason": "CI_RUN_QUEUED"}, active={"progress": ["CI_RUN_MISSING", 1]})
     assert one.active["progress"] == ["CI_RUN_QUEUED", NOW]
     assert follow({**PENDING, "blocking_reason": "CI_RUN_IN_PROGRESS"}, active={"started": False}).active["started"]
-    assert follow({}, active={"retained": ["X", 9]}).active["retained"] == ["X", 9]
     assert "unmergeable" not in follow({"mergeable": None}, active=SETTLED).active  # only ``False`` keeps the time
 
 
@@ -335,7 +346,7 @@ def test_a_stop_code_ends_the_turn_before_a_rerun():
     (RED, {"ref": BOT, "row": consent(B)}), ({**RED, "label_history": None}, {"ref": BOT}), ({**RED, "ci_state": "pending"}, {}),
     ({**RED, "ci_run_conclusion": None}, {}), ({"mergeable": None}, {}), (UNREAD, {}), (UNREVIEWED, {})])
 def test_nothing_else_asks_for_a_rerun(read, options):
-    one = follow(read, rerun=STARTED, refresh=MOVED, **options)
+    one = follow(read, rerun=STARTED, refresh=MOVED, merge=MERGED, **options)
     assert "rerun" not in one.calls and one.refreshes == [CALLED] * (read == FAILED | RED)
 
 
@@ -547,27 +558,121 @@ def test_a_repair_that_leaves_the_head_is_not_done_again(read, park):
 
 
 NOT_MARKED = {"merge_candidate": False}
+#: Each change of the second read alone that stops a merge. The first read permits it.
+SECOND = [
+    ({"head_sha": C}, MAJOR, "RENOVATE_CONSENT_STALE"), ({"head_sha": None}, MAJOR, "RENOVATE_CONSENT_STALE"),
+    ({"queue_hold": True}, "author_hold", "PR_QUEUE_HOLD"),
+    *[({"renovate_hold": hold}, hold, "PR_RENOVATE_HOLD") for hold in (
+        MAJOR, "renovate_premerge", "renovate_labels_unknown", "renovate_consent_missing")],
+    *[({"renovate_hold": hold}, "waits", "CANDIDATE_ERROR:TypeError") for hold in (["x"], {})],
+    *[({"review_state": state}, "waits", "PR_REVIEW_NOT_APPROVED") for state in (None, "changes_requested", "APPROVED", True)],
+    ({**UNREVIEWED, "latest_delegated_review_state": "APPROVED"}, "waits", "PR_REVIEW_NOT_APPROVED"),
+    ({**UNREVIEWED, "blocking_reason": "PR_EXAMPLE"}, "waits", "PR_EXAMPLE"),
+    ({"ok": False, "code": "EXAMPLE"}, "waits", "EXAMPLE"), ({"ok": 1}, "waits", "CANDIDATE_ERROR:Unusable"),
+    (UNREAD, "waits", "EXAMPLE"), (OSError(), "waits", "CANDIDATE_ERROR:OSError"), (STOP, "stops", "INTERNAL_ERROR"),
+    ({"ok": False, "code": "INTERNAL_ERROR"}, "stops", "INTERNAL_ERROR"),
+    (NOT_MARKED, "marked", "PR_CANDIDATE_MARKED"), ({**NOT_MARKED, "mergeable": False}, "waits", "PR_CI_NOT_GREEN"),
+    ({**NOT_MARKED, **CHANGE}, "renovate_changes_requested", "PR_REVIEW_CHANGES_REQUESTED"),
+]
+
+
+@pytest.mark.parametrize(("second", "outcome", "reason"), SECOND)
+def test_the_second_read_alone_stops_a_merge(second, outcome, reason):
+    assert follow({}, {}, ref=BOT, row=consent(), merge=MERGED).merges == [MERGE]
+    one = follow({}, second, ref=BOT, row=consent(), merge=MERGED)
+    assert (one.outcome, one.reasons, one.merges) == (outcome, [reason], [])
+    assert one.calls.count((1, True)) == (outcome == "marked") and (one.active is None) == (one.park is not None)
+    assert ("consented" in one.row) == (reason != "PR_RENOVATE_HOLD" or outcome not in (MAJOR, "renovate_premerge"))
+    if reason == "RENOVATE_CONSENT_STALE":
+        assert one.results[0]["code"] == "RENOVATE_MAJOR" and one.stored == one.row
+    # An unread second answer has the limits of any other wait.
+    if second is not UNREAD and outcome == "waits" and reason.startswith("CANDIDATE_ERROR"):
+        assert follow({}, second, merge=MERGED, active={"wait_since": NOW - 3600}).reasons == ["CANDIDATE_STALLED"]
+
+
+def test_a_moved_head_without_a_consent_merges_as_the_second_read_shows_it():
+    one = follow({}, {"head_sha": C, "base_sha": A}, merge=MERGED)
+    assert (one.outcome, one.merges) == ("merged", [("merge", 1, C, A)])
+    broken = follow({}, {"head_sha": None}, merge=MERGED)
+    assert (broken.outcome, broken.reasons, broken.merges) == ("waits", ["CANDIDATE_ERROR:Unusable"], [])
+
+
+@pytest.mark.parametrize("steps", [(active_row,), (elect_row, active_row)])
+def test_a_merge_leaves_nothing_of_the_pull_request(steps):
+    read = {"approval_basis": "clean_refresh", "reviewed_head_sha": C, "reviewed_base_sha": None}
+    row = {"consented": {**consent()["consented"], "2": [B, MAJOR]}, "serial_due": 1}
+    if elect_row in steps:
+        row["parked"] = {"2": {"reason": "author_hold", "head": A, "run": [None, None], "review": [None, None]}}
+    one = follow(read, ref=BOT, row=row, steps=steps, merge=MERGED)
+    assert one.results == [{"pr": 1, "outcome": "merged", "approval_basis": "clean_refresh", "reviewed_head_sha": C}]
+    assert (one.active, one.park, one.numbers, one.turn.queued) == (None, None, [2], [2])
+    assert one.row["consented"] == {"2": [B, MAJOR]} and "serial_due" not in one.row and one.stored == one.row
+    assert "consented" not in follow({}, ref=BOT, row=consent(), merge=MERGED).row
+    assert follow({}, row={"serial_due": 2}, merge=MERGED).row["serial_due"] == 2
+
+
+@pytest.mark.parametrize("hold", [MAJOR, "renovate_labels_unknown"])
+def test_a_hold_of_the_second_read_gives_the_slots_of_the_election_back(hold):
+    one = follow({}, {"renovate_hold": hold}, steps=(elect_row, active_row), labels={"1": [], "2": ["queue/low"]}, merge=MERGED)
+    assert (one.outcome, one.merges, one.row["agent_streak"], one.row["normal_streak"]) == (hold, [], 2, 2)
+    assert one.stored == one.row
 
 
 def refused(code, **more):
     return {"ok": False, "code": code, **more}
 
 
-def test_the_retained_count_ends_with_a_mark_and_stays_before_a_merge():
-    one = follow(NOT_MARKED, active={"retained": ["PR_X", 8]}, marked=refused("PR_X"))
-    assert one.active["retained"] == ["PR_X", 9] and follow(NOT_MARKED, active=one.active, marked=refused("PR_X")).outcome == "stuck"
+@pytest.mark.parametrize(("answer", "age", "outcome", "reason"), [
+    *[(answer, 3599, "waits", "CANDIDATE_ERROR:Unusable") for answer in ({"ok": 1}, {"ok": "true"}, {}, [], {"ok": False}, {"code": "MERGED"})],
+    ({"ok": 1}, 3600, "gate_blocked", "CANDIDATE_STALLED"),
+    (OSError(), 3599, "waits", "CANDIDATE_ERROR:OSError"), (OSError(), 3600, "gate_blocked", "CANDIDATE_STALLED"),
+    (UNREAD, 3599, "waits", "EXAMPLE"), (UNREAD, 3600, "gate_blocked", "CANDIDATE_STALLED"), (STOP, 3600, "stops", "INTERNAL_ERROR"),
+    (refused("INTERNAL_ERROR"), 3600, "stops", "INTERNAL_ERROR"), (refused("PR_X"), 3599, "waits", "PR_X"), (refused("PR_X"), 3600, "gate_blocked", "PR_STALLED"),
+    (refused("PR_MERGEABILITY_UNKNOWN"), 3600, "gate_blocked", "PR_STALLED"), (refused("PR_EXAMPLE"), 0, "stuck", "PR_STUCK"),
+    (refused("PR_QUEUE_HOLD"), 0, "author_hold", "PR_QUEUE_HOLD"), (refused("PR_RENOVATE_HOLD", hold_reason=MAJOR), 0, MAJOR, "PR_RENOVATE_HOLD"),
+    *[(refused("PR_RENOVATE_HOLD", hold_reason=hold), 0, "renovate_labels_unknown", "PR_RENOVATE_HOLD") for hold in (["x"], "x", None)],
+    (refused("RENOVATE_CONSENT_STALE"), 0, "waits", "RENOVATE_CONSENT_STALE"),
+])
+def test_only_a_proven_merge_is_a_success_and_no_answer_gives_a_second_call(answer, age, outcome, reason):
+    one = follow({}, active={"wait_since": NOW - age, "retained": ["PR_EXAMPLE", 9]}, row={"serial_due": 1}, merge=answer)
+    assert (one.outcome, one.reasons, one.merges) == (outcome, [reason], [MERGE])
+    assert (one.active is None) == (one.park is not None) and one.row["serial_due"] == 1
+    assert one.results[0].get("hold_reason") == (MAJOR if outcome == MAJOR else None)
+
+
+def test_the_retained_count_is_of_passes_in_a_row():
+    one = follow({}, active={"retained": ["PR_X", 8]}, merge=refused("PR_X"))
+    assert one.active["retained"] == ["PR_X", 9] and follow({}, active=one.active, merge=refused("PR_X")).outcome == "stuck"
+    assert follow({}, active=one.active, merge=refused("PR_Y")).active["retained"] == ["PR_Y", 1]
     assert "retained" not in follow(NOT_MARKED, active=one.active).active
-    assert follow({}, active=one.active).active["retained"] == ["PR_X", 9]
+    assert follow(NOT_MARKED, active=one.active, marked=refused("PR_X")).outcome == "stuck"  # a refused mark counts too
 
 
+def test_an_outdated_claim_in_the_answer_of_a_merge_gets_the_repair():
+    answer = OperationRefused("PR_CLAIM_UNAVAILABLE", claim_error="PR_CLAIM_OUTDATED_HEAD")
+    one = follow({}, active={"wait_since": 1}, merge=answer, refresh=MOVED)
+    assert (one.outcome, one.merges, one.refreshes) == ("refreshed", [MERGE], [CALLED])
+
+
+@pytest.mark.parametrize(("answer", "outcome"), [(MOVED, "refreshed"), (UNREAD, "claim_unavailable")])
+def test_a_repair_after_a_merge_uses_the_head_of_the_first_read(answer, outcome):
+    outdated = OperationRefused("PR_CLAIM_UNAVAILABLE", claim_error="PR_CLAIM_OUTDATED_HEAD")
+    first, second = {"merge_candidate": False, "ci_accepted_profile": "checks/c1"}, {"head_sha": C, "base_sha": A, "merge_candidate": True}
+    one = follow(first, second, merge=outdated, refresh=answer)
+    assert (one.outcome, one.merges, one.refreshes) == (outcome, [("merge", 1, C, A)], [CALLED])
+    # Its park has the first head too, and does not clear the mark that only the second read shows.
+    assert (one.park or one.active)["head"] == A and (1, False) not in one.calls
+
+
+@pytest.mark.parametrize("reads", [[NOT_MARKED, {}], [{}, NOT_MARKED, {}]], ids=["first-read", "second-read"])
 @pytest.mark.parametrize(("answer", "reason", "new"), [
     (NEW_MARK, "PR_CANDIDATE_MARKED", True),
     *[({"ok": True, **more}, "PR_CANDIDATE_MARKED", False) for more in ({"changed": False}, {}, {"changed": 1})],
     (refused("PR_X", changed=True), "PR_X", False), (UNREAD, "EXAMPLE", False), (OSError(), "CANDIDATE_ERROR:OSError", False),
     ({"ok": 1, "changed": True}, "CANDIDATE_ERROR:Unusable", False), (STOP, "INTERNAL_ERROR", False)])
-def test_the_mark_of_the_first_read(answer, reason, new):
-    one = follow(NOT_MARKED, {}, row={"serial_due": 1}, marked=answer)
-    assert (one.reasons, one.calls) == ([reason], ["inspect", (1, True)])
+def test_no_turn_that_asks_for_a_mark_merges(reads, answer, reason, new):
+    one = follow(*reads, row={"serial_due": 1}, marked=answer, merge=MERGED)
+    assert (one.reasons, one.merges, one.calls) == ([reason], [], ["inspect"] * (len(reads) - 1) + [(1, True)])
     assert (one.active["wait_since"], one.active["started"]) == ((NOW, False) if new else (NOW - 10, True))
     assert ("serial_due" in one.row) != new and (one.outcome == "stops") == (answer is STOP)
 
@@ -586,16 +691,16 @@ NEW_HEAD, NO_RUN_YET = {**NOT_MARKED, "head_sha": C}, {**NOT_MARKED, "head_sha":
     ([{**NO_RUN_YET, "merge_candidate": True}], 0, 0), ([{**NEW_HEAD, "merge_candidate": True}], 0, 0), ([{**NEW_HEAD, "ci_state": "unavailable"}], 0, 0), ([UNREAD], 0, 0), ([STOP], 0, 0),
     ([NO_RUN_YET, UNREAD, NEW_HEAD], 0, 1)])
 def test_the_head_of_a_refresh_is_marked_when_its_run_is_there(reads, marks, sleeps):
-    one = follow(OLD, *reads, refresh=MOVED, row={"serial_due": 1})
+    one = follow(OLD, *reads, refresh=MOVED, merge=MERGED, row={"serial_due": 1})
     assert one.results == [{"pr": 1, "outcome": "refreshed", "head_sha": C}]
-    assert (one.calls.count((1, True)), one.sleeps) == (marks, [2.0] * sleeps)
+    assert (one.calls.count((1, True)), one.sleeps, one.merges) == (marks, [2.0] * sleeps, [])
     assert (one.active["wait_since"] == NOW, "serial_due" in one.row) == (marks == 1, marks == 0)
 
 
 @pytest.mark.parametrize(("answer", "reasons"), [(refused("PR_X"), []), (OSError(), []), (STOP, ["INTERNAL_ERROR"])])
 def test_a_refused_mark_keeps_the_result_of_the_refresh(answer, reasons):
-    one = follow(OLD, NEW_HEAD, ref=BOT, row=consent(), refresh=MOVED, marked=answer)
-    assert (one.reasons, one.results[0]["outcome"], one.outcome == "stops") == (reasons, "refreshed", bool(reasons))
+    one = follow(OLD, NEW_HEAD, ref=BOT, row=consent(), refresh=MOVED, marked=answer, merge=MERGED)
+    assert (one.reasons, one.merges, one.results[0]["outcome"], one.outcome == "stops") == (reasons, [], "refreshed", bool(reasons))
     assert one.row["consented"] == consent(C)["consented"] and one.active["wait_since"] == NOW - 10
 
 
@@ -605,8 +710,8 @@ def test_no_other_refresh_has_a_mark_after_it(read, active, answer):
     assert (one.calls, one.sleeps) == (["inspect", CALLED], [])
 
 
-def test_an_error_of_the_state_in_a_mark_ends_the_pass():
+def test_an_error_of_the_state_in_a_mark_or_a_merge_ends_the_pass():
     broken = QueueStateError("AUTOMERGE_STATE_INVALID")
-    for reads, options in (([NOT_MARKED], {"marked": broken}), ([OLD, NEW_HEAD], {"marked": broken, "refresh": MOVED})):
+    for reads, options in (([{}], {"merge": broken}), ([NOT_MARKED], {"marked": broken}), ([OLD, NEW_HEAD], {"marked": broken, "refresh": MOVED})):
         one = follow(*reads, **options)
         assert one.raised is broken and one.active["pr"] == 1

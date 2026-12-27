@@ -25,7 +25,7 @@ RED, LIMIT = {"ok": False, "code": "RERUN_NOT_LOST"}, "RERUN_LIMIT_REACHED"
 
 
 def run(answer=RED, *, events=None, labels=None, label=LABEL, batching="coalesce", row=None, reads=None,
-        head=BASE, numbers=(1, 2, 3), marks=False, **listed):
+        head=BASE, numbers=(1, 2, 3), marks=False, merge=None, **listed):
     """One turn of all steps. Number 1 is ready and high. ``events`` are those of the recovery label."""
     calls, saved = [], []
 
@@ -37,10 +37,11 @@ def run(answer=RED, *, events=None, labels=None, label=LABEL, batching="coalesce
             return result
         return operation
 
-    gate = SimpleNamespace(**dict.fromkeys(_OPERATIONS, pytest.fail))  # a merge or a refresh fails the test
+    gate = SimpleNamespace(**dict.fromkeys(_OPERATIONS, lambda *_: pytest.fail("not expected")))  # a refresh fails the test
     gate.rerun_lost_main = None if answer is None else called("rerun_lost_main", answer)
     gate.inspect = lambda _, pr: calls.append(("inspect", pr)) or {**READY, **(reads or {}).get(pr, {})}
     gate.mark_candidate = called("mark_candidate", {"ok": True})
+    gate.merge = called("merge", merge or {"ok": False, "code": "EXAMPLE"})  # refused, so the elected one stays
     gate.queue_status = lambda _, texts, published: calls.append(("queue_status", sorted(texts))) or {"ok": True, "published": {}}
     events = {2: ADDED} if events is None else events
     names = {n: [LABEL] for n in events} | {1: ["queue/high"]} | (labels or {})
@@ -61,7 +62,8 @@ def run(answer=RED, *, events=None, labels=None, label=LABEL, batching="coalesce
 
 def test_only_the_proven_recovery_is_read_and_elected():
     one = run()
-    assert (one.pr, one.read, one.texts, one.turn.ended) == (2, [2], [1, 2, 3], False)
+    assert (one.pr, one.read, one.texts, one.turn.ended) == (2, [2, 2], [1, 2, 3], False)
+    assert [call for call in one.calls if call[0] == "merge"] == [("merge", 2, HEAD, BASE)]
     assert run(RED, events={2: ADDED, 3: ADDED}, reads={2: {"review_state": None}}, labels={3: [LABEL, "queue/low"]}).pr == 3
     assert "normal_streak" not in one.row  # it takes no slot of a normal one
 
@@ -131,7 +133,8 @@ def test_a_recovery_needs_the_same_evidence_as_on_a_green_base(read, active):
 
 @pytest.mark.parametrize("marks", [True, False])
 def test_another_active_one_loses_the_turn_unread_and_keeps_its_place(marks):
-    one = run(row={"active": {"pr": 1, **ACTIVE}}, marks=marks)
+    one = run(row={"active": {"pr": 1, **ACTIVE}}, marks=marks, merge={"ok": True})
+    assert "merge" not in [call[0] for call in one.calls]
     assert (one.pr, one.read, one.texts, one.row["parked"]) == (None, [], [1, 2, 3], {})
     assert (("mark_candidate", 1, False) in one.calls) is marks
     assert [saved["active"] is None for saved in one.saved] == [False, True, True]  # before the texts are written

@@ -1,5 +1,7 @@
-"""The mark of the active pull request, from the first read or from a read after a refresh.
+"""The mark and the merge of the active pull request, each from its own read.
 
+Only ``land`` merges, one time, with the head and base of a second read. No turn that sets a
+mark merges. The gate checks all evidence again and can refuse.
 ``docs/queue-active.md`` has the rules.
 """
 
@@ -9,7 +11,14 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
-from .queue_evidence import approved, evidence_unknown, mark_needed
+from .queue_evidence import (
+    RENOVATE_HOLD_REASONS,
+    approved,
+    evidence_unknown,
+    lands_next,
+    mark_needed,
+)
+from .queue_parks import inspection_hold
 from .queue_turn import RepositoryTurn, failure_record
 
 LOGGER = logging.getLogger(__name__)
@@ -19,9 +28,16 @@ CANDIDATE_MARKED = "PR_CANDIDATE_MARKED"
 #: The run of the mark can then replace the run that the refresh starts.
 REFRESHED_RUN_POLLS = 5
 REFRESHED_RUN_POLL_SECONDS = 2.0
+_APPROVAL_KEYS = ("approval_basis", "reviewed_head_sha", "reviewed_base_sha")
 
-#: A result record, and whether a new mark was set.
-Attempt = tuple[dict[str, Any], bool]
+#: A result record, whether a new mark was set, and whether the gate refused a merge.
+Attempt = tuple[dict[str, Any], bool, bool]
+
+
+def refuse_damaged_hold(inspected: Mapping[str, Any]) -> None:
+    """A damaged hold can hide a real one."""
+    if isinstance(inspected.get("renovate_hold"), (list, dict)):
+        raise TypeError("damaged hold")
 
 
 def set_mark(turn: RepositoryTurn, pr: int, inspected: Mapping[str, Any]) -> Attempt:
@@ -29,13 +45,13 @@ def set_mark(turn: RepositoryTurn, pr: int, inspected: Mapping[str, Any]) -> Att
     try:
         answer = turn.gate.mark_candidate(turn.name, pr, True)
     except Exception as exc:  # noqa: BLE001 - any adapter error: the mark is not proven
-        return failure_record(pr, exc), False
+        return failure_record(pr, exc), False, False
     if answer.get("ok") is not True:
-        return {"pr": pr, "outcome": "retained", "reason": str(answer["code"])}, False
+        return {"pr": pr, "outcome": "retained", "reason": str(answer["code"])}, False, False
     result = {"pr": pr, "outcome": "retained", "reason": CANDIDATE_MARKED}
     if (unknown := evidence_unknown(inspected)) is not None:
         result["detail"] = unknown
-    return result, answer.get("changed") is True
+    return result, answer.get("changed") is True, False
 
 
 def mark_refreshed(turn: RepositoryTurn, pr: int, result: dict[str, Any]) -> bool:
@@ -61,9 +77,41 @@ def mark_refreshed(turn: RepositoryTurn, pr: int, result: dict[str, Any]) -> boo
         LOGGER.info("automerge: %s#%s refreshed and not marked: %s", turn.name, pr,
                     inspected.get("ci_reason") or "ci_unavailable")
         return False
-    marked, changed = set_mark(turn, pr, inspected)
+    marked, changed, _ = set_mark(turn, pr, inspected)
     if marked["reason"] in turn.rules.stop_codes:
         result["reason"] = marked["reason"]
     elif marked["reason"] != CANDIDATE_MARKED:
         LOGGER.warning("automerge: %s#%s refreshed but not marked: %s", turn.name, pr, marked["reason"])
     return changed
+
+
+def land(turn: RepositoryTurn, pr: int, consent: list[str] | None) -> Attempt:
+    """Read the pull request again, and then mark it, merge it or keep it. An error passes.
+
+    Without a ``consent`` a head that moved since the first read can merge: it is approved too.
+    """
+    current = turn.gate.inspect(turn.name, pr)
+
+    def retained(reason: str, *, refused: bool = False, **more: str) -> Attempt:
+        return {"pr": pr, "outcome": "retained", "reason": reason, **more}, False, refused
+
+    if current.get("ok") is not True:
+        return retained(str(current.get("code") or "INSPECT_FAILED"))
+    if consent is not None and current.get("head_sha") != consent[0]:
+        return retained("RENOVATE_CONSENT_STALE")
+    if (held := inspection_hold(pr, current)) is not None:
+        return held[0], False, False
+    refuse_damaged_hold(current)
+    if current.get("review_state") != "approved":
+        return retained(str(current.get("blocking_reason") or "PR_REVIEW_NOT_APPROVED"))
+    if mark_needed(current, turn.rules.evidence):
+        if not lands_next(current):
+            return retained(str(current.get("blocking_reason") or "PR_CI_NOT_GREEN"))
+        return set_mark(turn, pr, current)
+    answer = turn.gate.merge(turn.name, pr, current.get("head_sha"), current.get("base_sha"))
+    if answer.get("ok") is True:
+        return {"pr": pr, "outcome": "merged",
+                **{key: current[key] for key in _APPROVAL_KEYS if current.get(key) is not None}}, False, False
+    hold = answer.get("hold_reason")
+    known = isinstance(hold, str) and hold in RENOVATE_HOLD_REASONS
+    return retained(str(answer["code"]), refused=True, **({"hold_reason": hold} if known else {}))

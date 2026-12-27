@@ -53,8 +53,9 @@ Each section is optional and has the pull request number, as a text, as its key.
   counts as a failed call.
 - `batch_abort` and `batch_merge` have their answers by the number of the staging pull request. Each call is
   noted in `operations`, but without an answer it is refused with `REHEARSAL_WRITE_REFUSED`.
-- `merge` is always refused with `REHEARSAL_WRITE_REFUSED`. So is a `refresh` without an answer in the
-  section `refresh`. Each `refresh` is noted in `operations`, with its `expected_head` and `expected_base`.
+- `merge` and `refresh` without an answer in the section of that name are refused with
+  `REHEARSAL_WRITE_REFUSED`. Each call is noted in `operations`, with its `expected_head` and
+  `expected_base`. A merge in the output is thus only the recorded answer, and no proof that a gate would merge.
 
 The answers pass the same [checks](executor-operations.md#errors) as those of an adapter.
 
@@ -123,10 +124,9 @@ with the usage message of `argparse` and no JSON.
 5. **Follow** the active pull request, also one that step 4 elected. The step
    [reads it](queue-active.md) and stops, waits or parks. For a failed run it can ask for a
    [rerun of lost CI](queue-active.md#lost-ci), and it can [refresh](queue-active.md#the-refresh)
-   the branch or [mark](queue-active.md#the-mark) it. The
-   rehearsal does not wait between the reads after a refresh. When a merge is next, the step
-   keeps the active record and ends: the rehearsal does not merge it yet. One run
-   makes one election at most, so a park leaves the turn free until the next run.
+   the branch, [mark](queue-active.md#the-mark) it or [merge](queue-active.md#the-merge) it. The
+   rehearsal does not wait between the reads after a refresh. One run makes one election at most,
+   so a park or a merge leaves the turn free until the next run.
 
 6. **Publish** the [queue status](queue-status.md) of the queued order, with the active
    reason `-` and no eligible reasons. The order is made when step 2 starts. A pull request
@@ -140,7 +140,8 @@ with the usage message of `argparse` and no JSON.
 A result record is `{pr, outcome, reason, code, claim_error, authority_integrity_failed}`.
 The last three are present only when they apply. Steps 4 and 5 can add `hold_reason`,
 `comment_rereview` and the keys of `review_attempt` and `rerun_lost`, and step 5 `refresh_refused` and `detail`. After a refresh the `outcome` is
-`refreshed`, with the `head_sha` of the answer. It has a `reason` only for a stop code of the mark after it. A member of a merged
+`refreshed`, with the `head_sha` of the answer. It has a `reason` only for a stop code of the mark after it. After a merge it is
+`merged`, with the [approval keys](queue-active.md#what-it-reads) of the read. A member of a merged
 [batch](queue-batch.md#the-merge) has the `outcome` `merged` and `staging_pr`. `code` is in a
 `RENOVATE_CONSENT_STALE` record, as the hold reason in upper case, and in a `PR_STUCK` record. A failed operation gives the `outcome`
 `retained`. Its `reason` is the code of an

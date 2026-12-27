@@ -3,8 +3,8 @@
 `merge_guard/queue_active.py` follows the active pull request of a repository. It is a library,
 and the [rehearsal](queue-rehearsal.md) runs it after the [election](queue-election.md). No merge
 mode uses it yet, and the interface can still change. The step can [refresh](#the-refresh) the
-branch, [mark](#the-mark) the pull request, and ask the gate to [run lost CI again](#lost-ci). It
-merges nothing: when a merge is next, it keeps the active record and ends.
+branch, [mark](#the-mark) or [merge](#the-merge) the pull request, and ask the gate to
+[run lost CI again](#lost-ci).
 
 It does nothing after an earlier step ended the turn, while the row has a `batch`, or when the listing cannot show the
 [branches](queue-order.md#the-listing). Then the active record stays as it is, and its times go
@@ -25,6 +25,7 @@ the read of the election.
 | --- | --- | --- |
 | `adds_nothing` | boolean | The head changes nothing against its base. Give `true` only when this is proven |
 | `label_history` | list of texts | Each label that was ever added to the pull request or removed from it |
+| `approval_basis`, `reviewed_head_sha`, `reviewed_base_sha` | text | Why an approval of another head or base counts, and that head and base. They are only copied to the record of a merge |
 
 [`ci_head_sha`](queue-evidence.md#the-answer) is also read, for a head without a run.
 
@@ -89,7 +90,7 @@ These checks are for a pull request that can go on. The first row that fits wins
 | a [mark that is due](queue-evidence.md#functions) | The [mark](#the-mark) |
 | `ci_state` not `green`. Not for `CI_PROFILE_INSUFFICIENT` without a failed run, or a review that comes before a refresh | A record with the `blocking_reason`, or `PR_CI_NOT_GREEN` |
 | `mergeable` `false`, or `null` | `PR_NOT_MERGEABLE`, with the 60 seconds as above, or `PR_MERGEABILITY_UNKNOWN` |
-| `review_state` `approved` | The step ends: a merge is next |
+| `review_state` `approved` | A second read, and then a [mark](#the-mark) or the [merge](#the-merge) |
 | one of the [four claim codes](queue-parks.md#early-release) | `PR_CLAIM_UNAVAILABLE`. For `PR_CLAIM_OUTDATED_HEAD`, a [refresh](#the-refresh) comes before the park |
 | all else | `REVIEW_BUDGET_EXHAUSTED`. It waits for a review, because the queue starts none |
 
@@ -101,12 +102,15 @@ The [result gives the park](queue-parks.md#result-of-a-pass-to-park-reason), wit
   mark starts the CI wait again.
 - `PR_MERGEABILITY_UNKNOWN` waits. After 3600 seconds of the CI wait it is parked as
   `mergeability_unknown`, with `PR_STALLED` in the record.
-- A raised error in these checks or in their refresh waits too. After the same time it is parked as
+- A raised error in these checks, in their refresh, in the second read or in the merge waits too. After the same time it is parked as
   `gate_blocked`, with `CANDIDATE_STALLED`. An error of the mark does not have this limit. For a refresh, this rule
   and the next one are for an ordinary one: a refused [repair](#the-refresh) parks at once.
 - A code that starts with `PR_REFRESH_` waits in the same way, and is parked as `gate_blocked` with
   `PR_STALLED`. `PR_REFRESH_CONFLICT` is parked as `conflict` at once, and `PR_ALREADY_IN_BASE` as
   `already_in_base`.
+- A refusal of the merge without a park of its own waits in the same way too, also with
+  `PR_MERGEABILITY_UNKNOWN`. After the same time it is parked as `gate_blocked` with `PR_STALLED`.
+- `RENOVATE_CONSENT_STALE` is parked with the reason of the consent, as in the verdict.
 - A result without a park also counts for [stuck](queue-parks.md#the-stuck-counter). This includes a
   `PR_REFRESH_` code and the code of an error that is an `OperationRefused`. After 10 passes in a row
   with the same code it is parked as `stuck`, and the record has `PR_STUCK` and that `code`.
@@ -120,16 +124,16 @@ A new head, a new run or a [rerun](#lost-ci) starts the CI wait. The wait for a 
 pull request that waited longer than the limit for a review can be parked at the first such read. A
 later run of the queue can take it again at the [end of the park](queue-parks.md#end-of-a-park).
 
-A refused mark has no 3600-second limit: only the `stuck` counter applies,
-unless its code has its own rule above. The counter does not count some codes, such as `GATE_LOCK_BUSY`. With such a code
+A second read that answers `ok` `false`, and a refused mark, have no 3600-second limit: only the `stuck` counter applies,
+unless their code has its own rule above. The counter does not count some codes, such as `GATE_LOCK_BUSY`. With such a code
 the wait has no end.
 
 A stop code ends the turn before a park and before the question for a [rerun](#lost-ci). The active record stays.
 There is one exception: the read [after an ordinary refresh](#the-mark).
 
-A refresh and a mark end the `retained` count. A refused refresh or mark counts, as each other
+A refresh and a mark end the `retained` count. A refused refresh, mark or merge counts, as each other
 result with its code. A pass that a stop code ends, or that makes no such result, leaves the count as it is: for example one
-that cannot read the pull request at its start, finds that it waits for a review, or ends before a merge.
+that cannot read the pull request at its start, or finds that it waits for a review.
 
 ## The refresh
 
@@ -157,16 +161,18 @@ already used, the pull request waits for the next turn.
 
 ## The mark
 
-[`mark_candidate`](executor-operations.md#a-mark) with `true` starts the full CI run. The step calls it at two points:
+[`mark_candidate`](executor-operations.md#a-mark-and-a-merge) with `true` starts the full CI run. The step calls it at three points:
 
 - **The first read** has a mark that is due.
+- **The second read** needs a mark, and `lands_next` is true for it. When `lands_next` is false, the pull request
+  gets a record with the `blocking_reason`, or `PR_CI_NOT_GREEN`, and that [result can park it](queue-parks.md#result-of-a-pass-to-park-reason).
 - **After an ordinary refresh of a head with a successful run**, a new read is `approved` and needs a mark. With `ci_reason`
   `CI_RUN_MISSING` it reads again, 5 times at most and each time after 2 seconds: the run of the mark must come
   after the run of the refresh. When there is still no run, or `ci_state` is `unavailable`, nothing is marked now.
   The wait looks only at this `ci_reason`. An adapter that shows a missing run in another way gets the mark
   at once, except with `ci_state` `unavailable`.
 
-The record has `PR_CANDIDATE_MARKED`, and `detail` when the
+A turn that asks for a mark never merges. The record has `PR_CANDIDATE_MARKED`, and `detail` when the
 [CI evidence is unknown](queue-evidence.md#functions). It waits like CI. Only a new mark (`changed` `true`) starts the
 CI wait again and removes `serial_due` of this pull request. A refused mark or an error gives a record with its code. An
 error without a code gives `CANDIDATE_ERROR:`. The mark has no 3600-second limit: when the code gives no park, only the
@@ -179,6 +185,36 @@ other refusal is only logged.
 The read after the refresh gives no record at all. When it fails, also with a stop code, nothing is marked, the failure is
 only logged and the turn goes on. The next turn reads the pull request again. This read does not look at a new
 [hold](queue-holds.md) before the mark. The mark merges nothing, and the first read of the next turn finds the hold.
+
+## The merge
+
+The step reads the pull request a second time. The first row that fits wins.
+
+| The second read shows | Effect |
+| --- | --- |
+| a failure | A record with the code |
+| another head than the one of the [consent](queue-holds.md#consent) | `RENOVATE_CONSENT_STALE` |
+| `queue_hold` or a `renovate_hold` | Parked for the hold |
+| `review_state` not `approved` | A record with the `blocking_reason`, or `PR_REVIEW_NOT_APPROVED`. That [result can park](queue-parks.md#result-of-a-pass-to-park-reason) the pull request |
+| a mark that is needed | The [mark](#the-mark) |
+| all else | One call of [`merge`](executor-operations.md#a-mark-and-a-merge), with the head and base of this read |
+
+Without a consent, a head that moved since the first read is not a stop. The second read must show its approval. The
+queue does not look at the CI of the second read when no mark is needed: the gate refuses a merge without the CI evidence.
+
+The result comes from the second read or from the merge, but the verdict on it, the [repair](#the-refresh) of the claim and the
+[park](#the-park) still use the first read. So when the head moved between the two reads:
+
+- The repair is asked for with the head and base of the first read, and the gate can refuse it.
+- The park record has the head of the first read. A park does not clear a mark that only the second read shows. The
+  exception is a park for a requested change, because it reads the pull request again first.
+
+Nothing merges on the first read: the merge uses the head and the base of the second one. The next read of the pull request
+finds the new head.
+
+Only `ok` `true` is a merge. Then the active record, the consent and the `serial_due` of this pull request go, and it leaves
+the queue with the outcome `merged`. After a refusal or an error the active record stays, and no turn calls `merge`
+two times. The next pass reads the pull request first, and `merged` there ends its place in the queue.
 
 ## Lost CI
 
