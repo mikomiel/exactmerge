@@ -52,9 +52,12 @@ The wait has a result record with the `blocking_reason`, or `PR_CI_NOT_GREEN`. A
 the record has `CI_STALLED`, and the pull request is parked as `ci_stalled`. The limit is 1200
 seconds while no run started and the reason is `CI_RUN_MISSING` or `CI_RUN_QUEUED`. The time
 starts again when the run state changes between `CI_RUN_MISSING`, `CI_RUN_QUEUED` and
-`CI_RUN_IN_PROGRESS`.
+`CI_RUN_IN_PROGRESS`. The election notes no run state. The first state that a later read shows
+takes the start of the wait, so only the next change starts the time again.
 
 ## The park
 
-A park clears the candidate mark and ends the active record. In the pass of the election it gives
-the [slots](queue-election.md#who-wins) back that the election counted. A later park does not.
+A park tries one time to clear the candidate mark, and it ends the active record. A failed clear is
+only logged: the mark can stay, and no later run tries that clear again. The same is true for a
+draft that leaves the queue. Only a park that withdraws a consent keeps its clear in
+`clear_candidates` for the next run. In the pass of the election, a park gives the [slots](queue-election.md#who-wins) back that the election counted. A later park does not.

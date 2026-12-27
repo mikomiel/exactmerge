@@ -148,7 +148,7 @@ def review_ready(inspected: Mapping[str, Any]) -> bool:
 
 
 def review_before_refresh(inspected: Mapping[str, Any]) -> bool:
-    """Whether a head without approval, green on an older base, gets its review before a refresh.
+    """Whether a head without approval, with a successful run on an older base, gets its review before a refresh.
 
     The review then uses the recorded base, so that one must be known and differ.
     """

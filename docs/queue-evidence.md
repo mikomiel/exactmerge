@@ -55,7 +55,7 @@ A run has failed when its conclusion is `failure`, `cancelled`, `timed_out`,
 | `mark_due` | No refresh comes first, and `lands_next`, `full_run_due` and `mark_needed` all hold |
 | `narrowed_run_accepted` | A review accepts the CI, and `ci_state` is not `green` |
 | `review_ready` | No failed head, and `blocking_reason` is not `PR_BASE_STALE` or `PR_BASE_UNVERIFIED`. Then either green CI with a `base_sha`, or CI that is not green but that a review accepts, with a successful run and a `recorded_base_sha` |
-| `review_before_refresh` | A head without approval has a successful run that reads `CI_BASE_STALE`, and a review accepts that CI. `refresh_first` is not `true`, `mergeable` is absent or a value that is not `null` or `false`, and `recorded_base_sha` is a SHA other than `base_sha`. The command does not show it |
+| `review_before_refresh` | A head without approval has a successful run that reads `CI_BASE_STALE`, and a review accepts that CI. `refresh_first` is not `true`, `mergeable` is absent or a value that is not `null` or `false`, and `recorded_base_sha` is a SHA other than `base_sha`. |
 
 `mark_needed` is false for a current green run of the full profile. It is also false for a
 green or pending run when `ci_merge_profile` is the narrowed profile.
@@ -67,7 +67,8 @@ python3 -m merge_guard.queue_evidence --inspected FILE [--marks-candidates]
 ```
 
 `FILE` is the answer as JSON, at most 4 MiB, with `ok` of `true`; `-` is standard input.
-The command prints one JSON object with the result of each function under its name.
+The command prints one JSON object with the result of each function under its name, but not
+`review_before_refresh`.
 `refresh_eligible_red_renovate` and `mark_due_red_renovate` are the results with
 `red_renovate`. The command writes nothing.
 

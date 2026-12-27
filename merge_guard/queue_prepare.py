@@ -48,7 +48,8 @@ def clear_candidate(turn: RepositoryTurn, pr: int, inspected: Mapping[str, Any] 
                     marked: bool = False) -> bool:
     """Clear the merge-candidate mark of a pull request that the queue parks or drops.
 
-    True when the mark is confirmed absent. False leaves it uncertain, for a later try.
+    True when the mark is confirmed absent. False leaves it uncertain: only ``clear_candidates``
+    has a later try.
     """
     if not turn.rules.evidence.marks_candidates:
         return True
