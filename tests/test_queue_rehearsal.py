@@ -296,10 +296,10 @@ def test_the_command_opens_a_batch_only_with_a_recorded_answer(tmp_path, capsys,
 
 
 def test_the_published_order_is_the_one_from_before_the_step(tmp_path, capsys, monkeypatch):
-    def use_up_a_slot(turn, row, facts, numbers, **_):
+    def use_up_a_slot(turn, row, facts, numbers, *_):
         row["agent_streak"] = 99  # a new order would now put the Renovate pull request first
 
-    monkeypatch.setattr(qr, "STEPS", (qr.prepare_row, use_up_a_slot, qr.publish_row))
+    monkeypatch.setattr(qr, "run_turns", use_up_a_slot)
     listing = {"ok": True, "pull_requests": [1, 2], "head_refs": {"2": "renovate/x"}}
     report = run(tmp_path, capsys, {"ok": True}, listing, {"active": None, "parked": {}})[1]
     texts = report["operations"][0]["descriptions"]

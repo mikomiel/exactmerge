@@ -73,7 +73,7 @@ def turn_of(*answers, reads=None, row=None, active=ACTIVE, numbers=(1, 2, 3), hi
     row = deepcopy({"active": active, "parked": {}, **(row or {})})
     before, order = deepcopy(row), sorted({*numbers} - {*missing}, key=facts.priorities.get)
     turn = RepositoryTurn("example", CheckedOperations(gate, batching=True), lambda: 100, TurnRules(EvidenceRules(marks), batching=batching),
-                          queued=sorted(numbers, key=facts.priorities.get), base_red=red, base_head=BASE, withheld={*withheld}, sleep=pytest.fail)
+                          queued=sorted(numbers, key=facts.priorities.get), base_red=red, base_head=listed["main_head_sha"], withheld={*withheld}, sleep=pytest.fail)
     given = {"open_prs": frozenset(numbers), "save": save or (lambda: events.append(deepcopy(row)))}
     try:
         stopped = any(step(turn, row, facts, order, **given) for step in (batch_row, elect_row, active_row))

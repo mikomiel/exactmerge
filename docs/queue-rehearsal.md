@@ -35,8 +35,9 @@ is none. `--now` is the time of the run; without it the clock gives it.
 Each section is optional. Most have the pull request number, as a text, as their key.
 
 - A read with no recorded answer is refused with `REHEARSAL_ANSWER_MISSING`.
-- An `inspect` value can also be a list that is not empty. Each read takes the next answer, and the last one
-  repeats. Use it to show a pull request that changed between two reads.
+- An `inspect`, `inspect_batch_candidate` or `review_attempt` value can also be a list that is not
+  empty. Each read takes the next answer, and the last one repeats. Use it to show a pull request
+  that changed between two reads.
 - A write is noted in `operations`. It succeeds unless the file has its answer. The section
   `queue_status` is one answer for the repository and not an object by number.
 - The section `rerun_lost_main` is one answer for the repository too. Without it the
@@ -78,7 +79,7 @@ One JSON object.
 | `error` | only after a [batch](queue-batch.md#results-and-log) step halted with a code that it does not try again by itself, or met a fault at the open, or after the read of step 6 gave a stop code. Such a code can need a person. After an abort in the same turn, `BATCH_ORPHAN_UNTRUSTED` is here too, but it needs no person: the listing is older than the abort, and the next pass goes on |
 | `batch_decision` | only when the [batch scan](queue-batch.md#the-scan), a [group](queue-batch.md#the-groups-of-a-failed-batch), the try [before a mark](queue-batch.md#before-a-mark) or the [overtake](queue-batch.md#the-overtake) made a decision: who is ready, why each other one is not, and why no batch opened |
 | `operations` | the writes, each with `operation` and its arguments. `pr` is there for a write to one pull request |
-| `hold` | only when the guard held: `{reason, detail}`. `operations` then ends there, and `after` is the row that was saved. `results` has no record of the pull request that the step was working on |
+| `hold` | only when the guard held: `{reason, detail}`. `operations` then ends there, and `after` is the row that was saved. `results` has no record of the held write |
 | `order` | only after the start of a pass: the names of `--repository` in the order of their turns |
 | `cursor`, `last_pass` | only with a `guard`: these fields of the state after the run |
 | `messages` | the log lines of the run, in order |
@@ -121,33 +122,44 @@ with the usage message of `argparse` and no JSON.
       request is only removed from the list. Without the option, the list is emptied with no
       write.
 
+Steps 3 to 5 run in the round loop of `merge_guard/queue_turns.py` (`run_turns`). Each round
+starts with a guard check (when `guard` is present) and resets `election`, `active_read` and
+`active_reason`. `refreshed`, `base_red`, `base_head`, `withheld`, `priorities`, `queued`,
+`skipped` and `ended` last for the whole run. After a stop code, the row is saved and the loop
+ends with no further call.
+
 3. **Follow the batch** that the row records. The [step](queue-batch.md) keeps it, merges it, splits it, aborts it or
    halts. In a free turn it [cleans up](queue-batch.md#the-clean-up), and with `coalesce` it
    runs the [groups](queue-batch.md#the-groups-of-a-failed-batch) of a failed batch or [scans](queue-batch.md#the-scan), and can
    [open](queue-batch.md#the-open) a batch. The listing key `head_shas` can [end a park](queue-batch.md#a-parked-one-with-a-new-head) here, and one
    [refresh ahead](queue-batch.md#the-refresh-ahead) can follow the open or its refusal. When it keeps, merges or opens a batch or halts,
-   steps 4 and 5 do nothing, but step 6 can run. After a refusal of an open that [names no member](queue-batch.md#the-open), the log has
+   the loop ends, and step 6 can run unless a stop code halted the turn. After a refusal of an open that [names no member](queue-batch.md#the-open), the log has
    `batch_halted` too, but steps 4 and 5 run. Step 5 can also open a batch, [before a mark](queue-batch.md#before-a-mark) or to
    [pass](queue-batch.md#the-overtake) the active pull request.
 
 4. **Elect** the next active pull request, when the row has none. The
    [election](queue-election.md) reads the candidates, so the answers file needs their
-   `inspect` answers. It can park, add result records and clear marks. After a stop code
-   nothing is elected and the next steps do not run.
+   `inspect` answers. It can park, add result records and clear marks. It saves the election
+   before any write. After a stop code, or when nobody is elected or the turn ended, the loop
+   ends.
 
 5. **Follow** the active pull request, also one that step 4 elected. The step
    [reads it](queue-active.md) and stops, waits or parks. For a failed run it can ask for a
    [rerun of lost CI](queue-active.md#lost-ci), and it can [refresh](queue-active.md#the-refresh)
    the branch, [mark](queue-active.md#the-mark) it or [merge](queue-active.md#the-merge) it. The
-   rehearsal does not wait between the reads after a refresh. One run makes one election at most,
-   so a park or a merge leaves the turn free until the next run. With `coalesce`, a batch can then [pass](queue-batch.md#the-overtake) one that
-   still waits, or it can [lose the turn](queue-batch.md#the-release).
+   rehearsal does not wait between the reads after a refresh. A merge clears `base_head`, so a
+   later round does not open a batch on the base from before that merge. When no pull request is
+   active afterward and the turn did not end (merged, parked, draft, closed or lost on a red base), the loop starts another
+   round. Otherwise, with `coalesce`, a batch can [pass](queue-batch.md#the-overtake) one that
+   still waits, or it can [lose the turn](queue-batch.md#the-release); a release starts another
+   round, and any other outcome ends the loop.
 
 6. **Renew** the outdated claim of a pull request that [waits](queue-batch.md#the-claim-of-a-waiting-one) behind an active one or
    a batch, with `coalesce` only. One run makes one read here, and one refresh at most in all steps.
 
 7. **Publish** the [queue status](queue-status.md) of the queued order, with the active
-   reason `-` and no eligible reasons. The order is made when step 2 starts. A pull request
+   reason of the turn (`waiting_ci`, `refreshing`, `merging`, `waiting_review` or `-`) and no
+   eligible reasons. The order is made when step 2 starts. A pull request
    that step 2 gave no turn is not in it and keeps its published record. One that the
    election could not read stays in the published order. One that step 4 or 5 found draft,
    closed or merged leaves it, but not one with a park that did not change. An integrity stop

@@ -80,7 +80,7 @@ def turn_of(*answers, numbers=(1, 2, 3), row=None, reads=None, later=None, high=
     before = deepcopy(row)
     turn = RepositoryTurn("example", CheckedOperations(gate, batching=batching != "off"), lambda: clock(events),
                           TurnRules(EvidenceRules(marks), batching=batching, stop_codes=STOP_CODES | {*stops}), queued=list(order), base_red=red,
-                          base_head=BASE, withheld={*withheld})
+                          base_head=listed["main_head_sha"], withheld={*withheld})
     given = {"open_prs": frozenset(numbers), "save": save or (lambda: events.append(deepcopy(row)))}
     try:
         stopped = any(step(turn, row, facts, order, **given) for step in (batch_row, elect_row))

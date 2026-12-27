@@ -113,7 +113,7 @@ def scan_ready(turn: RepositoryTurn, row: Mapping[str, Any], facts: ListingFacts
     due, cut, ready, stale = row.get("serial_due"), None, list(reads), None
     passing = active if (active := row.get("active")) is not None and active["pr"] not in reads else None
     moved = moved_parks(row, facts, turn.queued or ())
-    base = facts.main_head_sha or next((read.get("base_sha") for read in reads.values()), None)
+    base = turn.base_head or next((read.get("base_sha") for read in reads.values()), None)
     left_out: dict[str, list[int]] = {}
     for pr in sorted(turn.queued or (), key=lambda number: number != due):
         if pr in ready or passing is not None and pr == passing["pr"]:

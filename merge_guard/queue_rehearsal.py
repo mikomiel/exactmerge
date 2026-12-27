@@ -39,6 +39,7 @@ from .queue_select import elect_row
 from .queue_state import SHA, QueueStateError, QueueStore, encoded_state
 from .queue_status import descriptions, publish
 from .queue_turn import BATCHING, RepositoryTurn, TurnRules
+from .queue_turns import run_turns
 
 _SECTIONS = ("inspect", "consent_preserved", "mark_candidate", "merge", "queue_status", "refresh", "rerun_lost",
              "rerun_lost_main", "review_attempt", "inspect_batch_candidate", "batch_abort", "batch_merge")
@@ -48,12 +49,12 @@ def publish_row(turn, row, facts, numbers, *, open_prs, save) -> bool:
     """Publish the descriptions of the queued order. It never stops the turn."""
     # ``turn.queued`` is the order from before the prepare step changed the row. One with no
     # turn is still open, so it must not get the text of one that left.
-    publish(turn, row, descriptions(row, turn.queued, "-"), retain_published=turn.skipped)
+    publish(turn, row, descriptions(row, turn.queued, turn.active_reason), retain_published=turn.skipped)
     save()
     return False
 
 
-#: The steps of one turn, in order. Each takes the arguments of ``prepare_row``.
+#: The steps of one round, in order. ``_rehearse`` calls ``run_turns`` for ``batch_row`` through ``overtake_row`` (steps 3 to 5 in docs/queue-rehearsal.md).
 #: True stops the turn.
 STEPS = (rerun_base_row, prepare_row, batch_row, elect_row, active_row, overtake_row, repair_row, publish_row)
 
@@ -88,19 +89,22 @@ class RecordedGate:
         self.operations.append({"operation": "rerun_lost_main"})
         return answer
 
-    def inspect(self, repository, pull_request):
-        answer = self._read("inspect", pull_request)
+    @staticmethod
+    def _next(answer: Any) -> Any:
         if isinstance(answer, list) and answer:  # one answer for each read, and the last one repeats
             return answer.pop(0) if len(answer) > 1 else answer[0]
         return answer
 
+    def inspect(self, repository, pull_request):
+        return self._next(self._read("inspect", pull_request))
+
     def review_attempt(self, repository, pull_request, inspected):
-        return self.answers.get("review_attempt", {}).get(
-            str(pull_request), {"ok": False, "code": NOT_OFFERED})
+        return self._next(self.answers.get("review_attempt", {}).get(
+            str(pull_request), {"ok": False, "code": NOT_OFFERED}))
 
     def inspect_batch_candidate(self, repository, pull_request):
-        return self.answers.get("inspect_batch_candidate", {}).get(
-            str(pull_request), {"ok": False, "code": NOT_OFFERED})
+        return self._next(self.answers.get("inspect_batch_candidate", {}).get(
+            str(pull_request), {"ok": False, "code": NOT_OFFERED}))
 
     def consent_preserved(self, repository, pull_request, consented_head, expected_head, expected_base):
         return self._read("consent_preserved", pull_request)
@@ -220,14 +224,20 @@ def _rehearse(args: argparse.Namespace, state: dict[str, Any], before: dict[str,
     extra: dict[str, Any] = {}
     with _captured_log() as messages:
         try:
+            guard = None
             if "guard" in answers:  # also start a pass; only the row of --from gets its steps
                 left = iter(answers["guard"])
                 check = partial(check_guard, lambda: next(left, None), state, save)
-                turn.gate = GuardedOperations(turn.gate, partial(check, now))
+                guard = partial(check, now)
+                turn.gate = GuardedOperations(turn.gate, guard)
                 check()
                 extra["order"] = enter_pass(state, args.repository, now, now)
-            stopped = any(step(turn, row, facts, ordered, open_prs=frozenset(numbers), save=save)
-                          for step in STEPS)
+            given = {"open_prs": frozenset(numbers), "save": save}
+            stopped = (rerun_base_row(turn, row, facts, ordered, **given)
+                       or prepare_row(turn, row, facts, ordered, **given)
+                       or run_turns(turn, row, facts, ordered, frozenset(numbers), save, guard)
+                       or repair_row(turn, row, facts, ordered, **given)
+                       or publish_row(turn, row, facts, ordered, **given))
         except PassYield as hold:
             stopped, extra["hold"] = False, {"reason": hold.reason, "detail": hold.detail}
     if "guard" in answers:

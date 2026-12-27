@@ -397,6 +397,8 @@ def active_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, n
         if (state := inspected.get("pr_state")) in {"draft", "closed", "merged"}:
             if state == "draft":
                 clear_candidate(turn, pr, inspected)
+            if state == "merged":
+                turn.base_head = None
             row["active"] = None
             numbers.remove(pr)
             turn.queued.remove(pr)
@@ -459,6 +461,7 @@ def active_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, n
         return True
     if result["outcome"] == "merged":
         row["active"] = None
+        turn.base_head = None
         numbers.remove(pr)
         turn.queued.remove(pr)
         forget_consent(row, str(pr))

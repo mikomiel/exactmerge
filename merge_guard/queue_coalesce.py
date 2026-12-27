@@ -321,7 +321,7 @@ def run_split(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, nu
             _rotate(row, group, save)
             continue
         if ready:
-            base = facts.main_head_sha or reads[first].get("base_sha")
+            base = turn.base_head or reads[first].get("base_sha")
             if not isinstance(base, str) or SHA.fullmatch(base) is None:
                 decision["reason"] = "PR_STATE_UNKNOWN"
                 return _halt(turn, first, "PR_STATE_UNKNOWN")
@@ -367,7 +367,7 @@ def before_mark(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, 
         _halt(turn, pr, "BATCH_ORPHAN_UNTRUSTED")
         return True
     if pr in suspects:
-        base = facts.main_head_sha or read.get("base_sha")
+        base = turn.base_head or read.get("base_sha")
         known = isinstance(base, str) and SHA.fullmatch(base) is not None
         decision["reason"] = None if known else "base_unknown"
         if known:
@@ -395,8 +395,8 @@ def overtake_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts,
 
     One that waited too long for a review can lose the turn too. Then ``row`` has no active record,
     ``turn.ended`` stays false, and the chosen ready pull request gets ``PRIORITY_HIGH`` in ``turn.priorities``
-    (in memory only, not persisted in ``row``) for a caller that runs another election on the same ``turn``
-    (single-turn ``queue_rehearsal.STEPS`` does not re-elect). No batch passes one that must land first or alone:
+    (in memory only, not persisted in ``row``) for a caller that runs another election on the same ``turn``,
+    as ``run_turns`` (used by ``queue_rehearsal``) does. No batch passes one that must land first or alone:
     the base would move under it each time. ``scanned`` limits how often the wait costs a scan.
     """
     active, read = row["active"], turn.active_read

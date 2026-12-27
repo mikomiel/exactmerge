@@ -157,20 +157,25 @@ def test_a_hold_at_any_check_of_a_turn_ends_it(tmp_path, capsys, monkeypatch, tu
     encoded = qr.encoded_state
     monkeypatch.setattr(qr, "encoded_state", lambda state, names: (saved.append(copy.deepcopy(state)), encoded(state, names))[1])
 
+    check = qr.check_guard
+    monkeypatch.setattr(qr, "check_guard", lambda *arguments: (calls.append("check"), check(*arguments))[1])
+
     def rehearse(*guard):
         calls.clear(), saved.clear()
         return run(tmp_path, capsys, {"ok": True, **answers, "guard": guard}, listing, row, extra)[1], [*calls]
 
     free, all_calls = rehearse()
-    writes = [index for index, name in enumerate(all_calls) if name in GUARDED]
-    assert [all_calls[index] for index in writes] == guarded.split() and "hold" not in free and all_calls[-1] == "queue_status"
-    for number, index in enumerate(writes, 1):  # check 0 is the one before the start of the pass
+    checks = [index for index, name in enumerate(all_calls) if name == "check"]
+    seen = [name for name in all_calls if name != "check"]
+    assert [name for name in seen if name in GUARDED] == guarded.split() and "hold" not in free and seen[-1] == "queue_status"
+    assert len(checks) == len(guarded.split()) + 2 + (turn == "lost CI")  # entry, round 1, and round 2 after park
+    for number, index in enumerate(checks[1:], 1):  # check 0 is the one before the start of the pass
         report, done = rehearse(*[None] * number, HOLD)
-        assert done == all_calls[:index], number  # nothing follows a hold, no status either
+        assert [name for name in done if name != "check"] == [name for name in all_calls[:index] if name != "check"], number
         assert report["hold"] == {"reason": HOLD[0], "detail": HOLD[1]} and not report["stopped"]
         assert report["operations"] == free["operations"][:len(report["operations"])]
         assert (saved[-1]["repositories"]["example"], saved[-1]["last_pass"]) == (report["after"], 5)
-    assert "hold" not in rehearse(*[None] * (len(writes) + 1), HOLD)[0]  # there is no other check
+    assert "hold" not in rehearse(*[None] * len(checks), HOLD)[0]  # there is no other check
 
 
 @posix
