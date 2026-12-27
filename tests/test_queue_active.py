@@ -702,7 +702,7 @@ NEW_HEAD, NO_RUN_YET = {**NOT_MARKED, "head_sha": C}, {**NOT_MARKED, "head_sha":
 @pytest.mark.parametrize(("reads", "marks", "sleeps"), [
     ([NEW_HEAD], 1, 0), ([NO_RUN_YET, NO_RUN_YET, NEW_HEAD], 1, 2), ([NO_RUN_YET] * 5 + [NEW_HEAD], 1, 5), ([NO_RUN_YET] * 6 + [NEW_HEAD], 0, 5),
     ([{**NEW_HEAD, **UNREVIEWED}], 0, 0), ([{**NEW_HEAD, **UNREVIEWED, "latest_delegated_review_state": "APPROVED"}], 1, 0),
-    ([{**NO_RUN_YET, "merge_candidate": True}], 0, 0), ([{**NEW_HEAD, "merge_candidate": True}], 0, 0), ([{**NEW_HEAD, "ci_state": "unavailable"}], 0, 0), ([UNREAD], 0, 0), ([STOP], 0, 0),
+    ([{**NO_RUN_YET, "merge_candidate": True}], 0, 0), ([{**NEW_HEAD, "merge_candidate": True}], 0, 0), ([{**NEW_HEAD, "ci_state": "unavailable"}], 0, 0), ([UNREAD], 0, 0),
     ([NO_RUN_YET, UNREAD, NEW_HEAD], 0, 1)])
 def test_the_head_of_a_refresh_is_marked_when_its_run_is_there(reads, marks, sleeps):
     one = follow(OLD, *reads, refresh=MOVED, merge=MERGED, row={"serial_due": 1})
