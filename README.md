@@ -116,7 +116,8 @@ your repository.
   [merge executors](docs/executor-operations.md),
   [reusable workflows](docs/reusable-workflows.md),
   [release actions](docs/release-actions.md), with
-  [Go checks and builds](docs/release-actions.md#go-programs).
+  [Go checks and builds](docs/release-actions.md#go-programs),
+  [rules for our MCP servers](docs/mcp-server-rules.md).
 - Contribute: [CONTRIBUTING.md](CONTRIBUTING.md), [code of conduct](CODE_OF_CONDUCT.md),
   [maintaining and releases](docs/maintaining.md), [direction](docs/direction.md).
 
