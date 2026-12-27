@@ -43,13 +43,15 @@ NOT_A_CODE = {
     # Park reasons and a review verdict of the queue state: docs/queue-state.md has them.
     "already_in_base", "ci_failed", "claim_unavailable", "evidence_unavailable", "renovate_ci_failed",
     "ci_stalled", "human_changes_requested", "renovate_changes_requested",
+    "ci_run_missing", "gate_blocked", "mergeability_unknown", "pull_ref_stale",
     "renovate_consent_missing", "review_execution_failed",
     # The text for CI evidence that the gate could not decide: docs/queue-evidence.md has it.
     "ci_evidence_unknown",
     # Operations of the gate: docs/executor-operations.md has them.
-    "consent_preserved", "mark_candidate", "queue_status", "rerun_lost_main", "review_attempt",
+    "consent_preserved", "mark_candidate", "queue_status", "rerun_lost", "rerun_lost_main",
+    "review_attempt",
     # Keys of its answer.
-    "recovery_action", "review_error", "review_error_detail",
+    "recovery_action", "review_error", "review_error_detail", "head_sha", "rerun_jobs", "run_id",
     # Trusted-context check labels in `merge_guard/engine.py`.
     "event_not_allowed", "not_github_actions", "ref_mismatch",
     "ref_not_protected", "repository_mismatch", "workflow_ref_mismatch",

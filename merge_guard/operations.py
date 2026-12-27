@@ -82,6 +82,8 @@ class GateOperations(Protocol):
 class OptionalOperations(Protocol):
     """What a gate may offer too. For an absent member the answer is ``NOT_OFFERED``."""
 
+    def rerun_lost(self, repository: str, pull_request: int) -> Record: ...
+
     def rerun_lost_main(self, repository: str) -> Record: ...
 
     def review_attempt(self, repository: str, pull_request: int, inspected: Record) -> Record: ...
@@ -174,6 +176,9 @@ class CheckedOperations:
         for number in descriptions:
             _number(number)
         return self._record(GateOperations.queue_status, key, descriptions, published)
+
+    def rerun_lost(self, repository: str, pull_request: int) -> Record:
+        return self._record(OptionalOperations.rerun_lost, _repository(repository), _number(pull_request))
 
     def rerun_lost_main(self, repository: str) -> Record:
         return self._record(OptionalOperations.rerun_lost_main, _repository(repository))

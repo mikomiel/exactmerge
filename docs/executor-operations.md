@@ -26,11 +26,13 @@ wrapper answers `{"ok": false, "code": "OPERATION_NOT_OFFERED"}`.
 
 | Optional operation | It must | Result keys beside `ok` and `code` |
 | --- | --- | --- |
+| `rerun_lost(repository, pull_request)` | Run the lost CI jobs of the pull request again, only for a proven loss on its head of now and within its own limit. Refuse a second rerun of the same run | For the result record and the log `run_id`, `head_sha`, `rerun_jobs` |
 | `rerun_lost_main(repository)` | Run the CI of the base branch head again, only for a proven loss and within its own limit | `settled`, `rerun_started`, and for the log `run_id`, `head_sha`, `basis`, `rerun_jobs` |
 | `review_attempt(repository, pull_request, inspected)` | Say what became of the last review of this pull request. `inspected` is the answer of `inspect`, unchanged. It starts no review | `recovery_action`, and for the log `review_error`, `review_error_detail` |
 
-The codes of `rerun_lost_main` are `RERUN_STARTED` (with `ok` `true`), `RERUN_NOT_RED`,
-`RERUN_RUN_ACTIVE`, `RERUN_NOT_LOST` and `RERUN_LIMIT_REACHED`. Set `settled` to `true` only
+The codes of both reruns are `RERUN_STARTED` (with `ok` `true`), `RERUN_NOT_RED`,
+`RERUN_RUN_ACTIVE`, `RERUN_NOT_LOST` and `RERUN_LIMIT_REACHED`. For `rerun_lost`, any answer but
+`RERUN_STARTED` [parks the pull request](queue-active.md#lost-ci). For `rerun_lost_main`, set `settled` to `true` only
 for a refusal that stays true for this head. `rerun_started` and `rerun_jobs` are lists of
 job numbers. `rerun_started` names the jobs of a rerun that started before a refusal.
 
