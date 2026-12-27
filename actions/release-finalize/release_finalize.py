@@ -7,13 +7,17 @@ exactly the files of this run. A second run changes nothing and only checks it.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import http.client
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 import urllib.request
 from collections.abc import Callable
@@ -31,6 +35,9 @@ PAUSE_SECONDS = 10
 API_SECONDS = 60
 # A large file on a slow line needs more time than any other call.
 UPLOAD_SECONDS = 600
+# The largest answer is the list of all releases with their assets. An asset takes about
+# 2 KiB there, so this holds some 60,000 assets.
+API_BYTES = 128 * 1024 * 1024
 PYPI_BYTES = 4 * 1024 * 1024
 
 
@@ -38,15 +45,44 @@ class Refused(Exception):
     """The release must not be published. The message starts with a stable code."""
 
 
+def _stop(process: subprocess.Popen[bytes]) -> None:
+    """Kill `gh` and its children: a child that holds stdout open outlasts the time limit."""
+    if not hasattr(os, "killpg"):  # Windows
+        process.kill()
+        return
+    # macOS answers PermissionError for a group that has only ended processes.
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(process.pid, signal.SIGKILL)
+
+
 def _api(*args: str) -> Any:
     command = ["gh", "api", "--hostname", "github.com", *args]
     limit = UPLOAD_SECONDS if "--input" in args else API_SECONDS
     try:
-        result = subprocess.run(
-            command, capture_output=True, text=True, check=False, timeout=limit)
-        if result.returncode != 0:
-            raise Refused(f"github_failed: {args[-1]}: {result.stderr.strip()}")
-        return json.loads(result.stdout) if result.stdout.strip() else None
+        # stderr goes to a file, so it cannot fill a pipe while stdout is read.
+        with tempfile.TemporaryFile() as errors, subprocess.Popen(
+                command, stdout=subprocess.PIPE, stderr=errors,
+                start_new_session=True) as process:
+            expired = threading.Event()
+            timer = threading.Timer(limit, lambda: (expired.set(), _stop(process)))
+            timer.start()
+            try:
+                body = process.stdout.read(API_BYTES + 1)
+                if len(body) <= API_BYTES:
+                    process.wait()
+            finally:
+                timer.cancel()
+                _stop(process)  # an answer over the limit leaves `gh` running
+            if expired.is_set():
+                raise subprocess.TimeoutExpired(command, limit)
+            if len(body) > API_BYTES:
+                raise Refused(
+                    f"github_failed: {args[-1]}: the answer is larger than {API_BYTES} bytes")
+            if process.returncode != 0:
+                errors.seek(0)
+                message = errors.read().decode(errors="replace").strip()
+                raise Refused(f"github_failed: {args[-1]}: {message}")
+        return json.loads(body) if body.strip() else None
     except subprocess.TimeoutExpired as error:
         raise Refused(f"github_failed: {args[-1]}: no answer in {limit} seconds") from error
     except (OSError, ValueError, RecursionError) as error:
