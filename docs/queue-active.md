@@ -129,7 +129,6 @@ unless their code has its own rule above. The counter does not count some codes,
 the wait has no end.
 
 A stop code ends the turn before a park and before the question for a [rerun](#lost-ci). The active record stays.
-There is one exception: the read [after an ordinary refresh](#the-mark).
 
 A refresh and a mark end the `retained` count. A refused refresh, mark or merge counts, as each other
 result with its code. A pass that a stop code ends, or that makes no such result, leaves the count as it is: for example one
@@ -181,11 +180,12 @@ error without a code gives `CANDIDATE_ERROR:`. The mark has no 3600-second limit
 [stuck counter](queue-parks.md#the-stuck-counter) can park the pull request. It does not count `GATE_LOCK_BUSY` or a
 `CANDIDATE_ERROR:` code, so these wait with no end.
 
-After a refresh, the record stays the one of the refresh. It gets the `reason` of the mark only for a stop code. Each
-other refusal is only logged.
+After a refresh, the record stays the one of the refresh. It gets a `reason` only for a stop code of a read after the
+refresh or of the mark. Then the pull request stays active. Each other refusal is only logged. When the try of a batch
+opens one or halts, there is no record of the refresh.
 
-The read after the refresh gives no record at all. When it fails, also with a stop code, nothing is marked, the failure is
-only logged and the turn goes on. The next turn reads the pull request again. This read does not look at a new
+The read after the refresh gives no record of its own. When it fails, nothing is marked. A stop code then ends the turn. Any
+other failure is only logged, the turn goes on, and the next turn reads the pull request again. This read does not look at a new
 [hold](queue-holds.md) before the mark. The mark merges nothing, and the first read of the next turn finds the hold.
 
 ## The merge
@@ -229,8 +229,9 @@ two times. The next pass reads the pull request first, and `merged` there ends i
 Before a failed run parks a pull request in these checks, the step calls
 [`rerun_lost`](executor-operations.md#what-each-operation-does) one time. Only `ok` `true` with
 `RERUN_STARTED` prevents the park. Then the record has `CI_RERUN_LOST`, `run_id`, `head_sha` and
-`rerun_jobs`, and the CI wait starts again. After any other answer, an error or an absent member, the
-pull request is parked. The queue keeps no list of reruns: the gate must refuse a second one. A failed
+`rerun_jobs`, and the CI wait starts again. A [stop code](queue-rehearsal.md#result-records-and-stop-codes), returned or
+raised, gives a record with that code: nothing is parked, the CI wait does not start again, and the turn ends. After
+any other answer, another error or an absent member, the pull request is parked. The queue keeps no list of reruns: the gate must refuse a second one. A failed
 run on an older base is not asked for.
 
 ## The park

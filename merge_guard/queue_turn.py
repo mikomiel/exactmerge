@@ -2,8 +2,7 @@
 
 A failed read of one pull request is a result, not the end of the pass. Two failures are
 more: damaged queue state always goes to the caller, and a stop code marks the summary, so
-the pass must do no more work. The read after a refresh is an exception: its failure is only
-logged, also with a stop code. ``docs/queue-rehearsal.md`` shows the results.
+the pass must do no more work. ``docs/queue-rehearsal.md`` shows the results.
 """
 
 from __future__ import annotations

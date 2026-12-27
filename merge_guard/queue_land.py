@@ -62,7 +62,7 @@ def mark_refreshed(turn: RepositoryTurn, pr: int, result: dict[str, Any], stage:
     """Mark the head that a refresh made, when a new read shows its approval. True for a new mark.
 
     ``result`` stays the one of the refresh. It gets the ``reason`` only of a stop code
-    of the mark. A failed read marks nothing and is only logged, also for a stop code.
+    of a read or of the mark. A failed read marks nothing. Without a stop code it is only logged.
     """
     rules = turn.rules.evidence
     inspected = turn.inspect(pr)
@@ -72,6 +72,9 @@ def mark_refreshed(turn: RepositoryTurn, pr: int, result: dict[str, Any], stage:
             break
         turn.sleep(REFRESHED_RUN_POLL_SECONDS)
         inspected = turn.inspect(pr)
+    if not inspected.get("ok") and inspected.get("code") in turn.rules.stop_codes:
+        result["reason"] = inspected["code"]  # as for a failed mark below
+        return False
     if not (inspected.get("ok") and approved(inspected)):
         LOGGER.info("automerge: %s#%s refreshed and not marked: no approved read of the refreshed head", turn.name, pr)
         return False
