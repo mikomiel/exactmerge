@@ -255,6 +255,16 @@ def backpressure_withheld(
     return deep, {n for n in numbers if deep and priorities[n] == effective[n] == PRIORITY_LOW}
 
 
+def row_backpressure(row: Mapping[str, Any], facts: ListingFacts, numbers: Collection[int]) -> tuple[bool, set[int]]:
+    """``backpressure_withheld`` for a row. The owner of an owed turn is not withheld."""
+    deep, withheld = backpressure_withheld(
+        numbers, renovate=facts.renovate, staging=facts.staging or (),
+        drafts=facts.drafts, holds=facts.holds, parked=row["parked"], priorities=facts.priorities,
+        effective=effective_priorities(row, facts.priorities, numbers, facts.rules), rules=facts.rules)
+    withheld.discard(row.get("serial_due", 0))
+    return deep, withheld
+
+
 def _read_listing(source: str) -> tuple[dict[str, Any], list[int]]:
     """The listing in ``source`` and its pull request numbers."""
     listed = read_answer(source)
@@ -287,11 +297,7 @@ def _order(row: Mapping[str, Any], listed: Mapping[str, Any], numbers: list[int]
     # Before the slots, Renovate comes after the others inside each priority.
     queued = sorted(numbers, key=lambda n: (facts.priorities[n], n in facts.renovate))
     effective = effective_priorities(row, facts.priorities, numbers, rules)
-    deep, withheld = backpressure_withheld(
-        numbers, renovate=facts.renovate, staging=facts.staging or (),
-        drafts=facts.drafts, holds=facts.holds, parked=row["parked"],
-        priorities=facts.priorities, effective=effective, rules=rules)
-    withheld.discard(row.get("serial_due", 0))  # its turn is owed
+    deep, withheld = row_backpressure(row, facts, numbers)
     consented = row.get("consented", {})
     order = []
     for n in slot_order(queued, facts.renovate, row, facts.priorities, rules):

@@ -11,7 +11,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from .operations import GateOperations, OperationRefused, Record
+from .operations import NOT_OFFERED, GateOperations, OperationRefused, Record
 from .queue_evidence import EvidenceRules
 from .queue_parks import CLAIM_ERROR_CODES
 from .queue_state import QueueStateError
@@ -79,6 +79,8 @@ class RepositoryTurn:
     ``base_red`` is set when the CI of the base branch is known to have failed.
     ``base_head`` is the head of the base branch, from the listing or from a later merge of the turn.
     None when it is not known, and before the row is prepared.
+    ``withheld`` are the low pull requests that a deep queue holds back.
+    ``batch_decision`` says who is ready for a batch. None without a scan, and after a stop code.
     """
 
     name: str
@@ -93,6 +95,8 @@ class RepositoryTurn:
     refreshed: bool = False
     base_red: bool = False
     base_head: str | None = None
+    withheld: set[int] = field(default_factory=set)
+    batch_decision: dict[str, Any] | None = None
 
     @property
     def recovery_only(self) -> bool:
@@ -101,8 +105,16 @@ class RepositoryTurn:
 
     def inspect(self, pull_request: int) -> dict[str, Any]:
         """The answer of ``inspect``. A read that raised has ``ok`` false and its code."""
+        return self._read(self.gate.inspect, pull_request)
+
+    def inspect_candidate(self, pull_request: int) -> dict[str, Any]:
+        """The read for a batch, or ``inspect`` when the gate does not offer it."""
+        read = self._read(self.gate.inspect_batch_candidate, pull_request)
+        return self.inspect(pull_request) if read.get("code") == NOT_OFFERED else read
+
+    def _read(self, member: Callable[[str, int], Record], pull_request: int) -> dict[str, Any]:
         try:
-            return dict(self.gate.inspect(self.name, pull_request))
+            return dict(member(self.name, pull_request))
         except Exception as exc:  # noqa: BLE001 - any adapter error is one failed read
             return {"ok": False, "code": failure_record(pull_request, exc)["reason"]}
 

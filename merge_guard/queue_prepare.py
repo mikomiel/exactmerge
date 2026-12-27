@@ -13,7 +13,7 @@ from typing import Any
 
 from .queue_evidence import RENOVATE_HOLD_REASONS
 from .queue_holds import forget_consent, park_holds
-from .queue_order import ListingFacts, slot_order
+from .queue_order import ListingFacts, row_backpressure, slot_order
 from .queue_state import QueueStateError
 from .queue_turn import RepositoryTurn
 
@@ -95,7 +95,7 @@ def prepare_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, 
     ``numbers`` are the pull requests that can still get a turn. The step takes out those
     that cannot, first the staging pull requests. ``open_prs`` are all that
     the listing showed. ``turn.queued`` and ``turn.skipped`` get the order and what has no turn,
-    and ``turn.base_head`` the head of the base branch.
+    ``turn.base_head`` the head of the base branch, and ``turn.withheld`` the low ones that wait.
     """
     if turn.summary["authority_integrity_failed"]:
         return True
@@ -119,5 +119,6 @@ def prepare_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, 
     if park_holds(turn, row, numbers, turn.queued, facts, skipped=turn.skipped):
         return True
     flush_candidate_clears(turn, row, open_prs=open_prs, save=save)
+    turn.withheld = row_backpressure(row, facts, numbers)[1]
     save()
     return False

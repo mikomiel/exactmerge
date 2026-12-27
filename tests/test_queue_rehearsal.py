@@ -234,6 +234,17 @@ def test_the_command_obeys_a_red_base(tmp_path, capsys, extra, elected):
     assert list(report["operations"][-1]["descriptions"]) == ["1", "2"] and not report["stopped"]
 
 
+def test_the_command_shows_who_is_ready_for_a_batch(tmp_path, capsys):
+    read = {"ok": True, "head_sha": "b" * 40, "base_sha": "c" * 40, "ci_state": "green", "review_state": "approved"}
+    listing = {"ok": True, "pull_requests": [1, 2, 3], "head_refs": {}}
+    answers = {"ok": True, "inspect": dict.fromkeys("123", read), "inspect_batch_candidate": {"2": {**read, "queue_hold": True}}}
+    row = {"active": None, "parked": {}}
+    report = run(tmp_path, capsys, answers, listing, row, ("--batching", "coalesce"))[1]
+    assert report["batch_decision"] == {"reason": None, "ready": [1, 3], "left_out": {"held": [2]}, "scan_cut": None}
+    assert [item["operation"] for item in report["operations"]] == ["queue_status"]
+    assert "batch_decision" not in run(tmp_path, capsys, answers, listing, row)[1]
+
+
 def test_the_published_order_is_the_one_from_before_the_step(tmp_path, capsys, monkeypatch):
     def use_up_a_slot(turn, row, facts, numbers, **_):
         row["agent_streak"] = 99  # a new order would now put the Renovate pull request first

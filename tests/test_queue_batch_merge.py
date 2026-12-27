@@ -185,6 +185,17 @@ def test_a_red_base_branch_does_not_stop_a_batch_that_passed_on_it():
     assert (seen.turn.recovery_only, seen.calls, row["batch"]) == (True, [MERGE], None)
 
 
+@pytest.mark.parametrize(("read", "merge", "scans"), [
+    (GREEN, DONE, False), (MERGED, DONE, False), ({**GREEN, "ci_state": "pending"}, None, False),
+    (GREEN, {"ok": False, "code": "PR_MERGE_REFUSED"}, False), (GREEN, {"ok": False, "code": "PR_DRAFT"}, True)],
+    ids=["merged", "recovered", "waits", "refused", "aborted"])
+def test_only_an_abort_leaves_a_turn_that_scans_for_the_next_batch(read, merge, scans):
+    row = {"active": None, "parked": {}, "batch": deepcopy(BATCH), "serial_due": 2}
+    seen = turn_of(row, read, merge, {"ok": True}, batching="coalesce")
+    decision = {"reason": "too_few_ready", "ready": [], "left_out": {"not_approved": [2, 1, 3]}, "scan_cut": None}
+    assert (seen.turn.batch_decision, seen.turn.ended) == (decision if scans else None, not scans)
+
+
 def test_a_recovery_sends_the_base_of_the_record_after_the_base_branch_moved():
     row = refused_since(None)
     assert turn_of(row, MERGED, DONE, main=OTHER).calls == [MERGE]
