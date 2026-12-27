@@ -141,13 +141,14 @@ class _HoldPass:
                 and parked["head"] == inspected.get("head_sha")
                 and parked.get("code") == "RENOVATE_CONSENT_STALE"):
             return
-        try:
-            preserved = self.turn.gate.consent_preserved(
-                self.turn.name, pr, head, str(inspected.get("head_sha") or ""),
-                str(inspected.get("base_sha") or ""))
-        except (ValueError, OperationRefused) as exc:  # ``Unusable`` for a malformed SHA is a ValueError
-            preserved = False  # it proves nothing, and one pull request must not end the pass
-            if isinstance(exc, OperationRefused):
+        commits = [str(sha or "") for sha in (head, inspected.get("head_sha"), inspected.get("base_sha"))]
+        preserved = False
+        # A malformed SHA or a refusal proves nothing, and one pull request must not end the
+        # pass. Any other error of the adapter passes, so it does not use up the one try.
+        if all(map(SHA.fullmatch, commits)):
+            try:
+                preserved = self.turn.gate.consent_preserved(self.turn.name, pr, *commits)
+            except OperationRefused as exc:
                 LOGGER.info("automerge: renovate consent not proven %s#%s %s",
                             self.turn.name, pr, exc.code)
         if preserved is True:

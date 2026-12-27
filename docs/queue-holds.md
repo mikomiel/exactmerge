@@ -49,7 +49,8 @@ Each later pass compares the head of a consent:
 - **Another head**: `consent_preserved` of [the gate](executor-operations.md) decides. With
   `True`, the consent moves to the new head. Else the pull request is parked again with the
   hold reason and the code `RENOVATE_CONSENT_STALE`, and a result record says so. Each head
-  gets one try. An unpark allows one more try, but it is no consent.
+  gets one try. An unpark allows one more try, and so does an author hold that ends, but
+  neither is a consent.
 
 A malformed SHA, or a refusal of the gate with `OperationRefused`, whatever its code, proves
 nothing and counts as `False`. Another error of the adapter ends the pass.

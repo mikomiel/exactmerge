@@ -9,6 +9,7 @@ import pytest
 
 from merge_guard import queue_holds as qh
 from merge_guard.operations import _OPERATIONS, CheckedOperations, OperationRefused
+from merge_guard.policy import Unusable
 from merge_guard.queue_evidence import EvidenceRules
 from merge_guard.queue_order import QueueRules, listing_facts
 from merge_guard.queue_prepare import prepare_row
@@ -141,9 +142,20 @@ def test_another_head_needs_a_proof(caplog, parked, proof, after, asked):
     assert caplog.messages == ([text] if asked and (proof is True or isinstance(proof, OperationRefused)) else [])
 
 
-def test_an_unexpected_error_of_the_proof_ends_the_pass():
-    with pytest.raises(OSError):
-        apply(turn(proof=OSError())[0], row(None, [A, MAJOR]), facts([]))
+@pytest.mark.parametrize("error", [OSError, ValueError, Unusable])
+def test_an_unexpected_error_of_the_proof_ends_the_pass_and_leaves_the_try(error):
+    before = row(None, [A, MAJOR])
+    with pytest.raises(error):
+        apply(turn(proof=error("example"))[0], before, facts([]))
+    assert before == row(None, [A, MAJOR])
+
+
+@pytest.mark.parametrize("sha", ["head_sha", "base_sha"])
+@pytest.mark.parametrize("value", [None, "short", "B" * 40])
+def test_no_proof_is_asked_for_a_malformed_sha(sha, value):
+    (one, calls), before = turn({**READ, sha: value}, proof=True), row(None, [A, MAJOR])
+    assert apply(one, before, facts([]))[0] is False
+    assert (before["parked"]["1"]["code"], calls) == (STALE, [("inspect", 1)])
 
 
 def test_a_new_consent_is_not_read_again():
