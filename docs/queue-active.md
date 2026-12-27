@@ -63,7 +63,7 @@ The first row that fits wins.
 
 A pull request that fits the fourth row thus waits also when it has a hold. The third and fourth rows
 come before the holds, but they permit nothing. One that waits for a review never gets to the next
-checks, so no refresh, mark or merge can follow.
+checks, so no refresh, mark or merge can follow. A later step can [end its turn](queue-batch.md#the-release).
 
 The wait has a result record with the `blocking_reason`, or `PR_CI_NOT_GREEN`. After 3600 seconds
 the record has `CI_STALLED`, and the pull request is parked as `ci_stalled`. The limit is 1200

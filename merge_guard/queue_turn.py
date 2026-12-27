@@ -124,6 +124,10 @@ class RepositoryTurn:
         read = self._read(self.gate.inspect_batch_candidate, pull_request)
         return self.inspect(pull_request) if read.get("code") == NOT_OFFERED else read
 
+    def review_attempt(self, pull_request: int, inspected: Mapping[str, Any]) -> dict[str, Any]:
+        """What became of the last review of the head in ``inspected``. A failure has ``ok`` false and its code."""
+        return self._read(lambda name, pr: self.gate.review_attempt(name, pr, inspected), pull_request)
+
     def _read(self, member: Callable[[str, int], Record], pull_request: int) -> dict[str, Any]:
         try:
             return dict(member(self.name, pull_request))

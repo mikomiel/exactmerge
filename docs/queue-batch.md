@@ -20,7 +20,7 @@ With `coalesce`, the queue does not ask for the merge of one member of a failed 
 | --- | --- |
 | `off` | The default. A recorded batch is followed |
 | `drain` | Also, a staging pull request without a record stops the queue |
-| `coalesce` | As `drain`. On a [red base branch](queue-election.md#a-red-base-branch) only a recovery gets a turn. In a free turn the [groups](#the-groups-of-a-failed-batch) run, or else the [scan](#the-scan), and a batch can [open](#the-open). An active pull request tries a batch [before its mark](#before-a-mark). While it waits, a batch can [pass it](#the-overtake). The claim of a [waiting one](#the-claim-of-a-waiting-one) can be renewed |
+| `coalesce` | As `drain`. On a [red base branch](queue-election.md#a-red-base-branch) only a recovery gets a turn. In a free turn the [groups](#the-groups-of-a-failed-batch) run, or else the [scan](#the-scan), and a batch can [open](#the-open). An active pull request tries a batch [before its mark](#before-a-mark). While it waits, a batch can [pass it](#the-overtake), or it can [lose the turn](#the-release). The claim of a [waiting one](#the-claim-of-a-waiting-one) can be renewed |
 
 ## The rules
 
@@ -255,7 +255,7 @@ Some pull requests cannot get a review before a refresh: `refresh_first` is `tru
 these that is not ready and has no `queue_hold`. Nothing else in the read stops the refresh of one with `refresh_first`. A parked one counts
 only when the read shows a new head or no head.
 
-The first row that fits decides. After a halt none of them applies.
+The first row that fits decides. After a halt or a [release](#the-release) none of them applies.
 
 | After the [open](#the-open) | Effect |
 | --- | --- |
@@ -357,10 +357,10 @@ It does nothing when no pull request is active, or after the end of the turn. Th
 | is on a [red base branch](queue-election.md#a-red-base-branch) | Nothing: `main_red` |
 | does not wait for CI, for a review or after a refused merge; or the queue looked for a batch before the election of this turn; or the base in the listing is absent; or a staging pull request is there | Nothing: `no_overtake`, or the reason of the earlier try |
 | got its mark in this turn | Nothing: `candidate_marked` |
-| is a merge candidate: its full CI run would be lost | Nothing: `full_run_active` |
+| is a merge candidate: its full CI run would be lost | `full_run_active`. No batch, but see [the release](#the-release) |
 | had such a scan less than 300 seconds ago | Nothing: `scan_throttled` |
-| is in `serial_due`, or is a suspect | Nothing: `active_owed` or `active_suspect` |
-| waits while `serial_due` names another one | One read of that one. A `serial_due` that the [clean-up](#the-clean-up) would drop goes first and does not count. A requested change removes `serial_due`, and the queue goes on. Else no scan: `debt` |
+| is in `serial_due`, or is a suspect | `active_owed` or `active_suspect`. No batch, but see [the release](#the-release) |
+| waits while `serial_due` names another one | One read of that one. A `serial_due` that the [clean-up](#the-clean-up) would drop goes first and does not count. A requested change removes `serial_due`, and the queue goes on. Else `debt`: no batch, but see [the release](#the-release) |
 | is any other one | [Scan](#the-scan), and [open](#the-open) a batch when three or more others are ready |
 
 A try [before a mark](#before-a-mark) does not count: when the gate refused that mark and the pull request still waits, the queue scans again.
@@ -373,10 +373,27 @@ When the batch opens, the active record ends and `serial_due` gets its number. S
 The refusals of [the open](#the-open) have these differences:
 
 - Each member that a refusal names leaves the group. When less than three are left, no batch opens: `too_few_ready`.
-- The active one keeps the turn when no batch opens. The result of a refusal without a name is on it.
-- No other pull request gets the turn or the priority high.
+- A refusal without a name does not end the turn of the active one. The result with the code is on it.
+- No refusal gives another pull request the turn or the priority high. Only [the release](#the-release) can do this after it.
 
-The queue starts no review, and the wait for one has no time limit. So a pull request that nobody reviews keeps the turn until a batch passes it or its state changes.
+## The release
+
+The queue starts no review. So a pull request that nobody reviews could keep the turn with no end. With `coalesce` it loses the turn
+when all of these are true:
+
+- It waits for a review, and 3600 seconds passed since the start of its CI wait or the last change of its run state.
+- [The overtake](#the-overtake) got to its scan, no batch opened, and the turn did not end (an integrity stop, a shared fault or a moved base ends it; a nameless refusal at the open logs `batch_halted` but leaves the turn open). A row there with a link to this section scans
+  too when the pull request waited so long.
+- As a merge candidate it has `ci_state` `green` and the full profile in `ci_accepted_profile`.
+- The scan found a ready one that is no suspect and not low, that the gate did not refuse in this turn, and that the prepare step could read.
+  When the active one has the priority high, the ready one is high too, or one more read of it shows that it can [merge now](#the-turn-alone).
+  The queue tries the ready ones in order. A stop code of such a read halts.
+- [`review_attempt`](executor-operations.md#what-each-operation-does) does not show that a review runs. An absent operation counts as no
+  review. After `recovery_action` `wait`, a refusal or an error, the pull request keeps the turn.
+
+The release is no park. The active record ends, and the one that was found gets the priority high in `turn.priorities` and moves to the front of `numbers` for a caller that runs another election on the same turn. That priority boost is in memory only and is not saved in the state row. With `--marks-candidates`, the mark of a merge candidate waits in `clear_candidates`. `serial_due` stays. One single-turn [rehearsal](queue-rehearsal.md#the-steps) runs `elect_row` before `overtake_row` and makes no second election, so a later standalone rehearsal reads the listing priorities again and can re-elect the released pull request until a multi-turn runner re-elects within the same pass.
+
+Known risk: an adapter without `review_attempt` cannot show that a review runs. Then a slow review does not stop the release.
 
 ## The open
 
@@ -442,7 +459,7 @@ run, `serial_due_dropped` with the reason (also `changes_requested`), and `batch
 `closed`, `main_moved`, `base_mismatch`, `rebuild:CODE`, `merge_refused:CODE`, `red_ci`, `ci_stalled` or
 `rerun_refused:CODE`. `batch_opened` has the members, and in `passed` the active one that it passed. `batch_fallback` says why the election got the turn: `disabled`, `head_pr_rejected` when the one
 with the turn was refused last or left the group, else `insufficient_members`. For an [overtake](#the-overtake) it is `batch_skipped`, with `disabled` or `insufficient_members`. All three have the refused members
-in `dropped`. `batch_scan_cut` says that a scan ended after 60 seconds, with the number of reads and of ready ones. A halt at the open has the name of the refusal. An abort that leaves the branch is a warning,
+in `dropped`. `batch_scan_cut` says that a scan ended after 60 seconds, with the number of reads and of ready ones. A [release](#the-release) is a text line. A halt at the open has the name of the refusal. An abort that leaves the branch is a warning,
 because no later pass removes it.
 
 `park_released` has the reason and the two heads of a park that [ended early](#a-parked-one-with-a-new-head).
