@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+import zlib
 from pathlib import Path
 
 import pytest
@@ -443,6 +444,77 @@ def test_only_supported_lines_unique_to_regular_go_sum_blobs_can_be_filtered(rep
     (tmp_path / "z-alias").unlink()
     git("commit", "-am", "retired alias")
     assert mod in emitted("true")
+
+
+BLOBS = {"binary": b"one\0two\nthree\0", "empty": b"", "go.sum": b"example.com/mod v1.0.0 h1:" + b"A" * 43 + b"=\nkept\n",
+         "open": b"no newline at the end", "text": b"a line\n"}
+
+
+@pytest.fixture
+def emit(repo):
+    """The committed blobs, and a function that runs emit_blobs in a pipe with the shell options of the step."""
+    root, git, env = repo
+    for name, data in BLOBS.items():
+        (root / name).write_bytes(data)
+    git("add", ".")
+    git("commit", "--quiet", "-m", "blobs")
+    function = re.search(r"^emit_blobs\(\) \{\n.*?^\}$", RUN, re.MULTILINE | re.DOTALL).group()
+    script = RUN.splitlines()[0] + "\n" + function + '\nemit_blobs "$1" | cat'
+
+    def run(enabled="false", **extra):
+        return subprocess.run(["bash", "-c", script, "emit", enabled], cwd=root, env=env | extra, check=False,
+                              capture_output=True, timeout=60)
+
+    return root, git, run
+
+
+@pytest.mark.parametrize("enabled", ["false", "true"])
+def test_one_git_process_writes_the_exact_bytes_of_every_blob(emit, enabled):
+    root, git, run = emit
+    trace = root.parent / "trace"
+    result = run(enabled, GIT_TRACE=str(trace))
+    assert result.returncode == 0
+    names = [name for line in git("rev-list", "--objects", "HEAD").splitlines() if (name := line.partition(" ")[2])]
+    assert sorted(names) == sorted(BLOBS)
+    expected = BLOBS | ({"go.sum": b"kept\n"} if enabled == "true" else {})
+    assert result.stdout == b"".join(expected[name] + b"\n" for name in names)
+    # One process for the types and one for the contents.
+    assert trace.read_text(encoding="utf-8").count("built-in: git cat-file") == 2
+
+
+def test_an_unreadable_blob_fails_the_pipeline(emit):
+    root, git, run = emit
+    oid = git("rev-parse", "HEAD:text")
+    path = root / ".git/objects" / oid[:2] / oid[2:]
+    path.chmod(0o644)
+    # The type and the size stay readable, so only the read of the contents can fail.
+    path.write_bytes(zlib.compress(b"blob 7\0a line\n", 0)[:-8])
+    assert git("cat-file", "-t", oid) == "blob"
+    assert run().returncode != 0
+    # Git writes the short contents of this object and reports no error.
+    path.write_bytes(zlib.compress(b"blob 300000\0" + b"q" * 200000))
+    result = run()
+    assert result.returncode == 1 and b"Unreadable Git object" in result.stderr
+    path.unlink()
+    assert run().returncode != 0
+
+
+@pytest.mark.parametrize("fault", [
+    'read -r oid; echo "$oid missing"',
+    'read -r oid; echo "$oid tree 0"; echo',
+    'read -r oid; echo "$oid blob 1"; printf ab',
+    'read -r oid; echo "$oid blob 100"; printf short; exit 0',
+    '"$REAL_GIT" "$@"; exit 1',
+])
+def test_a_wrong_answer_or_exit_code_of_the_batch_process_fails_the_pipeline(emit, fault):
+    root, _, run = emit
+    # A stand-in for Git with one fault in `cat-file --batch`. After a wrong answer the real Git gives the others.
+    stand_in = root.parent / "bin/git"
+    stand_in.parent.mkdir()
+    stand_in.write_text(f'#!/bin/sh\nif [ "$*" = "cat-file --batch" ]; then {fault}; fi\nexec "$REAL_GIT" "$@"\n')
+    stand_in.chmod(0o755)
+    result = run(REAL_GIT=shutil.which("git"), PATH=f"{stand_in.parent}{os.pathsep}{os.environ['PATH']}")
+    assert result.returncode == 1 and b"Unreadable Git object" in result.stderr
 
 
 def test_the_workflow_holds_the_checker_byte_for_byte():
