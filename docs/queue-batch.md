@@ -17,7 +17,7 @@ from a merge on weak evidence are not here.
 | --- | --- |
 | `off` | The default. A recorded batch is followed |
 | `drain` | Also, a staging pull request without a record stops the queue |
-| `coalesce` | As `drain`. A later release then opens batches |
+| `coalesce` | As `drain`. On a [red base branch](queue-election.md#a-red-base-branch) only a recovery gets a turn. A later release then opens batches |
 
 ## The rules
 

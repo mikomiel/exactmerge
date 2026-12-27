@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Collection, Mapping
+from dataclasses import replace
 from typing import Any
 
 from .operations import NOT_OFFERED
 from .queue_evidence import approved, failed_head
 from .queue_holds import forget_consent, queue_candidate_clear
 from .queue_order import (
+    PRIORITY_HIGH,
     PRIORITY_LOW,
     PRIORITY_NORMAL,
     ListingFacts,
@@ -101,7 +103,8 @@ def _rank(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, number
     All of them have the same priority: the scan ends before a lower one.
     """
     parks, rules = row["parked"], facts.rules
-    order = slot_order(numbers, facts.renovate, row, facts.priorities, rules)
+    allowed = [pr for pr in numbers if pr in facts.recovery] if turn.recovery_only else numbers
+    order = slot_order(allowed, facts.renovate, row, facts.priorities, rules)
     effective = effective_priorities(row, facts.priorities, order, rules)
     slot_due = (row.get("agent_streak", 0) >= rules.renovate_slot_every
                 and any(pr in facts.renovate and str(pr) not in parks for pr in order))
@@ -191,10 +194,18 @@ def elect_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, nu
     """Give the free turn of ``row`` to one of ``numbers``. True for an integrity stop.
 
     It elects nothing beside a batch, after the turn ended, or when the listing cannot show
-    which are staging.
+    which are staging. ``turn.recovery_only`` limits it to the recovery pull requests, and ends
+    the turn when none waits.
     """
     if turn.ended or row["active"] is not None or row.get("batch") is not None or facts.staging is None:
         return False
+    if turn.recovery_only:
+        waiting = [pr for pr in numbers if pr in facts.recovery and pr not in facts.drafts
+                   and pr not in facts.holds and str(pr) not in row["parked"]]
+        if not waiting:
+            turn.ended = True
+            return False
+        facts = replace(facts, priorities={**facts.priorities, **dict.fromkeys(waiting, PRIORITY_HIGH)})
     ranked: list[_Ranked] = []
     if _rank(turn, row, facts, numbers, ranked):
         return True

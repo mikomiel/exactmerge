@@ -199,6 +199,18 @@ def test_a_refresh_needs_a_recorded_answer(tmp_path, capsys):
             {"operation": "refresh", "pr": 1, "expected_head": "b" * 40, "expected_base": "c" * 40}]
 
 
+@pytest.mark.parametrize(("extra", "elected"), [
+    ((), 1), (("--batching", "coalesce"), None), (("--batching", "coalesce", "--recovery-label", "example/repair"), 2)])
+def test_the_command_obeys_a_red_base(tmp_path, capsys, extra, elected):
+    read = {"ok": True, "head_sha": "b" * 40, "base_sha": "c" * 40, "ci_state": "green", "review_state": "approved"}
+    listing = {"ok": True, "pull_requests": [1, 2], "head_refs": {}, "labels": {"1": [], "2": ["example/repair"]},
+               "queue_label_events": {"2": {"example/repair": {"actor": "owner", "added": True}}}}
+    answers = {"ok": True, "inspect": {"1": read, "2": read}, "rerun_lost_main": {"ok": False, "code": "RERUN_NOT_LOST"}}
+    report = run(tmp_path, capsys, answers, listing, {"active": None, "parked": {}}, extra)[1]
+    assert [item["pr"] for item in report.get("elected", [])] == ([elected] if elected else [])
+    assert list(report["operations"][-1]["descriptions"]) == ["1", "2"] and not report["stopped"]
+
+
 def test_the_published_order_is_the_one_from_before_the_step(tmp_path, capsys, monkeypatch):
     def use_up_a_slot(turn, row, facts, numbers, **_):
         row["agent_streak"] = 99  # a new order would now put the Renovate pull request first

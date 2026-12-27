@@ -5,7 +5,7 @@ a library, and the [rehearsal](queue-rehearsal.md) runs it after its prepare ste
 mode uses it yet, and the interface can still change. An election permits no merge.
 
 It does nothing while the row has an active pull request, or after a [batch](queue-batch.md#the-rules)
-ended the turn.
+or a red base branch ended the turn.
 
 ## What it reads
 
@@ -34,6 +34,23 @@ park: the prepare step keeps that park, and the election does not read the label
 `inspect` must show the hold itself, with `queue_hold` or `renovate_hold`, also when the
 listing could not read the labels. Else changed evidence can elect the pull request. The next
 run then parks it for the hold.
+
+## A red base branch
+
+This section applies only with the [batch option](queue-batch.md#the-option) `coalesce`. The base
+branch is red when [`rerun_lost_main`](executor-operations.md#what-each-operation-does) answers in
+this run with `RERUN_NOT_LOST`, `RERUN_LIMIT_REACHED` or `RERUN_STARTED`. It is also red while
+`main_rerun_checked` has `RERUN_LIMIT_REACHED` for the `main_head_sha` of the listing. An error, an
+absent operation and any other code do not make it red: the queue then works as with a green one.
+
+Only a pull request with a proven [recovery label](queue-order.md#the-recovery-label) can then get
+the turn. It needs the same review, CI and holds as on a green base. Those that wait have the
+priority high in this election, so their readiness decides.
+
+The turn ends when none waits, and then the election reads no pull request. One that is a draft,
+held or parked does not wait. So while no recovery without a park waits, the election does not
+read a parked one again, also after a new commit. An [active pull request](queue-active.md)
+without the proof loses the turn. The status texts are published in each case.
 
 ## Requested changes
 
