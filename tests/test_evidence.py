@@ -277,6 +277,7 @@ def test_an_unreadable_clock_or_answer_keeps_the_window_open():
 @pytest.mark.parametrize(("changes", "expected"), [
     ({"updated_at": ago(601)}, True),
     ({"updated_at": ago(601), "conclusion": "failure"}, True),
+    ({"updated_at": ago(601), "conclusion": "startup_failure"}, True),
     ({"updated_at": ago(600)}, False),
     ({"updated_at": ago(601), "conclusion": "action_required"}, False),
     ({"updated_at": ago(601), "status": "in_progress"}, False),
@@ -517,6 +518,7 @@ def test_a_run_of_another_identity_is_never_chosen(changes):
     ([listed(6, conclusion="cancelled")], 6),
     ([listed(6, conclusion="timed_out")], 6),
     ([listed(6, conclusion="action_required")], 6),
+    ([listed(6, conclusion="startup_failure")], 6),
     ([listed(6, conclusion="skipped")], None),
     ([listed(6, conclusion="neutral")], None),
     ([listed(6), listed(7, conclusion="failure")], None),

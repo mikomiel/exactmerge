@@ -234,8 +234,11 @@ PROFILE_MATERIALIZATION_WINDOW_SECONDS = 300
 EMPTY_JOBS_WINDOW_SECONDS = 600
 FAILED_JOB_CONCLUSIONS = frozenset({"failure", "timed_out"})
 #: An adapter can report a state that it does not know as a completed run with another
-#: conclusion, and that run can still be moving. Only these two are surely an end.
-_SETTLED_RUN_CONCLUSIONS = ("success", "failure")
+#: conclusion, and that run can still be moving. Only these are surely an end.
+_SETTLED_RUN_CONCLUSIONS = ("success", "failure", "startup_failure")
+#: Conclusions that end a run without a verdict on the head, so a newer run that
+#: ended so still supersedes an older settled one.
+_UNJUDGED_CONCLUSIONS = ("cancelled", "timed_out", "action_required", "startup_failure")
 
 
 def _older_than(moment: datetime | None, now: datetime | None, seconds: int) -> bool:
@@ -458,8 +461,9 @@ def newer_run_in_flight(
     """The newer run of the head that replaces a selected run with a too weak profile.
 
     A run that did not end comes first, because it can still have the profile. Then a
-    run that was cancelled, timed out or waits for an approval, so that a cancelled full
-    run is not hidden by the weaker success before it. No other run replaces anything.
+    run that was cancelled, timed out, waits for an approval or failed to start, so that
+    a cancelled full run is not hidden by the weaker success before it. No other run
+    replaces anything.
     """
     selected_id = selected.get("id") if isinstance(selected, dict) else None
     if type(selected_id) is not int:
@@ -468,8 +472,7 @@ def newer_run_in_flight(
              if run["id"] > selected_id]
     return (select_newest_run([run for run in newer if run.get("status") != "completed"])
             or select_newest_run([run for run in newer if run.get("status") == "completed"
-                                  and run.get("conclusion") in (
-                                      "cancelled", "timed_out", "action_required")]))
+                                  and run.get("conclusion") in _UNJUDGED_CONCLUSIONS]))
 
 
 def selection_metadata(

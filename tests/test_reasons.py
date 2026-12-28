@@ -36,6 +36,8 @@ NOT_A_CODE = {
     "not_passed",
     # The verdict words of a CI evidence record: docs/ci-evidence.md has them.
     "no_pr", "no_run",
+    # Conclusions of a run or a job that are not refusal codes.
+    "action_required", "startup_failure", "timed_out",
     # Fields and a park reason of the queue state: docs/queue-state.md has them.
     "author_review_reruns", "clear_candidates", "renovate_consent_stale",
     # Hold reasons of the queue order: docs/queue-order.md has them.
