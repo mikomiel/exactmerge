@@ -97,9 +97,14 @@ Which file wakes which:
 - Your CI and `review-relay.yml` wake `merge-guard-review.yml`.
 - `merge-guard-review.yml` wakes `merge-guard-merge.yml`.
 
-Their schedules are only a repair: GitHub can start one hours late on a quiet
-repository. Read [docs/trusted-relay.md](trusted-relay.md) before you change a
-trigger.
+Their schedules are fallback-only repair triggers, not the normal path. On an idle
+repository, the hourly review and hourly merge schedules run about 48 times a day
+(about 1,440 runs a month) instead of every five minutes. GitHub can start a scheduled
+run hours late on a quiet repository. In a private repository you can slow down or
+remove the `schedule:` lines to save minutes. When a scheduled review run repairs a
+missed event, a merge waits until the next hourly run of `merge-guard-merge.yml`,
+because that workflow skips `workflow_run` events triggered by `schedule`. Read
+[docs/trusted-relay.md](trusted-relay.md) before you change a trigger.
 
 ## 4. Merge the files, then protect the branch
 
