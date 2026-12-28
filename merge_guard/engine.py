@@ -200,6 +200,93 @@ def _named_head(pr: Any, policy: mg.Policy) -> str | None:
     return head if in_scope and mg.valid_sha(head) else None
 
 
+CleanRefreshProof = tuple[int, tuple[str, str]]
+
+
+def _verify_clean_refresh_still_valid(
+    api: Forge,
+    pr: dict[str, Any],
+    policy: mg.Policy,
+    proof: CleanRefreshProof,
+) -> bool:
+    """Revalidate that the proven approval is still unedited, unrevoked, and on the live base."""
+    candidate_id, target = proof
+    head, author, base_sha = pr["head"]["sha"], pr["user"]["login"], pr["base"]["sha"]
+    fresh_reviews = api.reviews(pr["number"])
+    fresh_maintainers = maintainer_ids(api, fresh_reviews, author)
+    fresh_candidate = mg.clean_refresh_candidate(
+        fresh_reviews, head, author, fresh_maintainers, policy)
+    if fresh_candidate is None or fresh_candidate["id"] != candidate_id:
+        return False
+    fresh_states = api.review_edit_state(pr["number"])
+    fresh_state = fresh_states.get(candidate_id) if isinstance(fresh_states, dict) else None
+    if not mg.edit_state_usable(fresh_state):
+        raise ApiError("review_edit_state_unusable")
+    fresh_attached = {**fresh_candidate, "edit_state": {
+        "body": fresh_state["body"], "last_edited_at": fresh_state["last_edited_at"]}}
+    fresh_base_changed_at = api.base_changed_at(pr["number"])
+    if mg.clean_refresh_target(fresh_attached, fresh_base_changed_at, head=head) != target:
+        return False
+    return api.branch_head(policy.base_branch) == base_sha
+
+
+def _prove_clean_refresh(
+    api: Forge,
+    pr: dict[str, Any],
+    reviews: list[Any],
+    maintainers: set[int],
+    policy: mg.Policy,
+    *,
+    base_changed_read: bool,
+    base_changed_at: str | None,
+    silence: Silence | None = None,
+) -> CleanRefreshProof | None:
+    """Return ``(candidate_id, target)`` when an earlier approval proves a clean refresh."""
+    candidate = mg.clean_refresh_candidate(
+        reviews, pr["head"]["sha"], pr["user"]["login"], maintainers, policy)
+    if candidate is None:
+        return None
+    if silence is not None and silence.proof_seconds >= MAX_CLEAN_REFRESH_SECONDS:
+        return None
+    attached = candidate
+    if "edit_state" not in attached:
+        states = api.review_edit_state(pr["number"])
+        state = states.get(candidate["id"]) if isinstance(states, dict) else None
+        if not mg.edit_state_usable(state):
+            raise ApiError("review_edit_state_unusable")
+        attached = {**candidate, "edit_state": {
+            "body": state["body"], "last_edited_at": state["last_edited_at"]}}
+    head = pr["head"]["sha"]
+    if mg.clean_refresh_target(attached, None, head=head) is None:
+        return None
+    if not base_changed_read:
+        base_changed_at = api.base_changed_at(pr["number"])
+    target = mg.clean_refresh_target(attached, base_changed_at, head=head)
+    if target is None:
+        return None
+    base_sha = pr["base"]["sha"]
+    if api.branch_head(policy.base_branch) != base_sha:
+        return None
+    reviewed_base, reviewed_head = target
+    started = time.perf_counter()
+    proven = api.prove_clean_refresh(reviewed_base, reviewed_head, base_sha, head) is True
+    if silence is not None:
+        silence.proof_seconds += max(0.0, time.perf_counter() - started)
+    if not proven:
+        return None
+    # Re-read mutable review, base-change, and base-tip state after the git fetch (TOCTOU guard).
+    fresh_pr = _read_pull(api, pr["number"])
+    if not mg.same_refs(pr, fresh_pr, policy):
+        return None
+    author = pr["user"]["login"]
+    if not isinstance(fresh_pr.get("user"), dict) or fresh_pr["user"].get("login") != author:
+        return None
+    proof: CleanRefreshProof = (candidate["id"], target)
+    if not _verify_clean_refresh_still_valid(api, pr, policy, proof):
+        return None
+    return proof
+
+
 def _clean_refresh_proven(
     api: Forge,
     pr: dict[str, Any],
@@ -212,65 +299,15 @@ def _clean_refresh_proven(
     silence: Silence | None = None,
 ) -> bool:
     """Whether an earlier configured-reviewer approval proves ``pr`` is a clean refresh."""
-    candidate = mg.clean_refresh_candidate(
-        reviews, pr["head"]["sha"], pr["user"]["login"], maintainers, policy)
-    if candidate is None:
-        return False
-    if silence is not None and silence.proof_seconds >= MAX_CLEAN_REFRESH_SECONDS:
-        return False
-    attached = candidate
-    if "edit_state" not in attached:
-        states = api.review_edit_state(pr["number"])
-        state = states.get(candidate["id"]) if isinstance(states, dict) else None
-        if not mg.edit_state_usable(state):
-            raise ApiError("review_edit_state_unusable")
-        attached = {**candidate, "edit_state": {
-            "body": state["body"], "last_edited_at": state["last_edited_at"]}}
-    head = pr["head"]["sha"]
-    if mg.clean_refresh_target(attached, None, head=head) is None:
-        return False
-    if not base_changed_read:
-        base_changed_at = api.base_changed_at(pr["number"])
-    target = mg.clean_refresh_target(attached, base_changed_at, head=head)
-    if target is None:
-        return False
-    base_sha = pr["base"]["sha"]
-    if api.branch_head(policy.base_branch) != base_sha:
-        return False
-    reviewed_base, reviewed_head = target
-    started = time.perf_counter()
-    proven = api.prove_clean_refresh(reviewed_base, reviewed_head, base_sha, head) is True
-    if silence is not None:
-        silence.proof_seconds += max(0.0, time.perf_counter() - started)
-    if not proven:
-        return False
-    # Re-read mutable review, base-change, and base-tip state after the git fetch (TOCTOU guard).
-    fresh_pr = _read_pull(api, pr["number"])
-    if not mg.same_refs(pr, fresh_pr, policy):
-        return False
-    author = pr["user"]["login"]
-    if not isinstance(fresh_pr.get("user"), dict) or fresh_pr["user"].get("login") != author:
-        return False
-    fresh_reviews = api.reviews(pr["number"])
-    fresh_maintainers = maintainer_ids(api, fresh_reviews, author)
-    fresh_candidate = mg.clean_refresh_candidate(
-        fresh_reviews, head, author, fresh_maintainers, policy)
-    if fresh_candidate is None or fresh_candidate["id"] != candidate["id"]:
-        return False
-    fresh_states = api.review_edit_state(pr["number"])
-    fresh_state = fresh_states.get(fresh_candidate["id"]) if isinstance(fresh_states, dict) else None
-    if not mg.edit_state_usable(fresh_state):
-        raise ApiError("review_edit_state_unusable")
-    fresh_attached = {**fresh_candidate, "edit_state": {
-        "body": fresh_state["body"], "last_edited_at": fresh_state["last_edited_at"]}}
-    fresh_base_changed_at = api.base_changed_at(pr["number"])
-    if mg.clean_refresh_target(fresh_attached, fresh_base_changed_at, head=head) != target:
-        return False
-    return api.branch_head(policy.base_branch) == base_sha
+    return _prove_clean_refresh(
+        api, pr, reviews, maintainers, policy,
+        base_changed_read=base_changed_read, base_changed_at=base_changed_at, silence=silence,
+    ) is not None
 
 
 def _plan_with_clean_refresh(snapshot: list[dict[str, Any]], policy: mg.Policy,
-                             approved_refresh: set[int]) -> dict[str, tuple[str, str]]:
+                             approved_refresh: dict[int, CleanRefreshProof] | set[int]
+                             ) -> dict[str, tuple[str, str]]:
     """``mg.review_plan`` with proven clean-refresh pull requests promoted to success."""
     if not approved_refresh:
         return mg.review_plan(snapshot, policy)
@@ -288,7 +325,7 @@ def _plan_with_clean_refresh(snapshot: list[dict[str, Any]], policy: mg.Policy,
 
 def _deep_read(api: Forge, number: Any, heads: list[str], policy: mg.Policy,
                request: dispatch.Request | None,
-               approved_refresh: set[int] | None = None,
+               approved_refresh: dict[int, CleanRefreshProof] | set[int] | None = None,
                silence: Silence | None = None) -> dict[str, Any] | None:
     """One pull request with its review evidence, or None when it closed meanwhile.
 
@@ -316,11 +353,15 @@ def _deep_read(api: Forge, number: Any, heads: list[str], policy: mg.Policy,
         pr["base_changed_at"] = api.base_changed_at(number)
         mg.review_plan([pr], policy)
     elif (approved_refresh is not None and not pr["draft"] and policy.allow_clean_refresh
-          and verdict in mg.CLEAN_REFRESH_VERDICTS
-          and _clean_refresh_proven(api, pr, pr["reviews"], set(pr["maintainers"]), policy,
-                                    base_changed_read=False, base_changed_at=None,
-                                    silence=silence)):
-        approved_refresh.add(pr["number"])
+          and verdict in mg.CLEAN_REFRESH_VERDICTS):
+        proof = _prove_clean_refresh(api, pr, pr["reviews"], set(pr["maintainers"]), policy,
+                                     base_changed_read=False, base_changed_at=None,
+                                     silence=silence)
+        if proof is not None:
+            if isinstance(approved_refresh, dict):
+                approved_refresh[pr["number"]] = proof
+            else:
+                approved_refresh.add(pr["number"])
     return pr
 
 
@@ -329,7 +370,8 @@ def collect_reviews(api: Forge, known_heads: set[str] | Counter[str], policy: mg
                     unread: list[Unread] | None = None,
                     silence: Silence | None = None,
                     only: int | None = None,
-                    approved_refresh: set[int] | None = None) -> list[dict[str, Any]]:
+                    approved_refresh: dict[int, CleanRefreshProof] | set[int] | None = None
+                    ) -> list[dict[str, Any]]:
     """List first (recording every head), then deep-read each open pull, oldest first.
 
     A pull request that cannot be read goes to ``unread`` and the others are
@@ -387,7 +429,7 @@ def run_review(api: Forge, policy: mg.Policy, apply: bool, event_head: str | Non
     unread: list[Unread] = []
     silence = Silence()
     try:
-        approved_refresh: set[int] = set()
+        approved_refresh: dict[int, CleanRefreshProof] = {}
         snapshot = collect_reviews(api, known, policy, unread=unread, silence=silence,
                                    approved_refresh=approved_refresh)
         plan = _plan_with_clean_refresh(snapshot, policy, approved_refresh)
@@ -432,21 +474,27 @@ def run_review(api: Forge, policy: mg.Policy, apply: bool, event_head: str | Non
             if missing is not None:
                 plan[head] = ("pending", f"required_check_missing: {missing}")
         if any(verdict == ("success", "approved_clean_refresh") for verdict in plan.values()):
-            try:
-                live_tip = silence.read(api.branch_head, policy.base_branch)
-            except ApiError as exc:
-                live_tip = None
-                for pr in snapshot:
-                    head = pr["head"]["sha"]
-                    if plan.get(head) == ("success", "approved_clean_refresh"):
-                        unread.append(Unread(pr["number"], [head], exc))
-                        plan[head] = ("pending", "review_snapshot_unavailable")
-            if live_tip is not None:
-                for pr in snapshot:
-                    head = pr["head"]["sha"]
-                    if (plan.get(head) == ("success", "approved_clean_refresh")
-                            and live_tip != pr["base"]["sha"]):
+            for pr in snapshot:
+                head = pr["head"]["sha"]
+                if plan.get(head) != ("success", "approved_clean_refresh"):
+                    continue
+                proof = approved_refresh.get(pr["number"])
+                if proof is None:
+                    continue
+                try:
+                    fresh_pr = silence.read(_read_pull, api, pr["number"])
+                    if (not mg.same_refs(pr, fresh_pr, policy)
+                            or not isinstance(fresh_pr.get("user"), dict)
+                            or fresh_pr["user"].get("login") != pr["user"]["login"]):
                         plan[head] = ("pending", "review_snapshot_refs_changed")
+                        continue
+                    valid = silence.read(_verify_clean_refresh_still_valid, api, pr, policy, proof)
+                except (ApiError, mg.Unusable) as exc:
+                    unread.append(Unread(pr["number"], [head], exc))
+                    plan[head] = ("pending", "review_snapshot_unavailable")
+                    continue
+                if not valid:
+                    plan[head] = ("pending", "review_snapshot_refs_changed")
     except (ApiError, mg.Unusable):
         if apply:
             for head in sorted(known):
@@ -555,36 +603,38 @@ def _refresh_still_allowed(evidence: tuple[Any, ...]) -> bool:
 
 
 def _refresh_for_evidence(api: Forge, evidence: tuple[Any, ...],
-                          silence: Silence | None = None) -> bool:
+                          silence: Silence | None = None) -> CleanRefreshProof | None:
     if not _refresh_still_allowed(evidence):
-        return False
+        return None
     current, reviews, _runs, _statuses, _comparison, maintainers, policy, base_changed_at = evidence
     head, author = current["head"]["sha"], current["user"]["login"]
     approved = bool(mg.approvals_at_head(reviews, head, author, maintainers, policy))
-    return _clean_refresh_proven(api, current, reviews, maintainers, policy,
-                                 base_changed_read=approved, base_changed_at=base_changed_at,
-                                 silence=silence)
+    return _prove_clean_refresh(api, current, reviews, maintainers, policy,
+                                base_changed_read=approved, base_changed_at=base_changed_at,
+                                silence=silence)
 
 
 def _evidence_with_refresh(api: Forge, current: dict[str, Any], policy: mg.Policy,
                            comparison: Any = None,
-                           silence: Silence | None = None) -> tuple[tuple[Any, ...], bool]:
+                           silence: Silence | None = None
+                           ) -> tuple[tuple[Any, ...], CleanRefreshProof | None]:
     evidence = _evidence(api, current, policy, comparison)
-    refresh = _refresh_for_evidence(api, evidence, silence=silence)
-    if refresh:
+    proof = _refresh_for_evidence(api, evidence, silence=silence)
+    if proof is not None:
         evidence = _evidence(api, current, policy, None)
-        if (api.branch_head(policy.base_branch) != current["base"]["sha"]
-                or not _refresh_still_allowed(evidence)):
-            refresh = False
-    return evidence, refresh
+        if (not _refresh_still_allowed(evidence)
+                or not _verify_clean_refresh_still_valid(api, current, policy, proof)):
+            proof = None
+    return evidence, proof
 
 
 def _decide_with_refresh(api: Forge, current: dict[str, Any], policy: mg.Policy,
                          comparison: Any = None,
-                         silence: Silence | None = None) -> tuple[bool, str, bool]:
-    evidence, refresh = _evidence_with_refresh(api, current, policy, comparison, silence=silence)
-    eligible, reason = mg.merge_decision(*evidence, clean_refresh_proven=refresh)
-    return eligible, reason, refresh
+                         silence: Silence | None = None
+                         ) -> tuple[bool, str, CleanRefreshProof | None]:
+    evidence, proof = _evidence_with_refresh(api, current, policy, comparison, silence=silence)
+    eligible, reason = mg.merge_decision(*evidence, clean_refresh_proven=proof is not None)
+    return eligible, reason, proof
 
 
 def _decide(api: Forge, current: dict[str, Any], policy: mg.Policy,
@@ -720,7 +770,7 @@ class _Queue:
         api, policy, request, silence = self.api, self.policy, self.request, self.silence
         counts, waits = self.counts, MAX_MERGEABILITY_WAITS
         unread: list[Unread] = []
-        approved_refresh: set[int] = set()
+        approved_refresh: dict[int, CleanRefreshProof] = {}
         snapshot = collect_reviews(api, counts, policy, request, None if request else unread,
                                    silence, self.only, approved_refresh=approved_refresh)
         plan = _plan_with_clean_refresh(snapshot, policy, approved_refresh)
@@ -795,7 +845,7 @@ def run_merge(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, Any]
     errors, decisions = queue.errors, queue.decisions
     for decision, current in queue.undecided():
         try:
-            eligible, reason, refresh_proven = queue.silence.read(
+            eligible, reason, refresh_proof = queue.silence.read(
                 _decide_with_refresh, api, current, policy, silence=queue.silence)
             if eligible and apply:
                 if not request:
@@ -804,7 +854,7 @@ def run_merge(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, Any]
                     _count_move(queue.counts, latest, decision["head"], policy)
                     if not mg.same_refs(current, latest, policy):
                         eligible, reason = False, "refs_changed"
-                if eligible and refresh_proven:
+                if eligible and refresh_proof is not None:
                     live_tip = queue.silence.read(api.branch_head, policy.base_branch)
                     if live_tip != current["base"]["sha"]:
                         eligible, reason = False, "refs_changed"
@@ -812,8 +862,10 @@ def run_merge(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, Any]
                         fresh_evidence = queue.silence.read(_evidence, api, current, policy, None)
                         fresh_refresh = (
                             _refresh_still_allowed(fresh_evidence)
-                            and queue.silence.read(api.branch_head, policy.base_branch)
-                            == current["base"]["sha"]
+                            and queue.silence.read(
+                                _verify_clean_refresh_still_valid,
+                                api, current, policy, refresh_proof,
+                            )
                         )
                         eligible, reason = mg.merge_decision(
                             *fresh_evidence, clean_refresh_proven=fresh_refresh)
@@ -994,11 +1046,12 @@ def run_explain(api: Forge, policy: mg.Policy, number: int) -> dict[str, Any]:
     accepted = None
     for decision, current in queue.undecided():
         try:
-            evidence, refresh = queue.silence.read(
+            evidence, proof = queue.silence.read(
                 _evidence_with_refresh, api, current, policy, silence=queue.silence)
         except (ApiError, mg.Unusable) as exc:
             queue.unreadable(decision, exc)
             continue
+        refresh = proof is not None
         # Grouped by code first: ``refuse`` keeps only the first record of a code.
         checks = _explained_checks(evidence[2], evidence[3], current["head"]["sha"], policy)
         for code in mg.merge_blockers(*evidence, clean_refresh_proven=refresh):

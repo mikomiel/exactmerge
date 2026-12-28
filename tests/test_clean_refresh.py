@@ -255,8 +255,8 @@ def test_clean_refresh_approves_in_review_and_merges(tmp_path):
     review_result = engine.run_review(fake, rule, apply=True, event_head=None)
     assert review_result["heads"][data["head"]] == ("success", "approved_clean_refresh")
     assert fake.published == [(data["head"], "success", "approved_clean_refresh")]
-    assert fake.edit_reads == [1, 1]
-    assert fake.base_change_reads == [1, 1]
+    assert fake.edit_reads == [1, 1, 1]
+    assert fake.base_change_reads == [1, 1, 1]
     assert fake.proof_calls == [(data["reviewed_base"], data["reviewed_head"],
                                  data["base"], data["head"])]
 
@@ -296,8 +296,8 @@ def test_clean_refresh_promotes_when_forge_moves_commit_id_to_new_head(tmp_path)
     review_result = engine.run_review(fake, rule, apply=True, event_head=None)
     assert review_result["heads"][head] == ("success", "approved_clean_refresh")
     assert fake.published == [(head, "success", "approved_clean_refresh")]
-    assert fake.edit_reads == [1, 1]
-    assert fake.base_change_reads == [1, 1]
+    assert fake.edit_reads == [1, 1, 1]
+    assert fake.base_change_reads == [1, 1, 1]
     assert fake.proof_calls == [(data["reviewed_base"], data["reviewed_head"],
                                  data["base"], head)]
 
@@ -1038,3 +1038,91 @@ def test_clean_refresh_rejects_base_advance_after_proof_before_publish_and_merge
     assert decisions[0]["merged"] is False
     assert decisions[0]["reason"] == "refs_changed"
     assert fake_merge.merged == []
+
+
+@pytest.mark.parametrize("mutation", ["dismissed", "edited"])
+def test_clean_refresh_revoked_after_proof_before_publish_is_downgraded(
+    tmp_path, monkeypatch, mutation
+):
+    data = _make_clean_refresh_repo(tmp_path)
+    head = str(data["head"])
+    rule = _policy()
+    fake = _build_fake(data, base_changed_at=BEFORE_SUBMIT)
+    real_check_runs = fake.check_runs
+
+    def revoke_during_checks(sha):
+        if mutation == "dismissed":
+            fake.reviews_by[1].append(_review(2, head, state="DISMISSED", maintainer=True))
+        else:
+            fake.edit_states[1][1]["last_edited_at"] = AFTER_SUBMIT
+        return real_check_runs(sha)
+
+    monkeypatch.setattr(fake, "check_runs", revoke_during_checks)
+    result = engine.run_review(fake, rule, apply=True, event_head=None)
+    assert result["heads"][head] == ("pending", "review_snapshot_refs_changed")
+    assert fake.published == [(head, "pending", "review_snapshot_refs_changed")]
+
+
+@pytest.mark.parametrize("mutation", ["dismissed", "edited"])
+def test_clean_refresh_revoked_between_proof_and_evidence_recheck_refuses(
+    tmp_path, monkeypatch, mutation
+):
+    data = _make_clean_refresh_repo(tmp_path)
+    head = str(data["head"])
+    rule = _policy()
+    fake = _build_fake(data, base_changed_at=BEFORE_SUBMIT)
+    real_check_runs = fake.check_runs
+    check_calls = [0]
+
+    def revoke_on_reread_checks(sha):
+        check_calls[0] += 1
+        # Call 1 is pre-proof _evidence; call 2 is post-proof _evidence inside _evidence_with_refresh.
+        if check_calls[0] == 2:
+            if mutation == "dismissed":
+                fake.reviews_by[1].append(_review(2, head, state="DISMISSED", maintainer=True))
+            else:
+                fake.edit_states[1][1]["last_edited_at"] = AFTER_SUBMIT
+        return real_check_runs(sha)
+
+    monkeypatch.setattr(fake, "check_runs", revoke_on_reread_checks)
+    evidence, proof = engine._evidence_with_refresh(fake, fake.prs[0], rule)
+    assert proof is None
+    assert mg.merge_decision(*evidence, clean_refresh_proven=False) == (
+        False, "current_head_approval_required"
+    )
+
+
+@pytest.mark.parametrize("mutation", ["dismissed", "edited"])
+def test_clean_refresh_revoked_before_final_merge_recheck_refuses(
+    tmp_path, monkeypatch, mutation
+):
+    data = _make_clean_refresh_repo(tmp_path)
+    head = str(data["head"])
+    rule = _policy()
+    fake = _build_fake(data, base_changed_at=BEFORE_SUBMIT)
+    proof_count = [0]
+    post_proof_seen = [False]
+    real_prove = fake.prove_clean_refresh
+    real_pull = fake.pull
+
+    def count_prove(rb, rh, b, h):
+        proof_count[0] += 1
+        return real_prove(rb, rh, b, h)
+
+    def revoke_before_final_merge(number):
+        if proof_count[0] == 2:
+            if not post_proof_seen[0]:
+                post_proof_seen[0] = True
+            elif mutation == "dismissed":
+                fake.reviews_by[1].append(_review(2, head, state="DISMISSED", maintainer=True))
+            else:
+                fake.edit_states[1][1]["last_edited_at"] = AFTER_SUBMIT
+        return real_pull(number)
+
+    monkeypatch.setattr(fake, "prove_clean_refresh", count_prove)
+    monkeypatch.setattr(fake, "pull", revoke_before_final_merge)
+    decisions = engine.run_merge(fake, rule, apply=True)
+    assert decisions[0]["eligible"] is False
+    assert decisions[0]["merged"] is False
+    assert decisions[0]["reason"] == "current_head_approval_required"
+    assert fake.merged == []
