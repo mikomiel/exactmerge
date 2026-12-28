@@ -152,8 +152,13 @@ instead of the reason, and every review run would exit 1.
 
 ## Carry and refresh
 
-An approval binds to the exact head that its line names. The gate never reuses it
-on another head, also when the new head only merges the base branch.
+By default an approval binds to the exact head that its line names, and the gate
+never reuses it on another head, even when the new head only merges the base
+branch. The only exception is the opt-in `[review] allow_clean_refresh = true`
+switch (default `false`, GitHub only, requiring `require_reviewed_head = true`
+and `carry_unchanged_diff = false`), which reuses an earlier unedited approval
+from the configured reviewer only when [git-proof.md](../git-proof.md) proves
+the new head only merges the base branch (see [Clean refresh](../cli.md#clean-refresh)).
 
 - The old rule behind `carry_unchanged_diff` is removed. `true` has no effect in
   this release, so a new head needs a new approval. The old rule found the older

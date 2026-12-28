@@ -123,8 +123,8 @@ with the usage message of `argparse` and no JSON.
       write.
 
 Steps 3 to 5 run in the round loop of `merge_guard/queue_turns.py` (`run_turns`). Each round
-starts with a guard check (when `guard` is present) and resets `election`, `active_read` and
-`active_reason`. `refreshed`, `base_red`, `base_head`, `withheld`, `priorities`, `queued`,
+starts with a guard check (when `guard` is present) and resets `election`, `active_read`, `active_reason` and `preempted`.
+`refreshed`, `base_red`, `base_head`, `withheld`, `priorities`, `queued`,
 `skipped` and `ended` last for the whole run. After a stop code, the row is saved and the loop
 ends with no further call.
 
@@ -132,19 +132,21 @@ ends with no further call.
    halts. In a free turn it [cleans up](queue-batch.md#the-clean-up), and with `coalesce` it
    runs the [groups](queue-batch.md#the-groups-of-a-failed-batch) of a failed batch or [scans](queue-batch.md#the-scan), and can
    [open](queue-batch.md#the-open) a batch. The listing key `head_shas` can [end a park](queue-batch.md#a-parked-one-with-a-new-head) here, and one
-   [refresh ahead](queue-batch.md#the-refresh-ahead) can follow the open or its refusal. When it keeps, merges or opens a batch or halts,
+   [refresh ahead](queue-batch.md#the-refresh-ahead) can follow the open or its refusal. During preemption it skips batch checks (`batch_checked` stays false) and runs only off-policy cleanup. When it keeps, merges or opens a batch or halts,
    the loop ends, and step 6 can run unless a stop code halted the turn. After a refusal of an open that [names no member](queue-batch.md#the-open), the log has
    `batch_halted` too, but steps 4 and 5 run. Step 5 can also open a batch, [before a mark](queue-batch.md#before-a-mark) or to
    [pass](queue-batch.md#the-overtake) the active pull request.
 
-4. **Elect** the next active pull request, when the row has none. The
-   [election](queue-election.md) reads the candidates, so the answers file needs their
-   `inspect` answers. It can park, add result records and clear marks. It saves the election
-   before any write. After a stop code, or when nobody is elected or the turn ended, the loop
-   ends.
+4. **Elect** the next active pull request, when the row has none or after preemption. The
+   [election](queue-election.md) reads the candidates (stop codes and damaged `renovate_hold` run before park release), so the answers file needs their
+   `inspect` answers. It can park, add result records and clear marks. It flushes any queued
+   candidate clears and saves the row before the active step runs. On preemption it clears `active`
+   if the kept PR is parked or left `queued` (queueing its mark clear if still active), saves and ends on a
+   stop code or no winner, restores the kept PR in `queued` order and reuses the read (no second
+   preemption) for a kept or non-high winner, or else clears the kept mark once, elects and saves.
 
 5. **Follow** the active pull request, also one that step 4 elected. The step
-   [reads it](queue-active.md) and stops, waits or parks. For a failed run it can ask for a
+   [reads it](queue-active.md) and stops, waits or parks (`run_turns` passes `preempt=True`). For a failed run it can ask for a
    [rerun of lost CI](queue-active.md#lost-ci), and it can [refresh](queue-active.md#the-refresh)
    the branch, [mark](queue-active.md#the-mark) it or [merge](queue-active.md#the-merge) it. The
    rehearsal does not wait between the reads after a refresh. A merge clears `base_head`, so a
@@ -189,3 +191,27 @@ request and a failed clear of a mark add no record. They are only logged, whatev
 An adapter adds its own codes of this kind in `TurnRules.stop_codes`, and gives
 `TurnRules.executor_login`. It raises `OperationRefused` with a code, and with
 `claim_error` when the claim is the cause. The command uses the default stop codes.
+
+## Multi-repository pass
+
+`merge_guard/queue_pass.py` runs one pass with `run_pass(repositories, store, *, now=..., clock=..., guard=None)`.
+Each `PassRepository(name, gate, queue_rules, turn_rules, sleep)` is wrapped with
+`CheckedOperations(gate, batching=turn_rules.batching != "off")`, plus `GuardedOperations` when `guard` is set.
+Order: (1) `store.locked()` (`AUTOMERGE_PASS_BUSY` if held); (2) guard check without `clock`, then `enter_pass`;
+(3) `candidates` in rotated order (errors set `error` to code, `PR_LIST_ERROR:<type>`, or `PR_LIST_FAILED`; a stop
+code sets `authority_integrity_failed` and stops listing further repositories; unread rows stay unchanged;
+`QueueStateError` propagates); (4) save if any listing was read; (5) if no stop, `rerun_base_row` for all listed
+repositories; (6) for each listed repository: stop check, guard check, halt with `BATCH_LISTING_UNREADABLE` before
+`prepare_row` (no turn, no text) when batching is not `off` or a row has a batch and `head_refs` is unreadable,
+else `prepare_row`; (7) for each prepared repository: stop check, guard check, `run_turns`, `repair_row`;
+(8) attach `batch_decision` when present, and with no stop in any repository run `flush_candidate_clears` and
+`publish` (with `active_reason` and `retain_published=turn.skipped`); (9) if any listing was read, set `last_pass`
+and save.
+An unhandled exception (such as an unknown batch-write outcome) exits without finishing or publishing, leaving
+state at the last save. With `--pass-file FILE` (instead of `--from`, `--listing`, `--answers`, and with unique
+`--repository` names), `queue_rehearsal` runs `run_pass` on a temporary copy of `--state` and
+prints `{"repositories": [...], "operations": {NAME: [...]}, "messages": [...], "before": STATE,
+"after": STATE}` (plus `"hold"` on `PassYield`). The file holds `{"ok": true, "repositories":
+{NAME: {"listing": ..., "answers": ...}}, "guard": [...]}` (`answers` and `guard` optional;
+per-repository `guard` keys are refused). Single-repository output is unchanged. No merge mode
+uses `run_pass` yet; wait metrics, decision line and hold publication follow in later changes.

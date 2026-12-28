@@ -21,6 +21,7 @@ from .queue_order import (
     PRIORITY_NORMAL,
     ListingFacts,
     effective_priorities,
+    record_ticket_turn,
     slot_order,
 )
 from .queue_parks import (
@@ -137,6 +138,15 @@ def _rank(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, number
                 return True
             numbers.remove(pr)
             continue
+        blocking = inspected.get("blocking_reason")
+        if isinstance(blocking, str) and blocking in turn.rules.stop_codes:
+            turn.record({"pr": pr, "outcome": "retained", "reason": blocking})
+            return True
+        if isinstance(inspected.get("renovate_hold"), (list, dict)):
+            if turn.record(failure_record(pr, TypeError("damaged hold"))):
+                return True
+            numbers.remove(pr)
+            continue
         # Before the state: a change to a draft and back must not end a park.
         if parked is not None and not parked_changed(parked, inspected):
             continue
@@ -204,7 +214,7 @@ def _election_facts(turn: RepositoryTurn, row: Mapping[str, Any], facts: Listing
 
 
 def elect_active(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int],
-                 pr: int, inspected: dict[str, Any]) -> None:
+                 pr: int, inspected: dict[str, Any], *, ticket_facts: ListingFacts | None = None) -> None:
     """Make ``pr`` the active pull request and count the slots that it takes."""
     turn.summary.setdefault("elected", []).append({"pr": pr, "tier": readiness(inspected)})
     row["active"] = {"pr": pr, "head": str(inspected.get("head_sha") or ""),
@@ -223,7 +233,10 @@ def elect_active(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts,
         row["normal_streak"] = row.get("normal_streak", 0) + 1
     elif priority == PRIORITY_LOW:
         row["normal_streak"] = 0
-    turn.election = Election(inspected, agent_slot, normal_slot)
+    source = ticket_facts or facts
+    allowed = [n for n in numbers if n in source.recovery] if turn.recovery_only else numbers
+    before_ticket = record_ticket_turn(row, source, allowed, [pr])
+    turn.election = Election(inspected, agent_slot, normal_slot, before_ticket)
 
 
 def select_candidate(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int], *,
@@ -270,6 +283,6 @@ def elect_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, nu
     if stop:
         return True
     if pr is not None and inspected is not None:
-        elect_active(turn, row, election_facts, numbers, pr, inspected)
+        elect_active(turn, row, election_facts, numbers, pr, inspected, ticket_facts=facts)
     save()
     return False
