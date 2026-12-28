@@ -29,7 +29,7 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      - uses: mikomiel/merge-guard@584351e58a32f9f576f412e82aa8268379522563  # v0.11.0: malformed answers of GitHub end in a documented refusal
+      - uses: mikomiel/merge-guard@9d474725e7ae5af4f90868de7e9c33be24eaaae9  # v0.22.0: clean-refresh proof and queue rehearsal engine
         with:
           mode: review
           token: ${{ github.token }}
