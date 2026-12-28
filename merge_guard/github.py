@@ -8,12 +8,16 @@ requests, its refusal codes and its postconditions are the ones the engine had.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
+import tempfile
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from . import git_proof
 from . import policy as mg
 from .forge import ApiError, MergeLanded
 
@@ -167,6 +171,99 @@ class GitHub:
     def base_changed_at(self, number: int) -> str | None:
         return mg.newest_base_change(self.pages(f"issues/{number}/events"), "event",
                                      BASE_CHANGE_EVENTS)
+
+    def _git_token(self) -> str | None:
+        token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+        if token is None:
+            completed = _gh(["gh", "auth", "token", "--hostname", "github.com"])
+            if completed.returncode != 0:
+                return None
+            token = completed.stdout.rstrip("\r\n")
+        if not token or any(ch in token for ch in ("\r", "\n", "\0")):
+            return None
+        return token
+
+    def prove_clean_refresh(self, reviewed_base: str, reviewed_head: str,
+                            base: str, head: str) -> bool:
+        """Prove a clean base-branch merge using a temporary blobless bare repository.
+
+        Fails closed returning False on invalid SHAs, missing or invalid auth,
+        any git error, timeout, or unexpected exception.
+        """
+        if not all(mg.valid_sha(sha) for sha in (reviewed_base, reviewed_head, base, head)):
+            return False
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", self.policy.repository):
+            return False
+        try:
+            token = self._git_token()
+            if token is None:
+                return False
+            inherited = {
+                key: value
+                for key, value in os.environ.items()
+                if not key.startswith("GIT_") and key not in ("GH_TOKEN", "GITHUB_TOKEN")
+            }
+            init_env = {
+                **inherited,
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_CONFIG_GLOBAL": os.devnull,
+                "GIT_TERMINAL_PROMPT": "0",
+            }
+            refspecs = (f"+{base}:refs/refresh/base", f"+{head}:refs/refresh/head")
+            url = f"https://github.com/{self.policy.repository}.git"
+            with tempfile.TemporaryDirectory(prefix="merge-guard-proof-") as tmpdir:
+                root = Path(tmpdir)
+                repo = root / "repo.git"
+                init = subprocess.run(
+                    ["git", "-c", f"core.hooksPath={os.devnull}",
+                     "init", "--bare", "--object-format=sha1", str(repo)],
+                    capture_output=True, timeout=git_proof.GIT_TIMEOUT_SECONDS,
+                    check=False, env=init_env,
+                )
+                if init.returncode != 0:
+                    return False
+                askpass = root / "askpass.sh"
+                askpass.write_text(
+                    "#!/bin/sh\n"
+                    'case "$1" in\n'
+                    "  *Username*) printf '%s\\n' 'x-access-token' ;;\n"
+                    '  *Password*) printf \'%s\\n\' "$MERGE_GUARD_GIT_TOKEN" ;;\n'
+                    "  *) exit 1 ;;\n"
+                    "esac\n",
+                    encoding="utf-8",
+                )
+                askpass.chmod(0o700)
+                fetch_env = {
+                    **init_env,
+                    "GIT_ALLOW_PROTOCOL": "https",
+                    "GIT_ASKPASS": str(askpass),
+                    "MERGE_GUARD_GIT_TOKEN": token,
+                }
+                fetch = subprocess.run(
+                    ["git", "-C", str(repo),
+                     "-c", "http.followRedirects=false",
+                     "-c", f"core.hooksPath={os.devnull}",
+                     "-c", "fetch.fsckObjects=true",
+                     "fetch",
+                     "--filter=blob:none",
+                     "--no-tags",
+                     "--no-write-fetch-head",
+                     "--no-auto-maintenance",
+                     url, *refspecs],
+                    capture_output=True, timeout=git_proof.GIT_TIMEOUT_SECONDS,
+                    check=False, env=fetch_env,
+                )
+                if fetch.returncode != 0:
+                    return False
+                return git_proof.is_clean_refresh(
+                    repo,
+                    reviewed_base=reviewed_base,
+                    reviewed_head=reviewed_head,
+                    base=base,
+                    head=head,
+                )
+        except Exception:  # noqa: BLE001 - fail closed on any git proof error
+            return False
 
     def check_runs(self, sha: str) -> list[dict[str, Any]]:
         if not mg.valid_sha(sha):

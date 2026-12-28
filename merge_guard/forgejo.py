@@ -405,6 +405,11 @@ class Forgejo:
         """
         raise ApiError("review_edit_state_unusable")
 
+    def prove_clean_refresh(self, reviewed_base: str, reviewed_head: str,
+                            base: str, head: str) -> bool:
+        """Clean refresh is unsupported on Forgejo in this release: fail closed."""
+        return False
+
     def base_changed_at(self, number: int) -> str | None:
         """From the timeline, which one answer or its pages must prove complete.
 

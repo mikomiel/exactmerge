@@ -26,10 +26,11 @@ exit status.
 
 ## Review verdict
 
-A status `success` is not in this table.
+Ordinary `approved_at_head` is not in this table.
 
 | Code | Where | Cause | Next action |
 | --- | --- | --- | --- |
+| `approved_clean_refresh` | Status `success` | The new head only merges the base branch into an earlier unedited approval from the configured reviewer, proven from git commits | None. The new head still needs its own green CI runs |
 | `changes_requested` | Status `failure` | The latest decisive review of the reviewer or of a maintainer requests changes | Fix the change, then get a new approval from the same person, or dismiss that review |
 | `current_head_approval_required` | Status `pending` | No counted approval is at this head. An approval of an earlier head does not count | Request a review of this head from the configured reviewer. See [troubleshooting](troubleshooting.md#the-gate-says-pending-and-the-review-looks-approved) |
 | `approval_before_base_change` | Status `pending` | The base branch of the pull request changed after the approval, so the approval was for another diff | Review the diff against the new base, then submit a new approval. See [what an approval proves](trusted-relay.md#what-an-approval-proves) |
@@ -150,9 +151,11 @@ cannot be read or is not TOML gives the error text in place of the codes
 | `policy_reviewer_id_invalid` | `reviewer_id` is not a positive integer | Use the numeric user ID |
 | `policy_required_checks_invalid` | `required_checks` is not a list of job names, or is empty | Name at least one job |
 | `policy_ordinary_paths_invalid` | An `ordinary` entry has an unsupported form | See [the policy schema](cli.md#policy-schema) |
-| `policy_dependency_exemption_invalid`, `policy_carry_unchanged_diff_invalid`, `policy_require_reviewed_head_invalid`, `policy_require_app_approval_invalid` | A switch is not `true` or `false` | Write a TOML boolean |
+| `policy_dependency_exemption_invalid`, `policy_carry_unchanged_diff_invalid`, `policy_require_reviewed_head_invalid`, `policy_require_app_approval_invalid`, `policy_allow_clean_refresh_invalid` | A switch is not `true` or `false` | Write a TOML boolean |
 | `policy_reviewed_head_requires_carry_off` | `require_reviewed_head` is on and `carry_unchanged_diff` is `true` | Set `carry_unchanged_diff = false` |
 | `policy_reviewed_head_forge_unsupported` | `require_reviewed_head` is on for Forgejo | Turn it off for that policy |
+| `policy_clean_refresh_requires_reviewed_head` | `allow_clean_refresh` is on without `require_reviewed_head = true` | Set `require_reviewed_head = true` (with `carry_unchanged_diff = false`) |
+| `policy_clean_refresh_forge_unsupported` | `allow_clean_refresh` is on for Forgejo | Turn it off for that policy |
 | `policy_merge_method_invalid` | `merge_method` is not `"squash"` or `"merge"` | Correct the value, or remove the key |
 | `policy_merge_method_requires_carry_off` | `merge_method` is `"merge"` and `carry_unchanged_diff` is `true` | Set `carry_unchanged_diff = false` |
 | `policy_merge_method_requires_reviewed_head` | `merge_method` is `"merge"` on GitHub and `require_reviewed_head` is not `true` | Set `require_reviewed_head = true`, or use `"squash"` |
