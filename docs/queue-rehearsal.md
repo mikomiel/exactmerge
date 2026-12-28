@@ -208,5 +208,10 @@ else `prepare_row`; (7) for each prepared repository: stop check, guard check, `
 `publish` (with `active_reason` and `retain_published=turn.skipped`); (9) if any listing was read, set `last_pass`
 and save.
 An unhandled exception (such as an unknown batch-write outcome) exits without finishing or publishing, leaving
-state at the last save. `run_pass` is a library entry point; no merge mode uses it yet. Multi-repository
-rehearsal CLI, wait metrics, decision line and hold publication follow in later changes.
+state at the last save. With `--pass-file FILE` (instead of `--from`, `--listing`, `--answers`, and with unique
+`--repository` names), `queue_rehearsal` runs `run_pass` on a temporary copy of `--state` and
+prints `{"repositories": [...], "operations": {NAME: [...]}, "messages": [...], "before": STATE,
+"after": STATE}` (plus `"hold"` on `PassYield`). The file holds `{"ok": true, "repositories":
+{NAME: {"listing": ..., "answers": ...}}, "guard": [...]}` (`answers` and `guard` optional;
+per-repository `guard` keys are refused). Single-repository output is unchanged. No merge mode
+uses `run_pass` yet; wait metrics, decision line and hold publication follow in later changes.
