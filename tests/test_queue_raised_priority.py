@@ -48,7 +48,8 @@ def _batch_open(_, prs, base):
 
 
 def _gate(extra):
-    return SimpleNamespace(**{**dict.fromkeys(_OPERATIONS, pytest.fail), **extra})
+    return SimpleNamespace(**{**dict.fromkeys(_OPERATIONS, pytest.fail),
+                              "batch_merge": pytest.fail, "batch_abort": pytest.fail, **extra})
 
 
 def _run_loop(numbers, reads, *, raised=None, row=None, priorities=None, now=10000):
@@ -278,7 +279,7 @@ def test_temporary_promotion_uses_listing_priority_for_ticket_streak():
         "ticket-and-high", "ticket-and-low", "high-and-low"])
 def test_opened_batch_counts_as_one_ticket_turn(group, raised, labels, start, expected):
     facts, row, saved = _facts([1, 2, 3], raised=raised, labels=labels), {"active": None, "parked": {}, **start}, []
-    gate = _gate({"batch_open": _batch_open, "batch_merge": pytest.fail, "batch_abort": pytest.fail})
+    gate = _gate({"batch_open": _batch_open})
     turn = RepositoryTurn("example", CheckedOperations(gate, batching=True), lambda: 100,
                           TurnRules(EvidenceRules(False), batching="coalesce"), queued=[1, 2, 3])
     assert not qc._open(turn, row, facts, [1, 2, 3], list(group), BASE, open_prs=frozenset([1, 2, 3]),
@@ -325,9 +326,9 @@ def test_opened_batch_replaces_same_round_election_ticket_streak(raised, group, 
 
 
 def test_preemption_election_then_before_mark_batch_counts_once():
-    reads = {1: {**READY, "review_state": "not_approved"}, 2: READY, 3: READY, 4: READY}
-    facts = _facts([1, 2, 3, 4], raised={"2": "ticket", "3": "ticket"})
-    gate = _gate({"inspect": lambda _, pr: reads[pr], "inspect_batch_candidate": lambda _, pr: reads[pr], "batch_open": _batch_open})
+    reads = {1: {**READY, "review_state": "not_approved"}, 2: READY, 3: READY, 4: {**READY, "refresh_first": True}}
+    facts, gate = _facts([1, 2, 3, 4], raised={"2": "ticket", "3": "ticket"}), _gate(
+        {"inspect": lambda _, pr: reads[pr], "inspect_batch_candidate": lambda _, pr: reads[pr], "batch_open": _batch_open})
     row = {"active": {"pr": 1, "head": HEAD, "base": BASE, "run": [None, None], "wait_since": 9999}, "parked": {}}
     turn = RepositoryTurn("example", CheckedOperations(gate, batching=True), lambda: 10000,
                           TurnRules(EvidenceRules(True), batching="coalesce"), queued=[1, 2, 3, 4], base_head=BASE, priorities={2: HIGH})

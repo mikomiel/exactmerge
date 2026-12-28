@@ -30,7 +30,12 @@ from .queue_batch import (
 )
 from .queue_evidence import TERMINAL_FAILURE_CONCLUSIONS, mark_needed, refresh_eligible
 from .queue_holds import queue_candidate_clear
-from .queue_order import PRIORITY_HIGH, ListingFacts, record_ticket_turn, restore_ticket_streak
+from .queue_order import (
+    PRIORITY_HIGH,
+    ListingFacts,
+    record_ticket_turn,
+    restore_ticket_streak,
+)
 from .queue_parks import CLAIM_ERROR_CODES, park_record
 from .queue_scan import (
     SCAN_READS,

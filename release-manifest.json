@@ -68,8 +68,8 @@
       "bytes": 21278
     },
     "merge_guard/queue_coalesce.py": {
-      "sha256": "2f1d7c1cc810fcc6dfdeb84ba81d90f17caaab431662da80f626bb5f723b3992",
-      "bytes": 30362
+      "sha256": "bdfd792b4828dcaededb7daa5a017beb2b89e39f021ffc412382f242f5bfbf7b",
+      "bytes": 30383
     },
     "merge_guard/queue_evidence.py": {
       "sha256": "5f7d25108b593306bceeaf6b42a7d1dbbac65ca2acd97aad533d533c0d695ed4",
