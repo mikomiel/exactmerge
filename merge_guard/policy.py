@@ -98,6 +98,7 @@ class Policy:
     request_sender_id: int | None = None
     require_app_approval: bool = False
     merge_method: str = "squash"
+    allow_clean_refresh: bool = False
 
 
 #: Every field the schema accepts. An unknown field is a refusal, not a warning:
@@ -109,6 +110,7 @@ KNOWN_FIELDS: dict[str, frozenset[str]] = {
         "reviewer_id", "reviewer_login", "reviewer_type", "required_checks",
         "gate_context", "review_workflow", "merge_workflow", "carry_unchanged_diff",
         "require_reviewed_head", "request_sender_id", "require_app_approval",
+        "allow_clean_refresh",
     }),
     "paths": frozenset({"ordinary", "dependency_update_exemption"}),
 }
@@ -139,6 +141,7 @@ def load_policy(data: Any) -> Policy:
         merge_workflow = review.get("merge_workflow", "merge-guard-merge.yml")
         carry = review.get("carry_unchanged_diff", False)
         reviewed_head = review.get("require_reviewed_head", False)
+        allow_clean_refresh = review.get("allow_clean_refresh", False)
     except (KeyError, TypeError, AttributeError) as exc:
         raise Unusable(f"policy_missing_field: {exc}") from exc
     if not isinstance(repository, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
@@ -173,6 +176,10 @@ def load_policy(data: Any) -> Policy:
         # The line names exactly one head, so this policy cannot also ask for
         # reuse on another. Goes away with the key (#48).
         raise Unusable("policy_reviewed_head_requires_carry_off")
+    if type(allow_clean_refresh) is not bool:
+        raise Unusable("policy_allow_clean_refresh_invalid")
+    if allow_clean_refresh and not reviewed_head:
+        raise Unusable("policy_clean_refresh_requires_reviewed_head")
     if merge_method not in MERGE_METHODS:
         raise Unusable("policy_merge_method_invalid")
     if merge_method == "merge" and carry:
@@ -197,7 +204,7 @@ def load_policy(data: Any) -> Policy:
     return Policy(repository, base_branch, reviewer_id, reviewer_login, reviewer_type,
                   tuple(checks), gate, tuple(ordinary), exemption,
                   review_workflow, merge_workflow, carry, forge, reviewed_head, sender, app_only,
-                  merge_method)
+                  merge_method, allow_clean_refresh)
 
 
 def require_forge(policy: Policy, named: str | None = None) -> Policy:
@@ -218,6 +225,8 @@ def require_forge(policy: Policy, named: str | None = None) -> Policy:
     if policy.forge is not None and named is not None and named != policy.forge:
         raise Unusable("policy_forge_conflict")
     forge = policy.forge or named
+    if policy.allow_clean_refresh and forge == "forgejo":
+        raise Unusable("policy_clean_refresh_forge_unsupported")
     if policy.require_reviewed_head and forge == "forgejo":
         raise Unusable("policy_reviewed_head_forge_unsupported")
     # A merge commit on GitHub needs the reviewed-head rule, so it waits for the forge too.
@@ -333,6 +342,85 @@ def _review_reviewed_head_code(item: dict[str, Any], head: str) -> str | None:
     if state["last_edited_at"] is not None:
         return "reviewed_head_edited"
     return reviewed_head_code(state["body"], head)
+
+
+_REVIEW_MARKERS = re.compile(
+    r"\A<!-- github-review:([0-9a-f]{40}) -->\n"
+    r"<!-- github-review-base:([0-9a-f]{40}) -->\n"
+)
+CLEAN_REFRESH_VERDICTS = frozenset({
+    ("pending", "current_head_approval_required"),
+    ("pending", "reviewed_head_mismatch"),
+})
+
+
+def review_markers(body: str) -> tuple[str, str] | None:
+    """``(reviewed_head, reviewed_base)`` from the header marker lines of ``body``, or None."""
+    match = _REVIEW_MARKERS.match(body)
+    return (match.group(1), match.group(2)) if match is not None else None
+
+
+def clean_refresh_candidate(reviews: Any, head: str, author: str, maintainers: Any,
+                            policy: Policy) -> dict[str, Any] | None:
+    """The configured reviewer's latest approval eligible for a clean-refresh proof.
+
+    Only applies when ``policy.allow_clean_refresh`` is on. Never selects a
+    maintainer approval or the author, and returns None when any trusted review
+    requests changes or a newer trusted review is ``DISMISSED``. Does not reject
+    ``commit_id == head`` because the forge can move an earlier approval's
+    ``commit_id`` onto the refreshed head; :func:`clean_refresh_target` checks
+    the unedited header markers against ``head`` instead.
+    """
+    if not policy.allow_clean_refresh:
+        return None
+    if not valid_sha(head) or not isinstance(reviews, list) or not author:
+        raise Unusable("invalid_review_snapshot")
+    if not isinstance(maintainers, (set, frozenset)):
+        raise Unusable("invalid_maintainer_set")
+    latest = _latest_decisive(reviews, author, maintainers, policy)
+    if any(item["state"] == "CHANGES_REQUESTED" for item in latest.values()):
+        return None
+    candidate = next(
+        (item for item in latest.values() if is_configured_reviewer(item["user"], policy)),
+        None,
+    )
+    if candidate is None or candidate["state"] != "APPROVED" or not valid_sha(candidate["commit_id"]):
+        return None
+    if any(item["state"] == "DISMISSED" and item["id"] > candidate["id"]
+           for item in latest.values()):
+        return None
+    return candidate
+
+
+def clean_refresh_target(candidate: dict[str, Any], base_changed_at: str | None, *,
+                         head: str) -> tuple[str, str] | None:
+    """``(reviewed_base, reviewed_head)`` for a candidate approval, or None.
+
+    Requires an attached, unedited GraphQL ``edit_state`` whose body starts with
+    ``<!-- github-review:<reviewed_head> -->\\n<!-- github-review-base:<reviewed_base> -->\\n``
+    (with ``reviewed_head != head``) and ends with ``Reviewed-Head: <reviewed_head>``.
+    Never relies on mutable ``candidate["commit_id"]``. Refuses an approval
+    submitted at or before ``base_changed_at``.
+    """
+    state = candidate.get("edit_state")
+    if not edit_state_usable(state):
+        raise Unusable("review_edit_state_unusable")
+    if state["last_edited_at"] is not None:
+        return None
+    submitted = _timestamp(candidate.get("submitted_at"), "invalid_review_submitted_at")
+    if base_changed_at is not None:
+        base_changed = _timestamp(base_changed_at, "base_change_unusable")
+        if submitted <= base_changed:
+            return None
+    markers = review_markers(state["body"])
+    if markers is None:
+        return None
+    reviewed_head, reviewed_base = markers
+    if reviewed_head == head:
+        return None
+    if reviewed_head_code(state["body"], reviewed_head) is not None:
+        return None
+    return reviewed_base, reviewed_head
 
 
 def _latest_decisive(reviews: list[Any], author: str, maintainers: Any,
@@ -759,10 +847,11 @@ def _comparison_head_commit_time(comparison: Any, head: str) -> str:
 
 def merge_decision(pr: Any, reviews: Any, runs: Any, statuses: Any, comparison: Any,
                    maintainers: Any, policy: Policy,
-                   base_changed_at: str | None = None) -> tuple[bool, str]:
+                   base_changed_at: str | None = None,
+                   clean_refresh_proven: bool = False) -> tuple[bool, str]:
     """Whether the gate merges this pull request, and the first reason if it does not."""
     code = next(merge_blockers(pr, reviews, runs, statuses, comparison, maintainers, policy,
-                               base_changed_at), None)
+                               base_changed_at, clean_refresh_proven), None)
     if code is not None:
         return False, code
     paths = changed_paths(comparison, pr.get("changed_files"), pr["base"]["sha"])
@@ -771,7 +860,8 @@ def merge_decision(pr: Any, reviews: Any, runs: Any, statuses: Any, comparison: 
 
 def merge_blockers(pr: Any, reviews: Any, runs: Any, statuses: Any, comparison: Any,
                    maintainers: Any, policy: Policy,
-                   base_changed_at: str | None = None) -> Iterator[str]:
+                   base_changed_at: str | None = None,
+                   clean_refresh_proven: bool = False) -> Iterator[str]:
     """Each reason why the gate refuses this pull request, in the order of the decision.
 
     The first one is the decision, and nothing after it is computed until the
@@ -795,7 +885,7 @@ def merge_blockers(pr: Any, reviews: Any, runs: Any, statuses: Any, comparison: 
     if not mergeable or state != "clean":
         yield "mergeability_not_clean"
     yield from _until_unusable(_review_blockers(
-        pr, reviews, comparison, maintainers, policy, base_changed_at))
+        pr, reviews, comparison, maintainers, policy, base_changed_at, clean_refresh_proven))
     # Nothing is left of them here when a blocked head already named them.
     yield from checks
     # A deleted or unnamed head repository counts as another repository.
@@ -817,11 +907,15 @@ def _until_unusable(codes: Iterator[str]) -> Iterator[str]:
 
 
 def _review_blockers(pr: Any, reviews: Any, comparison: Any, maintainers: Any, policy: Policy,
-                     base_changed_at: str | None) -> Iterator[str]:
+                     base_changed_at: str | None,
+                     clean_refresh_proven: bool = False) -> Iterator[str]:
     head, author = pr["head"]["sha"], pr["user"]["login"]
     head_committed_at = _comparison_head_commit_time(comparison, head)
     state, reason = review_verdict(reviews, head, author, maintainers, policy,
                                    head_committed_at, base_changed_at)
+    if (clean_refresh_proven and policy.allow_clean_refresh
+            and (state, reason) in CLEAN_REFRESH_VERDICTS):
+        return
     if state != "success":
         yield reason
     # Even when a maintainer can approve, unattended merges require
