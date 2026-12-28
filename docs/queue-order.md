@@ -78,12 +78,12 @@ A slot gives a waiting group a turn. The counts are in the [queue state](queue-s
 - After 3 selections that are not Renovate (`agent_streak`), Renovate comes first inside
   each priority. Before that it comes after the others of its priority.
 - After 5 normal selections (`normal_streak`), low comes before normal.
-- After 3 ticket selections in a row (`ticket_streak`), ticket comes after normal.
-  `record_ticket_turn` clears `ticket_streak` for a turn with a normal pull request and
-  increments it by 1 for a ticket turn only while a normal pull request that is not held,
-  a draft or parked waits. `restore_ticket_streak` restores a saved count, and a missing
-  or damaged `ticket_streak` counts as 0. Caller wiring in election, active park
-  give-back and batch open follows in Part 2.
+- After 3 ticket selections in a row (`ticket_streak`), ticket comes after normal. A turn
+  with a normal pull request clears `ticket_streak`. A ticket turn adds 1 only while a
+  normal pull request that is not held, a draft or parked waits. An opened
+  [batch](queue-batch.md#the-open) counts as one turn across its members. A park in the
+  round of the election restores `ticket_streak` to its value before that election. A
+  missing or damaged `ticket_streak` counts as 0.
 
 ## Pressure
 
