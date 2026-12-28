@@ -39,6 +39,7 @@ from .queue_order import (
     PRIORITY_NORMAL,
     RENOVATE_HOLD_LABELS,
     ListingFacts,
+    restore_ticket_streak,
 )
 from .queue_parks import (
     CLAIM_ERROR_CODES,
@@ -309,10 +310,13 @@ def _update(active: dict[str, Any], inspected: Mapping[str, Any], now: Callable[
 
 def _give_slots_back(turn: RepositoryTurn, row: dict[str, Any]) -> None:
     """A park in the pass of the election returns the slots that it took."""
-    if turn.election is not None and turn.election.agent_slot:
+    if turn.election is None:
+        return
+    if turn.election.agent_slot:
         row["agent_streak"] -= 1
-    if turn.election is not None and turn.election.normal_slot:
+    if turn.election.normal_slot:
         row["normal_streak"] -= 1
+    restore_ticket_streak(row, turn.election.ticket_streak)
 
 
 def _release(turn: RepositoryTurn, row: dict[str, Any], numbers: list[int], record: dict[str, Any],

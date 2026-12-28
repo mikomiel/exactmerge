@@ -84,6 +84,7 @@ class Election:
     inspected: Mapping[str, Any]
     agent_slot: bool
     normal_slot: bool
+    ticket_streak: int | None = None
 
 
 @dataclass

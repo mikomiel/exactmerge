@@ -89,7 +89,7 @@ def run_turns(
                 clear_candidate(turn, kept["pr"], kept_read)
             election_facts = _election_facts(turn, row, facts, numbers) or replace(
                 facts, priorities=facts.priorities | turn.priorities)
-            elect_active(turn, row, election_facts, numbers, pr, inspected)
+            elect_active(turn, row, election_facts, numbers, pr, inspected, ticket_facts=facts)
             save()
         elif row["active"] is None:
             if elect_row(turn, row, facts, numbers, open_prs=open_prs, save=save):
