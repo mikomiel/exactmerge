@@ -151,11 +151,13 @@ class Silence:
         if self.seconds >= MAX_SILENCE_SECONDS:
             raise ApiError("forge_read_time_exhausted")
         started = time.perf_counter()
+        proof_before = self.proof_seconds
         try:
             return call(*args, **kwargs)
         except ApiError as exc:
             if exc.error_class in ("timeout", "no_status"):
-                self.seconds += time.perf_counter() - started
+                proof_elapsed = self.proof_seconds - proof_before
+                self.seconds += max(0.0, (time.perf_counter() - started) - proof_elapsed)
             raise
 
 
@@ -214,6 +216,8 @@ def _clean_refresh_proven(
         reviews, pr["head"]["sha"], pr["user"]["login"], maintainers, policy)
     if candidate is None:
         return False
+    if silence is not None and silence.proof_seconds >= MAX_CLEAN_REFRESH_SECONDS:
+        return False
     attached = candidate
     if "edit_state" not in attached:
         states = api.review_edit_state(pr["number"])
@@ -229,8 +233,6 @@ def _clean_refresh_proven(
         base_changed_at = api.base_changed_at(pr["number"])
     target = mg.clean_refresh_target(attached, base_changed_at, head=head)
     if target is None:
-        return False
-    if silence is not None and silence.seconds + silence.proof_seconds >= MAX_CLEAN_REFRESH_SECONDS:
         return False
     base_sha = pr["base"]["sha"]
     if api.branch_head(policy.base_branch) != base_sha:
@@ -538,8 +540,7 @@ def _evidence(api: Forge, current: dict[str, Any], policy: mg.Policy,
             maintainers, policy, base_changed_at)
 
 
-def _refresh_for_evidence(api: Forge, evidence: tuple[Any, ...],
-                          silence: Silence | None = None) -> bool:
+def _refresh_still_allowed(evidence: tuple[Any, ...]) -> bool:
     current, reviews, _runs, _statuses, comparison, maintainers, policy, base_changed_at = evidence
     if not policy.allow_clean_refresh or current.get("draft"):
         return False
@@ -548,20 +549,40 @@ def _refresh_for_evidence(api: Forge, evidence: tuple[Any, ...],
         head_committed_at = mg._comparison_head_commit_time(comparison, head)
     except mg.Unusable:
         return False
-    if mg.review_verdict(reviews, head, author, maintainers, policy,
-                         head_committed_at, base_changed_at) not in mg.CLEAN_REFRESH_VERDICTS:
+    return mg.review_verdict(
+        reviews, head, author, maintainers, policy, head_committed_at, base_changed_at
+    ) in mg.CLEAN_REFRESH_VERDICTS
+
+
+def _refresh_for_evidence(api: Forge, evidence: tuple[Any, ...],
+                          silence: Silence | None = None) -> bool:
+    if not _refresh_still_allowed(evidence):
         return False
+    current, reviews, _runs, _statuses, _comparison, maintainers, policy, base_changed_at = evidence
+    head, author = current["head"]["sha"], current["user"]["login"]
     approved = bool(mg.approvals_at_head(reviews, head, author, maintainers, policy))
     return _clean_refresh_proven(api, current, reviews, maintainers, policy,
                                  base_changed_read=approved, base_changed_at=base_changed_at,
                                  silence=silence)
 
 
+def _evidence_with_refresh(api: Forge, current: dict[str, Any], policy: mg.Policy,
+                           comparison: Any = None,
+                           silence: Silence | None = None) -> tuple[tuple[Any, ...], bool]:
+    evidence = _evidence(api, current, policy, comparison)
+    refresh = _refresh_for_evidence(api, evidence, silence=silence)
+    if refresh:
+        evidence = _evidence(api, current, policy, None)
+        if (api.branch_head(policy.base_branch) != current["base"]["sha"]
+                or not _refresh_still_allowed(evidence)):
+            refresh = False
+    return evidence, refresh
+
+
 def _decide_with_refresh(api: Forge, current: dict[str, Any], policy: mg.Policy,
                          comparison: Any = None,
                          silence: Silence | None = None) -> tuple[bool, str, bool]:
-    evidence = _evidence(api, current, policy, comparison)
-    refresh = _refresh_for_evidence(api, evidence, silence=silence)
+    evidence, refresh = _evidence_with_refresh(api, current, policy, comparison, silence=silence)
     eligible, reason = mg.merge_decision(*evidence, clean_refresh_proven=refresh)
     return eligible, reason, refresh
 
@@ -787,6 +808,15 @@ def run_merge(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, Any]
                     live_tip = queue.silence.read(api.branch_head, policy.base_branch)
                     if live_tip != current["base"]["sha"]:
                         eligible, reason = False, "refs_changed"
+                    else:
+                        fresh_evidence = queue.silence.read(_evidence, api, current, policy, None)
+                        fresh_refresh = (
+                            _refresh_still_allowed(fresh_evidence)
+                            and queue.silence.read(api.branch_head, policy.base_branch)
+                            == current["base"]["sha"]
+                        )
+                        eligible, reason = mg.merge_decision(
+                            *fresh_evidence, clean_refresh_proven=fresh_refresh)
         except (ApiError, mg.Unusable) as exc:
             queue.unreadable(decision, exc)
             continue
@@ -964,9 +994,8 @@ def run_explain(api: Forge, policy: mg.Policy, number: int) -> dict[str, Any]:
     accepted = None
     for decision, current in queue.undecided():
         try:
-            evidence = queue.silence.read(_evidence, api, current, policy)
-            refresh = queue.silence.read(
-                _refresh_for_evidence, api, evidence, silence=queue.silence)
+            evidence, refresh = queue.silence.read(
+                _evidence_with_refresh, api, current, policy, silence=queue.silence)
         except (ApiError, mg.Unusable) as exc:
             queue.unreadable(decision, exc)
             continue

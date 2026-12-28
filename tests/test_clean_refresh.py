@@ -709,11 +709,11 @@ def test_clean_refresh_proof_budget_short_circuits_and_keeps_publishing(tmp_path
     ]
 
 
-def test_clean_refresh_skips_proof_when_forge_silence_exhausts_budget(tmp_path):
+def test_clean_refresh_proof_budget_short_circuits_before_proof_reads(tmp_path):
     data = _make_clean_refresh_repo(tmp_path)
     fake = _build_fake(data, base_changed_at=BEFORE_SUBMIT)
     silence = engine.Silence()
-    silence.seconds = engine.MAX_CLEAN_REFRESH_SECONDS
+    silence.proof_seconds = engine.MAX_CLEAN_REFRESH_SECONDS
 
     proven = engine._clean_refresh_proven(
         fake,
@@ -721,12 +721,160 @@ def test_clean_refresh_skips_proof_when_forge_silence_exhausts_budget(tmp_path):
         fake.reviews(1),
         set(),
         _policy(),
-        base_changed_read=True,
-        base_changed_at=BEFORE_SUBMIT,
+        base_changed_read=False,
+        base_changed_at=None,
         silence=silence,
     )
     assert proven is False
+    assert fake.edit_reads == []
+    assert fake.base_change_reads == []
     assert fake.proof_calls == []
+
+
+def test_clean_refresh_proof_duration_is_excluded_from_silence_seconds(tmp_path, monkeypatch):
+    data = _make_clean_refresh_repo(tmp_path)
+    repo = Path(data["repo"])
+    reviewed_base = str(data["reviewed_base"])
+    reviewed_head = str(data["reviewed_head"])
+    base = str(data["base"])
+    head1 = str(data["head"])
+    head2 = _commit(repo, {"README.md": "pr2\n"}, "pr2")
+    body = _review_body(reviewed_base, reviewed_head)
+
+    fake = GitFake(
+        repo,
+        [_pull(1, base, head1), _pull(2, base, head2)],
+        {1: [_review(1, reviewed_head)], 2: [_review(2, reviewed_head)]},
+        {
+            1: {1: {"body": body, "last_edited_at": None}},
+            2: {2: {"body": body, "last_edited_at": None}},
+        },
+        base_changed_at=BEFORE_SUBMIT,
+    )
+    clock = [0.0]
+    monkeypatch.setattr(engine.time, "perf_counter", lambda: clock[0])
+    real_prove = fake.prove_clean_refresh
+    real_branch_head = fake.branch_head
+    timed_out = [False]
+
+    def slow_prove(rb, rh, b, h):
+        assert real_prove(rb, rh, b, h) is True
+        clock[0] += 120.0
+        return True
+
+    def timeout_after_proof(branch):
+        # First branch_head call is before proof; second is after proof.
+        if len(fake.proof_calls) == 1 and not timed_out[0] and clock[0] >= 120.0:
+            timed_out[0] = True
+            clock[0] += 1.0
+            raise ApiError("github_api_failed", error_class="timeout")
+        return real_branch_head(branch)
+
+    monkeypatch.setattr(fake, "prove_clean_refresh", slow_prove)
+    monkeypatch.setattr(fake, "branch_head", timeout_after_proof)
+
+    silence = engine.Silence()
+    with pytest.raises(ApiError, match="github_api_failed"):
+        silence.read(
+            engine._deep_read, fake, 1, [head1], _policy(), None, set(), silence
+        )
+    assert silence.proof_seconds == 120.0
+    assert silence.seconds == 1.0
+
+    # Unrelated PR still runs cleanly instead of failing with forge_read_time_exhausted.
+    pr2 = silence.read(
+        engine._deep_read, fake, 2, [head2], _policy(), None, set(), silence
+    )
+    assert pr2 is not None
+    assert pr2["number"] == 2
+    assert len(fake.proof_calls) == 1
+
+
+@pytest.mark.parametrize("mode", ["decide", "explain", "batch", "merge"])
+def test_clean_refresh_rechecks_evidence_after_proof(tmp_path, monkeypatch, mode):
+    data = _make_clean_refresh_repo(tmp_path)
+    rule = _policy()
+    fake = _build_fake(data, base_changed_at=BEFORE_SUBMIT)
+    real_prove = fake.prove_clean_refresh
+    real_check_runs = fake.check_runs
+    red_arrived = [False]
+
+    def fail_check_during_proof(rb, rh, b, h):
+        assert real_prove(rb, rh, b, h) is True
+        if mode != "merge" or len(fake.proof_calls) == 2:
+            red_arrived[0] = True
+        return True
+
+    def dynamic_checks(sha):
+        if red_arrived[0]:
+            return [{
+                "id": 1, "name": "checks", "head_sha": sha, "status": "completed",
+                "conclusion": "failure", "app": {"id": mg.ACTIONS_APP_ID},
+            }]
+        return real_check_runs(sha)
+
+    monkeypatch.setattr(fake, "prove_clean_refresh", fail_check_during_proof)
+    monkeypatch.setattr(fake, "check_runs", dynamic_checks)
+
+    if mode == "decide":
+        eligible, reason, _refresh = engine._decide_with_refresh(fake, fake.prs[0], rule)
+        assert (eligible, reason) == (False, "required_check_not_success")
+    elif mode == "explain":
+        result = engine.run_explain(fake, rule, 1)
+        assert result["eligible"] is False
+        assert result["reason"] == "required_check_not_success"
+    elif mode == "batch":
+        result = engine.run_batch(fake, rule)
+        assert result["batch"] == []
+        assert result["left_out"][0]["reason"] == "required_check_not_success"
+    else:
+        decisions = engine.run_merge(fake, rule, apply=True)
+        assert decisions[0]["eligible"] is False
+        assert decisions[0]["merged"] is False
+        assert decisions[0]["reason"] == "required_check_not_success"
+        assert fake.merged == []
+
+
+def test_clean_refresh_final_merge_recheck_catches_red_check_after_decide(tmp_path, monkeypatch):
+    data = _make_clean_refresh_repo(tmp_path)
+    rule = _policy()
+    fake = _build_fake(data, base_changed_at=BEFORE_SUBMIT)
+    proof_count = [0]
+    post_proof_seen = [False]
+    red_arrived = [False]
+    real_prove = fake.prove_clean_refresh
+    real_pull = fake.pull
+    real_check_runs = fake.check_runs
+
+    def count_prove(rb, rh, b, h):
+        proof_count[0] += 1
+        return real_prove(rb, rh, b, h)
+
+    def flip_check_before_merge(number):
+        if proof_count[0] == 2:
+            if not post_proof_seen[0]:
+                post_proof_seen[0] = True
+            else:
+                red_arrived[0] = True
+        return real_pull(number)
+
+    def dynamic_checks(sha):
+        if red_arrived[0]:
+            return [{
+                "id": 1, "name": "checks", "head_sha": sha, "status": "completed",
+                "conclusion": "failure", "app": {"id": mg.ACTIONS_APP_ID},
+            }]
+        return real_check_runs(sha)
+
+    monkeypatch.setattr(fake, "prove_clean_refresh", count_prove)
+    monkeypatch.setattr(fake, "pull", flip_check_before_merge)
+    monkeypatch.setattr(fake, "check_runs", dynamic_checks)
+
+    decisions = engine.run_merge(fake, rule, apply=True)
+    assert decisions[0]["eligible"] is False
+    assert decisions[0]["merged"] is False
+    assert decisions[0]["reason"] == "required_check_not_success"
+    assert fake.merged == []
 
 
 @pytest.mark.parametrize("mutation", [

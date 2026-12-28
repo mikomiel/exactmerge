@@ -715,12 +715,13 @@ When proven, the review verdict is `("success", "approved_clean_refresh")`. Exac
 CI checks, `additional_check_not_green`, `pull_request_from_fork`, and sensitive-path
 checks still run unchanged.
 
-One run shares a wall-clock clean-refresh proof budget
-(`MAX_CLEAN_REFRESH_SECONDS`, 120 seconds) with the forge silence budget. Elapsed
-time spent in `prove_clean_refresh` is accumulated in `Silence.proof_seconds`;
-once `Silence.seconds + Silence.proof_seconds` reaches that limit, remaining
-proofs in the run return `False` without calling git so pending statuses still
-publish within the workflow timeout.
+One run enforces a separate wall-clock clean-refresh proof budget
+(`MAX_CLEAN_REFRESH_SECONDS`, 120 seconds) tracked in `Silence.proof_seconds`
+independently of `Silence.seconds`. Once `Silence.proof_seconds` reaches that
+limit, remaining clean-refresh candidates return `False` before proof-only API
+reads (`review_edit_state`, `base_changed_at`, or git fetch) so pending statuses
+still publish within the workflow timeout, and git proof duration is never
+charged to `Silence.seconds`.
 
 | Code | Where | Meaning |
 | --- | --- | --- |
