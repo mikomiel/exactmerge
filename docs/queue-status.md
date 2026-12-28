@@ -20,8 +20,8 @@ queue=STATE reason=REASON owner=OWNER pos=N
 | `done` | `-` | `-` | `-` | it left the queue |
 
 `queue_status.py` has the fixed texts of the last two rows as `QUEUE_HELD` and
-`QUEUE_DONE`. No step of the [rehearsal](queue-rehearsal.md) gives `held` or an eligible
-reason yet.
+`QUEUE_DONE`. Only a multi-repository pass of the [rehearsal](queue-rehearsal.md#multi-repository-pass)
+with `waiting_reasons` gives `held`; no step gives an eligible reason yet.
 
 A consent that was given for another head shows the reason `renovate_consent_stale`. The
 text then ends with `consented=SHA hold=LABEL`.

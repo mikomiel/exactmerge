@@ -233,6 +233,12 @@ def _rehearse_pass(args: argparse.Namespace, state: dict[str, Any], before: dict
             raise AnswerUnusable
         gates[name] = RecordedGate(answers, listing)
     guard_answers = _validate_answers({"ok": True, "guard": data["guard"]})["guard"] if "guard" in data else None
+    waiting = data.get("waiting_reasons")
+    if waiting is not None and not (isinstance(waiting, list) and all(isinstance(r, str) for r in waiting)):
+        raise AnswerUnusable
+    hold_id = data.get("hold_id")
+    if hold_id is not None and not isinstance(hold_id, str):
+        raise AnswerUnusable
     now = time.time if args.now is None else lambda: args.now
     qrules = QueueRules(args.operator, recovery_label=args.recovery_label)
     trules = TurnRules(EvidenceRules(args.marks_candidates), executor_login=args.executor, batching=args.batching)
@@ -247,7 +253,8 @@ def _rehearse_pass(args: argparse.Namespace, state: dict[str, Any], before: dict
             write_private(store.path, encoded_state(state, args.repository))
         with _captured_log() as messages:
             try:
-                summaries = run_pass(repos, store, now=now, clock=now, guard=guard)
+                summaries = run_pass(repos, store, now=now, clock=now, guard=guard,
+                                     waiting_reasons=waiting, hold_id=hold_id)
             except PassYield as hold:
                 summaries, hold_info = [], {"reason": hold.reason, "detail": hold.detail}
         after = store.read()
