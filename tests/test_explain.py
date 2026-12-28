@@ -303,7 +303,7 @@ def test_merge_and_batch_print_no_names(mode):
 
 def test_every_documented_code_comes_out_with_its_cause_and_next_action(monkeypatch):
     listed = sorted(_table_codes())
-    monkeypatch.setattr(runner.mg, "merge_blockers", lambda *evidence: iter(listed))
+    monkeypatch.setattr(runner.mg, "merge_blockers", lambda *evidence, **_kwargs: iter(listed))
     result = explain(Open(FILES))
     assert codes(result) == listed
     for item in result["blockers"]:
