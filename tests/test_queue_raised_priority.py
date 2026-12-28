@@ -1,25 +1,33 @@
-"""Raised priorities from another program and ticket-turn streak helpers."""
+"""Raised priorities from another program and ticket-turn fairness."""
 
 from __future__ import annotations
 
 import io
 import json
 import os
+from copy import deepcopy
 from types import SimpleNamespace
 
 import pytest
 
+from merge_guard import queue_active as qa
+from merge_guard import queue_coalesce as qc
 from merge_guard import queue_order as qo
 from merge_guard import queue_pass as qp
-from merge_guard.operations import _OPERATIONS
+from merge_guard import queue_select as qs
+from merge_guard import queue_turns as qt
+from merge_guard.operations import _OPERATIONS, CheckedOperations
 from merge_guard.queue_evidence import EvidenceRules
-from merge_guard.queue_state import QueueStore
-from merge_guard.queue_turn import TurnRules
+from merge_guard.queue_prepare import prepare_row
+from merge_guard.queue_state import QueueStore, validate
+from merge_guard.queue_turn import RepositoryTurn, TurnRules
 
 RULES = qo.QueueRules("Operator")
 ADDED = {"queue/high": {"actor": "operator", "added": True}}
 HIGH, TICKET, NORMAL, LOW = qo.PRIORITY_HIGH, qo.PRIORITY_TICKET, qo.PRIORITY_NORMAL, qo.PRIORITY_LOW
-BASE, HEAD = "a" * 40, "b" * 40
+BASE, HEAD, MOVED = "a" * 40, "b" * 40, "c" * 40
+READY = {"ok": True, "pr_state": "open", "head_sha": HEAD, "base_sha": BASE, "ci_state": "green",
+         "ci_run_conclusion": "success", "review_state": "approved", "label_history": []}
 PARK = {"reason": "stuck", "head": HEAD, "run": [None, None], "review": [None, None]}
 
 
@@ -30,6 +38,50 @@ def _facts(numbers, *, raised=None, labels=None, refs=None, drafts=None, events=
         if value is not None:
             listed[key] = value
     return qo.listing_facts(listed, list(numbers), rules)
+
+
+def _batch_open(_, prs, base):
+    members = [{"pr": pr, "head": f"{pr:040x}", "base": base, "claim": "e" * 64, "review": "none"}
+               for pr in prs]
+    return {"ok": True, "pr": 99, "branch": "mq/main/staging-1", "base_sha": base, "head_sha": MOVED,
+            "tree_sha": "f" * 40, "members": members}
+
+
+def _gate(extra):
+    return SimpleNamespace(**{**dict.fromkeys(_OPERATIONS, pytest.fail),
+                              "batch_merge": pytest.fail, "batch_abort": pytest.fail, **extra})
+
+
+def _run_loop(numbers, reads, *, raised=None, row=None, priorities=None, now=10000):
+    calls, saved = [], []
+
+    def next_read(pr):
+        given = reads.get(pr, READY)
+        return given.pop(0) if isinstance(given, list) and len(given) > 1 else (
+            given[0] if isinstance(given, list) else given)
+
+    gate = _gate({"inspect": lambda _, pr: next_read(pr),
+                  "merge": lambda _, pr, *a: calls.append(("merge", pr)) or {"ok": True}})
+    listed = {"main_head_sha": BASE, "head_refs": {str(n): f"task/{n}" for n in numbers}}
+    if raised is not None:
+        listed["raised_priorities"] = raised
+    facts = qo.listing_facts(listed, list(numbers), qo.QueueRules("owner"))
+    row = deepcopy({"active": None, "parked": {}, **(row or {})})
+    order = sorted(numbers, key=lambda n: (facts.priorities[n], n in facts.renovate))
+
+    def save():
+        validate({"version": 1, "cursor": 0, "repositories": {"example": row}}, ["example"])
+        saved.append(deepcopy(row))
+
+    turn = RepositoryTurn("example", CheckedOperations(gate), lambda: now,
+                          TurnRules(EvidenceRules(False)), sleep=lambda _: None)
+    if priorities:
+        turn.priorities |= priorities
+    assert not prepare_row(turn, row, facts, order, open_prs=frozenset(numbers), save=save)
+    saved.clear()
+    calls.clear()
+    stopped = qt.run_turns(turn, row, facts, order, frozenset(numbers), save)
+    return SimpleNamespace(stopped=stopped, row=row, calls=calls, saved=saved, order=order)
 
 
 @pytest.mark.parametrize(("value", "rank"), [("high", HIGH), ("ticket", TICKET)])
@@ -148,3 +200,137 @@ def test_run_pass_records_priority_raised_ignored(tmp_path):
         repo = qp.PassRepository("example", gate, qo.QueueRules("owner"), TurnRules(EvidenceRules(False)), sleep=lambda _: None)
         [summary] = qp.run_pass([repo], store, now=lambda: 100, clock=lambda: 100)
         assert summary.get("priority_raised_ignored") == expected
+
+
+def test_starvation_protection_ten_tickets_and_one_normal():
+    numbers = list(range(1, 12))
+    seen = _run_loop(numbers, {n: READY for n in numbers}, raised={str(n): "ticket" for n in range(1, 11)})
+    assert not seen.stopped and seen.order == [] and "ticket_streak" not in seen.row
+    assert [c[1] for c in seen.calls if c[0] == "merge"] == [1, 2, 3, 11, 4, 5, 6, 7, 8, 9, 10]
+
+
+@pytest.mark.parametrize(("start", "elected", "expected_saved", "expected_after"), [
+    ({}, 1, 1, None), ({"ticket_streak": 2}, 1, 3, 2), ({"ticket_streak": 3}, 2, None, 3),
+], ids=["ticket-from-zero", "ticket-from-two", "normal-from-three"])
+def test_park_in_election_round_restores_ticket_streak(start, elected, expected_saved, expected_after):
+    facts, row, saved = _facts([1, 2], raised={"1": "ticket"}), {"active": None, "parked": {}, **start}, []
+    gate = _gate({"inspect": lambda _, pr: {**READY, "adds_nothing": True} if pr == elected else READY})
+    turn = RepositoryTurn("example", CheckedOperations(gate), lambda: 100,
+                          TurnRules(EvidenceRules(False)), queued=[1, 2])
+    def save():
+        saved.append(deepcopy(row))
+    assert not qs.elect_row(turn, row, facts, [1, 2], open_prs=frozenset([1, 2]), save=save)
+    assert (row["active"]["pr"], turn.election.ticket_streak, saved[-1].get("ticket_streak")) == (
+        elected, start.get("ticket_streak", 0), expected_saved)
+    assert not qa.active_row(turn, row, facts, [1, 2], open_prs=frozenset([1, 2]), save=save)
+    assert str(elected) in row["parked"]
+    assert row.get("ticket_streak") == expected_after == saved[-1].get("ticket_streak")
+
+
+def test_renovate_second_read_hold_restores_ticket_streak():
+    ticket_facts = qo.ListingFacts({1}, set(), {}, {}, {1: TICKET, 2: NORMAL}, [], [], RULES, staging={})
+    row, saved, reads = {"active": None, "parked": {}, "ticket_streak": 2}, [], iter(
+        [READY, {**READY, "renovate_hold": "renovate_major"}])
+    gate = _gate({"inspect": lambda _, pr: next(reads, READY),
+                  "merge": lambda _, *a: {"ok": False, "code": "PR_RENOVATE_HOLD"},
+                  "consent_preserved": lambda _, *a: False})
+    turn = RepositoryTurn("example", CheckedOperations(gate), lambda: 100,
+                          TurnRules(EvidenceRules(False)), queued=[1, 2])
+    def save():
+        saved.append(deepcopy(row))
+    assert not qs.elect_row(turn, row, ticket_facts, [1, 2], open_prs=frozenset([1, 2]), save=save)
+    assert row["ticket_streak"] == 3
+    assert not qa.active_row(turn, row, ticket_facts, [1, 2], open_prs=frozenset([1, 2]), save=save)
+    assert (row["parked"]["1"]["reason"], row["ticket_streak"], saved[-1]["ticket_streak"]) == (
+        "renovate_major", 2, 2)
+
+
+def test_park_of_previous_pass_active_pr_does_not_restore_ticket_streak():
+    row = {"active": {"pr": 1, "head": HEAD, "base": BASE, "run": [None, None], "wait_since": 10},
+           "parked": {}, "ticket_streak": 3}
+    gate = _gate({"inspect": lambda _, pr: {**READY, "adds_nothing": True}})
+    turn = RepositoryTurn("example", CheckedOperations(gate), lambda: 100,
+                          TurnRules(EvidenceRules(False)), queued=[1, 2])
+    assert not qa.active_row(turn, row, _facts([1, 2], raised={"1": "ticket"}), [1, 2],
+                             open_prs=frozenset([1, 2]), save=lambda: None)
+    assert "1" in row["parked"] and row["ticket_streak"] == 3
+
+
+def test_temporary_promotion_uses_listing_priority_for_ticket_streak():
+    seen = _run_loop([1, 2], {1: READY, 2: READY}, raised={"1": "ticket"},
+                     row={"ticket_streak": 2}, priorities={2: HIGH})
+    assert not seen.stopped and "ticket_streak" not in seen.row
+    assert [c[1] for c in seen.calls if c[0] == "merge"] == [2, 1]
+    active = {"pr": 1, "head": HEAD, "base": BASE, "run": [None, None], "wait_since": 9999}
+    preempted = _run_loop([1, 2, 3], {1: [{**READY, "review_state": "not_approved"}, READY], 2: READY, 3: READY},
+                          raised={"2": "ticket"}, row={"active": active, "ticket_streak": 1}, priorities={2: HIGH})
+    assert not preempted.stopped and preempted.saved[1]["active"]["pr"] == 2
+    assert preempted.saved[1]["ticket_streak"] == 2
+
+
+@pytest.mark.parametrize(("group", "raised", "labels", "start", "expected"), [
+    ([1, 2], {"1": "ticket", "2": "ticket"}, {"1": [], "2": [], "3": []}, {}, 1),
+    ([1, 2], {"1": "ticket", "2": "ticket"}, {"1": [], "2": [], "3": ["gate/hold"]}, {}, None),
+    ([1, 2], {"1": "ticket"}, {"1": [], "2": [], "3": []}, {"ticket_streak": 2}, None),
+    ([1, 2], {"1": "ticket", "2": "high"}, {"1": [], "2": [], "3": []}, {"ticket_streak": 1}, 2),
+    ([1, 2], {"1": "ticket"}, {"1": [], "2": ["queue/low"], "3": []}, {"ticket_streak": 1}, 2),
+    ([1, 2], {"1": "high"}, {"1": [], "2": ["queue/low"], "3": []}, {"ticket_streak": 2}, 2),
+], ids=["two-tickets-normal-waits", "two-tickets-no-normal", "mixed-ticket-normal",
+        "ticket-and-high", "ticket-and-low", "high-and-low"])
+def test_opened_batch_counts_as_one_ticket_turn(group, raised, labels, start, expected):
+    facts, row, saved = _facts([1, 2, 3], raised=raised, labels=labels), {"active": None, "parked": {}, **start}, []
+    gate = _gate({"batch_open": _batch_open})
+    turn = RepositoryTurn("example", CheckedOperations(gate, batching=True), lambda: 100,
+                          TurnRules(EvidenceRules(False), batching="coalesce"), queued=[1, 2, 3])
+    assert not qc._open(turn, row, facts, [1, 2, 3], list(group), BASE, open_prs=frozenset([1, 2, 3]),
+                        save=lambda: saved.append(deepcopy(row)))
+    assert row.get("ticket_streak") == expected == saved[-1].get("ticket_streak")
+
+
+def test_raised_high_priority_preempts_active_normal_pr():
+    active = {"pr": 1, "head": HEAD, "base": BASE, "run": [None, None], "wait_since": 9999}
+    seen = _run_loop([1, 2], {1: {**READY, "review_state": "not_approved"}, 2: READY},
+                     raised={"2": "high"}, row={"active": active})
+    assert not seen.stopped and [c[1] for c in seen.calls if c[0] == "merge"] == [2]
+
+
+@pytest.mark.parametrize(("recovery", "expected"), [({1}, None), ({1, 2}, 1)],
+                         ids=["non-recovery-normal-ignored", "recovery-normal-counted"])
+def test_recovery_only_ticket_streak_counts_only_eligible_normal(recovery, expected):
+    facts = qo.ListingFacts(set(), set(), {}, {}, {1: TICKET, 2: NORMAL}, [], [], RULES,
+                            staging={}, recovery=recovery)
+    row = {"active": None, "parked": {}}
+    turn = RepositoryTurn("example", CheckedOperations(_gate({"inspect": lambda _, pr: READY})),
+                          lambda: 100, TurnRules(EvidenceRules(False), batching="coalesce"),
+                          base_red=True, queued=[1, 2])
+    assert not qs.elect_row(turn, row, facts, [1, 2], open_prs=frozenset([1, 2]), save=lambda: None)
+    assert row["active"]["pr"] == 1 and row.get("ticket_streak") == expected
+
+
+@pytest.mark.parametrize(("raised", "group", "start", "elect", "expected"), [
+    ({"1": "ticket", "2": "ticket"}, [1, 2], 0, True, 1),
+    ({"2": "ticket", "3": "ticket"}, [2, 3], 2, True, 3),
+    ({"1": "ticket", "2": "ticket"}, [1, 2], 1, False, 2),
+], ids=["ticket", "normal", "prior"])
+def test_opened_batch_replaces_same_round_election_ticket_streak(raised, group, start, elect, expected):
+    facts, open_prs = _facts([1, 2, 3], raised=raised), frozenset([1, 2, 3])
+    row = {"active": None, "parked": {}, **({"ticket_streak": start} if start else {})}
+    turn = RepositoryTurn("example", CheckedOperations(_gate({"inspect": lambda *_: READY, "batch_open": _batch_open}), batching=True),
+                          lambda: 100, TurnRules(EvidenceRules(False), batching="coalesce"), queued=[1, 2, 3])
+    if elect:
+        assert not qs.elect_row(turn, row, facts, [1, 2, 3], open_prs=open_prs, save=lambda: None)
+    else:
+        row["active"] = {"pr": 1, "head": HEAD, "base": BASE, "run": [None, None], "wait_since": 10}
+    assert not qc._open(turn, row, facts, [1, 2, 3], group, BASE, open_prs=open_prs, save=lambda: None)
+    assert turn.election is None and row.get("ticket_streak") == expected
+
+
+def test_preemption_election_then_before_mark_batch_counts_once():
+    reads = {1: {**READY, "review_state": "not_approved"}, 2: READY, 3: READY, 4: {**READY, "refresh_first": True}}
+    facts, gate = _facts([1, 2, 3, 4], raised={"2": "ticket", "3": "ticket"}), _gate(
+        {"inspect": lambda _, pr: reads[pr], "inspect_batch_candidate": lambda _, pr: reads[pr], "batch_open": _batch_open})
+    row = {"active": {"pr": 1, "head": HEAD, "base": BASE, "run": [None, None], "wait_since": 9999}, "parked": {}}
+    turn = RepositoryTurn("example", CheckedOperations(gate, batching=True), lambda: 10000,
+                          TurnRules(EvidenceRules(True), batching="coalesce"), queued=[1, 2, 3, 4], base_head=BASE, priorities={2: HIGH})
+    assert not qt.run_turns(turn, row, facts, [1, 2, 3, 4], frozenset(reads), lambda: None)
+    assert [m["pr"] for m in row["batch"]["members"]] == [2, 3] and turn.election is None and row.get("ticket_streak") == 1

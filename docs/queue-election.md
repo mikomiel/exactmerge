@@ -83,7 +83,11 @@ either case, a non-high winner does not displace the kept pull request in `run_t
 
 The new active record has the head, base and run of the read. A pull request that is not from
 Renovate adds 1 to `agent_streak`. One from Renovate sets it to 0, but not with a failed run. A
-normal one adds 1 to `normal_streak` while a low one waits. A low one sets it to 0.
+normal one adds 1 to `normal_streak` while a low one waits. A low one sets it to 0. A normal
+one clears `ticket_streak`. A ticket one adds 1 while a normal one that is not held, a draft
+or parked waits (only among recovery pull requests when a red base limits the turn to them).
+A park in the round of the election restores these counts. For `ticket_streak`, the listing
+priority counts, before any temporary promotion to high during the turn.
 
 ## Staging
 
