@@ -250,7 +250,7 @@ def test_a_stop_code_in_the_scan_marks_nothing():
     # The active one leaves the group, so it is owed the next turn.
     ([refused("EXAMPLE", 1)], {}, [[1, 2, 3], [2, 3]], 1),
     ([refused("PR_REVIEW_NOT_APPROVED", 1)], {"row": {"serial_due": 3}}, [[3, 1, 2], [3, 2]], 3),
-    ([refused("EXAMPLE", 1)], {"row": {"serial_due": 3}, "high": (2,), "reads": {1: POINTS["second read"]}}, [[3, 1, 2], [3, 2]], 3),  # a high one goes first
+    ([refused("EXAMPLE", 1)], {"row": {"serial_due": 3}, "high": (2,)}, [[3, 1, 2], [3, 2]], 3),  # a high one goes first
     # Another one that is first in the group has no turn of its own.
     ([refused("EXAMPLE", 3)], {"row": {"serial_due": 3}}, [[3, 1, 2], [1, 2]], 3),
     # It goes alone: too few are left, or a debt waits already.

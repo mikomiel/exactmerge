@@ -152,6 +152,10 @@ def test_ready_to_merge_now(read, rules, expected):
 
 def test_active_row_preemption_trigger_and_guards():
     hi = {"labels": {2: ["queue/high"]}, "events": {2: {"queue/high": HIGH_ADD}}}
+    turn, row, facts, nums, calls, _, save = setup((1, 2), {1: WAIT}, **hi)
+    assert not qa.active_row(turn, row, facts, nums, open_prs=frozenset(nums), save=save)
+    assert not turn.preempted and turn.active_reason == "waiting_ci"
+    assert any(r.get("reason") == "CI_RUN_IN_PROGRESS" for r in turn.summary["results"])
     for read, kw in (
         (WAIT, hi),
         (WAIT, {"raised": {2: PRIORITY_HIGH}}),
@@ -160,7 +164,7 @@ def test_active_row_preemption_trigger_and_guards():
         ({**READY, "ci_merge_profile": "checks/c2"}, {**hi, "batching": "coalesce", "row": {"pending_splits": [[1]]}}),
     ):
         turn, row, facts, nums, calls, _, save = setup((1, 2), {1: read}, **kw)
-        assert not qa.active_row(turn, row, facts, nums, open_prs=frozenset(nums), save=save)
+        assert not qa.active_row(turn, row, facts, nums, open_prs=frozenset(nums), save=save, preempt=True)
         assert turn.preempted and row["active"]["pr"] == 1 and calls == [("inspect", 1)]
     narrow = {**READY, "ci_state": "unavailable", "blocking_reason": "CI_PROFILE_INSUFFICIENT", "ci_run_conclusion": "success"}
     for read, kw in (
@@ -169,13 +173,13 @@ def test_active_row_preemption_trigger_and_guards():
         (narrow, {**hi, "marks": False, "merges": {1: {"ok": False, "code": "HOLD"}}}),
     ):
         turn, row, facts, nums, calls, _, save = setup((1, 2), {1: read}, **kw)
-        assert not qa.active_row(turn, row, facts, nums, open_prs=frozenset(nums), save=save)
+        assert not qa.active_row(turn, row, facts, nums, open_prs=frozenset(nums), save=save, preempt=True)
         assert not turn.preempted and ("merge", 1) in calls and ("inspect", 2) not in calls
     turn, row, facts, nums, calls, _, save = setup((1, 2), {1: WAIT}, **hi)
-    assert not qa.active_row(turn, row, facts, nums, open_prs=frozenset(nums), save=save, selected=WAIT)
+    assert not qa.active_row(turn, row, facts, nums, open_prs=frozenset(nums), save=save, selected=WAIT, preempt=True)
     assert not turn.preempted and calls == []
     turn, row, facts, nums, calls, _, save = setup((1, 2), {1: {**WAIT, "adds_nothing": True}}, **hi)
-    assert not qa.active_row(turn, row, facts, nums, open_prs=frozenset(nums), save=save)
+    assert not qa.active_row(turn, row, facts, nums, open_prs=frozenset(nums), save=save, preempt=True)
     assert not turn.preempted and row["parked"]["1"]["reason"] == "already_in_base" and ("inspect", 2) not in calls
     for read, kw in (
         (WAIT, {"labels": {1: ["recovery"], 2: ["queue/high"]}, "events": {1: {"recovery": HIGH_ADD}, 2: {"queue/high": HIGH_ADD}},
@@ -183,12 +187,12 @@ def test_active_row_preemption_trigger_and_guards():
         (WAIT, {**hi, "drafts": (2,)}),
     ):
         turn, row, facts, nums, calls, _, save = setup((1, 2), {1: read}, **kw)
-        assert not qa.active_row(turn, row, facts, nums, open_prs=frozenset(nums), save=save)
+        assert not qa.active_row(turn, row, facts, nums, open_prs=frozenset(nums), save=save, preempt=True)
         assert not turn.preempted and ("inspect", 2) not in calls
     turn, row, facts, nums, calls, _, save = setup((1, 2), {1: {**READY, "renovate_hold": []}}, **hi)
-    assert not qa.active_row(turn, row, facts, nums, open_prs=frozenset(nums), save=save)
+    assert not qa.active_row(turn, row, facts, nums, open_prs=frozenset(nums), save=save, preempt=True)
     assert not turn.preempted and ("inspect", 2) not in calls and ("mark", 1, False) not in calls
     assert any(r.get("reason") == "CANDIDATE_ERROR:TypeError" for r in turn.summary["results"])
     turn, row, facts, nums, calls, _, save = setup((1, 2), {1: {**WAIT, "blocking_reason": "INTERNAL_ERROR"}}, **hi)
-    assert qa.active_row(turn, row, facts, nums, open_prs=frozenset(nums), save=save)
+    assert qa.active_row(turn, row, facts, nums, open_prs=frozenset(nums), save=save, preempt=True)
     assert turn.summary["authority_integrity_failed"] and not turn.preempted and ("inspect", 2) not in calls

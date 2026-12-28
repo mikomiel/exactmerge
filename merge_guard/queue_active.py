@@ -425,16 +425,16 @@ def _has_preempting_high(
 
 def active_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int], *,
                open_prs: Collection[int], save: Callable[[], None],
-               selected: Mapping[str, Any] | None = None) -> bool:
+               selected: Mapping[str, Any] | None = None, preempt: bool = False) -> bool:
     """Read the active pull request and stop, park, refresh, mark, merge or keep it. True for an integrity stop.
 
     Before a mark it tries a batch. When one opens, the turn ends.
 
     Beside a batch, after the turn ended, or when the listing cannot show which are staging,
     it does nothing. With ``turn.recovery_only`` a pull request that is no recovery loses the turn.
-    On a fresh read (neither ``turn.election`` nor ``selected``) while ``turn.recovery_only`` is
-    false, a waiting lower-priority active pull request sets ``turn.preempted`` when an unheld,
-    unparked, non-draft high-priority one waits.
+    With ``preempt`` true on a fresh read (neither ``turn.election`` nor ``selected``) while
+    ``turn.recovery_only`` is false, a waiting lower-priority active pull request sets
+    ``turn.preempted`` when an unheld, unparked, non-draft high-priority one waits.
     """
     active = row["active"]
     if turn.ended or active is None or row.get("batch") is not None or facts.staging is None:
@@ -465,7 +465,7 @@ def active_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, n
         _update(active, inspected, turn.now)
         save()
         blocking = inspected.get("blocking_reason")
-        if (fresh and not turn.recovery_only
+        if (preempt and fresh and not turn.recovery_only
                 and not isinstance(inspected.get("renovate_hold"), (list, dict))
                 and not (isinstance(blocking, str) and blocking in turn.rules.stop_codes)
                 and (not _ready_to_merge_now(inspected, turn.rules.evidence)
