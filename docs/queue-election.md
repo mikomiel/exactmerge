@@ -5,7 +5,7 @@ a library, and the [rehearsal](queue-rehearsal.md) runs it after its prepare ste
 mode uses it yet, and the interface can still change. An election permits no merge.
 
 It does nothing while the row has an active pull request (unless `select_candidate` runs with
-`kept_pr`), or after a [batch](queue-batch.md#the-rules) or a red base branch ended the turn.
+`kept_pr` during preemption), or after a [batch](queue-batch.md#the-rules) or a red base branch ended the turn.
 
 ## What it reads
 
@@ -26,6 +26,8 @@ The first row that fits wins.
 | The read shows | Effect |
 | --- | --- |
 | a failure | A result record with the code. No turn in this pass. A stop code ends the pass |
+| a stop code in `blocking_reason` | A result record with the code. Ends the pass at once without releasing any park or flushing candidate clears |
+| a damaged `renovate_hold` (`list` or `dict`) | A `CANDIDATE_ERROR:TypeError` result record. No turn in this pass; keeps any existing park |
 | a park that [did not change](queue-parks.md) | It stays parked and in the queue, also as a draft: a change to a draft and back must not end a park. A closed or merged one leaves with the next listing. A hold park is not read |
 | `draft`, `closed` or `merged` | It leaves the queue, and its park is removed. If it is active, `active` is cleared and its mark clear is queued |
 | `queue_hold` or a `renovate_hold` | Parked for the hold. A `renovate_major` or `renovate_premerge` hold withdraws the consent. A `changes_requested` park stays; otherwise it is parked, its mark clear is queued, and if it is active, `active` is cleared |
@@ -75,8 +77,9 @@ The first rule that differs decides:
 3. Renovate, while its slot is due.
 4. The place in the order.
 
-When `select_candidate` runs with `kept_pr` and the best unparked winner is not high-priority
-(using raised priorities from the turn), it returns the kept pull request instead if it is ranked.
+During preemption, when the best unparked winner is not high-priority (using raised priorities
+from the turn), `select_candidate` returns the kept pull request instead if it is ranked; in
+either case, a non-high winner does not displace the kept pull request in `run_turns`.
 
 The new active record has the head, base and run of the read. A pull request that is not from
 Renovate adds 1 to `agent_streak`. One from Renovate sets it to 0, but not with a failed run. A
