@@ -59,12 +59,20 @@ The review is started from the maintainer's side. An AI reviewer app or the main
 reviews it. The maintainer, or an agent session that works for the maintainer, reads the
 change.
 
-An allowlist in that file decides which paths may land through the gate. `README.md`,
-`CHANGELOG.md` and `docs/**` are ordinary; `scripts/`, `tests/`, `.github/`,
-`action.yml`, `requirements-dev.txt`, `pyproject.toml`, `merge_guard/` and
-`release-manifest.json` are outside it. A change outside the allowlist, such as one to
-the gate's own code or workflow or to the published closure, is merged after the review
-by the maintainer, or by an agent session that the maintainer told directly to do it. Only
+An allowlist in that file decides which paths may land through the gate: `README.md`,
+`CHANGELOG.md`, `docs/**`, the explicit ordinary `merge_guard/*.py` modules (excluding
+the self-gate core; note that closure modules still fail the human-only
+`release-manifest.json` check when modified until manifest policy changes), the
+explicit ordinary unit tests under `tests/`, `tests/forge_replay.py` and
+`tests/fixtures/**`. Everything else stays outside it: `merge_guard/__init__.py`,
+`policy.py`, `dispatch.py`, `git_proof.py`, guard/policy/workflow/release/isolation
+tests (including shared test helpers imported by them), `tests/conftest.py`,
+`scripts/`, `actions/`, `examples/`, `.github/`, `action.yml`,
+`requirements-dev.txt`, `pyproject.toml`, `release-manifest.json`, `release-please*`,
+`AGENTS.md`, `CLAUDE.md`, `LICENSE` and `SECURITY.md`. A change outside the allowlist,
+such as one to the gate's own code or workflow or to the published closure, is merged
+after the review by the maintainer, or by an agent session that the maintainer told
+directly to do it. Only
 the maintainer merges a change from outside the project. A contributor does not merge
 their own pull request. Agent sessions work through the maintainer's GitHub account, so
 on GitHub the author and the person who merged are often the same account. The
