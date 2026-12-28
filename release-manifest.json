@@ -60,8 +60,8 @@
       "bytes": 42359
     },
     "merge_guard/queue_active.py": {
-      "sha256": "29e1b9d405722a0a791c602881103efa26347bff6d692bd1f95b01fefb6ef02e",
-      "bytes": 24028
+      "sha256": "cc13bf7ea870f970fdfbb885d6a0dd471ca4e285186fa6c4bf549d2f0c88a165",
+      "bytes": 27014
     },
     "merge_guard/queue_batch.py": {
       "sha256": "5716c7040246b65e2cb57d2168431800f356cf2e4d4f4ff3193e2014892a0130",
@@ -128,8 +128,8 @@
       "bytes": 4996
     },
     "merge_guard/queue_turn.py": {
-      "sha256": "ce0e2379fe2d492cb8ede1bc17db342c5dcce7ca1e8c155e64e60018496e12e1",
-      "bytes": 8327
+      "sha256": "509d4aa6eba3508ab43f8768173e19241c89c52eca6aaafaeb94cd71d664aefc",
+      "bytes": 8455
     },
     "merge_guard/queue_turns.py": {
       "sha256": "e1a14a16800da75f76e4f5955c6392b299aede626acb8e9b2596dc72c2bbbf59",

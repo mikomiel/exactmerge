@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from merge_guard import queue_active as qa
 from merge_guard import queue_batch as qb
 from merge_guard import queue_select as qs
 from merge_guard.operations import _OPERATIONS, CheckedOperations
@@ -27,21 +28,24 @@ ACTIVE = {"pr": 1, "head": HEAD, "base": BASE, "run": [None, None], "wait_since"
 HIGH_ADD = {"actor": "owner", "added": True}
 
 
-def setup(numbers, reads, *, row=None, labels=None, events=None, raised=None, batching="off", clears=None, head_refs=None):
+def setup(numbers, reads, *, row=None, labels=None, events=None, raised=None, batching="off", clears=None, head_refs=None,
+          drafts=(), marks=True, base_red=False, recovery_label=None, merges=None):
     calls, saved = [], []
     gate = SimpleNamespace(**{
         **dict.fromkeys(_OPERATIONS, pytest.fail),
         "inspect": lambda _, pr: calls.append(("inspect", pr)) or reads.get(pr, READY),
+        "merge": lambda _, pr, head, base: calls.append(("merge", pr)) or (merges or {}).get(pr, {"ok": True}),
         "mark_candidate": lambda _, pr, flag: calls.append(("mark", pr, flag)) or (clears or {}).get(pr, {"ok": True, "changed": True}),
+        "batch_open": pytest.fail, "batch_merge": pytest.fail, "batch_abort": pytest.fail,
     })
-    listed = {"main_head_sha": BASE, "head_refs": {} if head_refs is None else head_refs,
+    listed = {"main_head_sha": BASE, "head_refs": {} if head_refs is None else head_refs, "drafts": list(drafts),
               "labels": {str(k): list((labels or {}).get(k, ())) for k in numbers},
               "queue_label_events": {str(k): v for k, v in (events or {}).items()}}
-    facts = listing_facts(listed, list(numbers), QueueRules("owner"))
+    facts = listing_facts(listed, list(numbers), QueueRules("owner", recovery_label=recovery_label))
     row = deepcopy({"active": deepcopy(ACTIVE), "parked": {}, **(row or {})})
-    turn = RepositoryTurn("example", CheckedOperations(gate), lambda: 10000,
-                          TurnRules(EvidenceRules(True), batching=batching),
-                          queued=list(numbers), base_head=BASE, priorities=dict(raised or {}))
+    turn = RepositoryTurn("example", CheckedOperations(gate, batching=batching != "off"), lambda: 10000,
+                          TurnRules(EvidenceRules(marks), batching=batching),
+                          queued=list(numbers), base_head=BASE, base_red=base_red, priorities=dict(raised or {}))
     def save():
         saved.append(deepcopy(row))
     return turn, row, facts, list(numbers), calls, saved, save
@@ -119,3 +123,76 @@ def test_batch_row_preempted_behavior():
     turn, row, facts, nums, _, saved, save = setup((1,), {}, row={"batch": {"pr": 9}, "pending_splits": [[1]], "suspects": [1]})
     assert not qb.batch_row(turn, row, facts, nums, open_prs=frozenset(nums), save=save, preempted=(ACTIVE, WAIT))
     assert row["pending_splits"] == [[1]] and row["suspects"] == [1] and not turn.batch_checked and saved == []
+
+
+@pytest.mark.parametrize(("read", "rules", "expected"), [
+    (READY, EvidenceRules(True), True), ({**READY, "merge_eligible": True}, EvidenceRules(True), True),
+    ({**READY, "merge_eligible": False}, EvidenceRules(True), False),
+    ({**READY, "merge_eligible": True, "renovate_hold": "renovate_major"}, EvidenceRules(True), False),
+    ({**READY, "renovate_hold": ["bad"]}, EvidenceRules(True), False), ({**READY, "pr_state": "draft"}, EvidenceRules(True), False),
+    ({**READY, "queue_hold": True}, EvidenceRules(True), False), ({**READY, "ci_state": "pending"}, EvidenceRules(True), False),
+    ({**READY, "review_state": "not_approved"}, EvidenceRules(True), False), ({**READY, "blocking_reason": "PR_NOT_MERGEABLE"}, EvidenceRules(True), False),
+    ({**READY, "claim_error": "PR_CLAIM_MISSING"}, EvidenceRules(True), False), ({**READY, "mergeable": False}, EvidenceRules(True), False),
+    ({**READY, "mergeable": None}, EvidenceRules(True), False), ({k: v for k, v in READY.items() if k != "pr_state"}, EvidenceRules(True), True),
+    ({**READY, "merge_candidate": False}, EvidenceRules(True), False),
+    ({**READY, "merge_candidate": False, "merge_eligible": True}, EvidenceRules(True), False),
+    ({**READY, "merge_candidate": False, "ci_accepted_profile": "checks/c1"}, EvidenceRules(True), True),
+    ({**READY, "merge_candidate": False, "ci_merge_profile": "checks/c2"}, EvidenceRules(True), True),
+    ({**READY, "merge_candidate": False}, EvidenceRules(False), True),
+    ({**READY, "ci_state": "unavailable", "blocking_reason": "CI_PROFILE_INSUFFICIENT", "ci_run_conclusion": "success"}, EvidenceRules(False), True),
+    ({**READY, "ci_state": "unavailable", "blocking_reason": "CI_PROFILE_INSUFFICIENT", "ci_run_conclusion": "success", "merge_candidate": False}, EvidenceRules(True), False),
+    ({**READY, "ci_state": "unavailable", "blocking_reason": "CI_PROFILE_INSUFFICIENT", "ci_run_conclusion": "success", "merge_candidate": False, "ci_merge_profile": "checks/c2"}, EvidenceRules(True), False),
+    ({**READY, "ci_state": "pending", "blocking_reason": "CI_PROFILE_INSUFFICIENT"}, EvidenceRules(False), False),
+    ({**READY, "ci_state": "red", "blocking_reason": "CI_PROFILE_INSUFFICIENT"}, EvidenceRules(False), False),
+    ({**READY, "ci_state": "unavailable", "blocking_reason": "CI_PROFILE_INSUFFICIENT", "ci_run_conclusion": "failure"}, EvidenceRules(False), False),
+])
+def test_ready_to_merge_now(read, rules, expected):
+    assert qa._ready_to_merge_now(read, rules) is expected
+
+
+def test_active_row_preemption_trigger_and_guards():
+    hi = {"labels": {2: ["queue/high"]}, "events": {2: {"queue/high": HIGH_ADD}}}
+    turn, row, facts, nums, calls, _, save = setup((1, 2), {1: WAIT}, **hi)
+    assert not qa.active_row(turn, row, facts, nums, open_prs=frozenset(nums), save=save)
+    assert not turn.preempted and turn.active_reason == "waiting_ci"
+    assert any(r.get("reason") == "CI_RUN_IN_PROGRESS" for r in turn.summary["results"])
+    for read, kw in (
+        (WAIT, hi),
+        (WAIT, {"raised": {2: PRIORITY_HIGH}}),
+        ({**READY, "merge_candidate": False}, hi),
+        ({**READY, "mergeable": None}, hi),
+        ({**READY, "ci_merge_profile": "checks/c2"}, {**hi, "batching": "coalesce", "row": {"pending_splits": [[1]]}}),
+    ):
+        turn, row, facts, nums, calls, _, save = setup((1, 2), {1: read}, **kw)
+        assert not qa.active_row(turn, row, facts, nums, open_prs=frozenset(nums), save=save, preempt=True)
+        assert turn.preempted and row["active"]["pr"] == 1 and calls == [("inspect", 1)]
+    narrow = {**READY, "ci_state": "unavailable", "blocking_reason": "CI_PROFILE_INSUFFICIENT", "ci_run_conclusion": "success"}
+    for read, kw in (
+        (READY, {**hi, "merges": {1: {"ok": False, "code": "HOLD"}}}),
+        ({**READY, "merge_eligible": True}, {**hi, "merges": {1: {"ok": False, "code": "HOLD"}}}),
+        (narrow, {**hi, "marks": False, "merges": {1: {"ok": False, "code": "HOLD"}}}),
+    ):
+        turn, row, facts, nums, calls, _, save = setup((1, 2), {1: read}, **kw)
+        assert not qa.active_row(turn, row, facts, nums, open_prs=frozenset(nums), save=save, preempt=True)
+        assert not turn.preempted and ("merge", 1) in calls and ("inspect", 2) not in calls
+    turn, row, facts, nums, calls, _, save = setup((1, 2), {1: WAIT}, **hi)
+    assert not qa.active_row(turn, row, facts, nums, open_prs=frozenset(nums), save=save, selected=WAIT, preempt=True)
+    assert not turn.preempted and calls == []
+    turn, row, facts, nums, calls, _, save = setup((1, 2), {1: {**WAIT, "adds_nothing": True}}, **hi)
+    assert not qa.active_row(turn, row, facts, nums, open_prs=frozenset(nums), save=save, preempt=True)
+    assert not turn.preempted and row["parked"]["1"]["reason"] == "already_in_base" and ("inspect", 2) not in calls
+    for read, kw in (
+        (WAIT, {"labels": {1: ["recovery"], 2: ["queue/high"]}, "events": {1: {"recovery": HIGH_ADD}, 2: {"queue/high": HIGH_ADD}},
+                "batching": "coalesce", "base_red": True, "recovery_label": "recovery"}),
+        (WAIT, {**hi, "drafts": (2,)}),
+    ):
+        turn, row, facts, nums, calls, _, save = setup((1, 2), {1: read}, **kw)
+        assert not qa.active_row(turn, row, facts, nums, open_prs=frozenset(nums), save=save, preempt=True)
+        assert not turn.preempted and ("inspect", 2) not in calls
+    turn, row, facts, nums, calls, _, save = setup((1, 2), {1: {**READY, "renovate_hold": []}}, **hi)
+    assert not qa.active_row(turn, row, facts, nums, open_prs=frozenset(nums), save=save, preempt=True)
+    assert not turn.preempted and ("inspect", 2) not in calls and ("mark", 1, False) not in calls
+    assert any(r.get("reason") == "CANDIDATE_ERROR:TypeError" for r in turn.summary["results"])
+    turn, row, facts, nums, calls, _, save = setup((1, 2), {1: {**WAIT, "blocking_reason": "INTERNAL_ERROR"}}, **hi)
+    assert qa.active_row(turn, row, facts, nums, open_prs=frozenset(nums), save=save, preempt=True)
+    assert turn.summary["authority_integrity_failed"] and not turn.preempted and ("inspect", 2) not in calls

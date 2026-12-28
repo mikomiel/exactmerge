@@ -106,6 +106,7 @@ class RepositoryTurn:
     ``priorities`` replace those of the listing in the election of this turn.
     ``active_read`` is the read of the active pull request, also a failed one.
     ``active_reason`` says why it is still active: ``waiting_ci``, ``refreshing``, ``merging``, ``waiting_review`` or ``-``.
+    ``preempted`` says that the active pull request yielded to a preemption election in this round.
     ``sleep`` waits some seconds, only for the first run of a head that a refresh made.
     """
 
@@ -127,6 +128,7 @@ class RepositoryTurn:
     priorities: dict[int, int] = field(default_factory=dict)
     active_read: Mapping[str, Any] = field(default_factory=dict)
     active_reason: str = "-"
+    preempted: bool = False
     sleep: Callable[[float], None] = time.sleep
 
     @property
