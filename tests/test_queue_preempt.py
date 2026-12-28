@@ -206,6 +206,13 @@ def test_preemption_guards():
     suspect = run_preempt((1, 2), {1: {**READY, "ci_merge_profile": "checks/c2"}, 2: READY}, batching="coalesce",
                           row={"pending_splits": [[1]]}, merges={2: {"ok": False, "code": "HOLD"}}, **hi)
     assert not suspect.stopped and suspect.row["active"]["pr"] == 2 and ("mark", 1, False) in suspect.calls
+    bad_hold = run_preempt((1, 2), {1: {**READY, "renovate_hold": []}, 2: READY}, **hi)
+    assert not bad_hold.stopped and not bad_hold.turn.preempted and bad_hold.row["active"]["pr"] == 1
+    assert ("inspect", 2) not in bad_hold.calls and ("mark", 1, False) not in bad_hold.calls
+    assert any(r.get("reason") == "CANDIDATE_ERROR:TypeError" for r in bad_hold.turn.summary["results"])
+    stop_blk = run_preempt((1, 2), {1: {**WAIT, "blocking_reason": "INTERNAL_ERROR"}, 2: READY}, **hi)
+    assert stop_blk.stopped and stop_blk.turn.summary["authority_integrity_failed"] and not stop_blk.turn.preempted
+    assert ("inspect", 2) not in stop_blk.calls and ("mark", 1, False) not in stop_blk.calls and stop_blk.row["active"]["pr"] == 1
     turn, row, facts, nums, calls, _, save = setup((1, 2), {1: {**WAIT, "adds_nothing": True}}, **hi)
     assert not qa.active_row(turn, row, facts, nums, open_prs=frozenset(nums), save=save)
     assert not turn.preempted and row["parked"]["1"]["reason"] == "already_in_base" and ("inspect", 2) not in calls

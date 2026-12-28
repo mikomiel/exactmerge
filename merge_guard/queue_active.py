@@ -464,7 +464,10 @@ def active_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, n
             return False
         _update(active, inspected, turn.now)
         save()
+        blocking = inspected.get("blocking_reason")
         if (fresh and not turn.recovery_only
+                and not isinstance(inspected.get("renovate_hold"), (list, dict))
+                and not (isinstance(blocking, str) and blocking in turn.rules.stop_codes)
                 and (not _ready_to_merge_now(inspected, turn.rules.evidence)
                      or needs_full_run(turn, row, inspected))
                 and inspected.get("adds_nothing") is not True
