@@ -64,6 +64,8 @@ def _list_repositories(ordered: Sequence[PassRepository], gates: dict[str, GateO
                 summary["priority_unverified"] = facts.unverified
             if facts.untrusted:
                 summary["priority_untrusted"] = facts.untrusted
+            if facts.raised_ignored:
+                summary["priority_raised_ignored"] = facts.raised_ignored
             ordered_nums = sorted(numbers, key=lambda n: (facts.priorities[n], n in facts.renovate))
             turn = RepositoryTurn(name, gates[name], now, repo.turn_rules, summary=summary, sleep=repo.sleep)
             found[name] = (turn, queue_row(state, name), facts, ordered_nums, frozenset(numbers))

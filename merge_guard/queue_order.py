@@ -26,8 +26,9 @@ from .queue_state import (
 )
 
 #: A lower rank is served first. No label of this module gives ``PRIORITY_TICKET``.
-#: It stays in the ranks because another program can raise a pull request to it.
+#: The optional listing key ``raised_priorities`` can raise an eligible pull request to high or ticket.
 PRIORITY_HIGH, PRIORITY_TICKET, PRIORITY_NORMAL, PRIORITY_LOW = 0, 1, 2, 3
+_RAISED_RANKS = {"high": PRIORITY_HIGH, "ticket": PRIORITY_TICKET}
 #: A label that holds a Renovate pull request, and the park reason. The first one wins.
 RENOVATE_HOLD_LABELS = {"major": "renovate_major", "premerge": "renovate_premerge"}
 RENOVATE_LABELS_UNKNOWN = "renovate_labels_unknown"
@@ -84,6 +85,8 @@ class ListingFacts:
     recovery: Collection[int] = frozenset()
     #: The head of each pull request that has a usable entry in ``head_shas``.
     heads: Mapping[int, str] = field(default_factory=dict)
+    #: Those whose entry in ``raised_priorities`` was not ``"high"`` or ``"ticket"``.
+    raised_ignored: list[int] = field(default_factory=list)
 
 
 def _labels(listed: Mapping[str, Any], number: int) -> set[str]:
@@ -157,6 +160,37 @@ def _priorities(listed: Mapping[str, Any], numbers: list[int],
     return ranks, unverified, untrusted
 
 
+def _apply_raised(
+    listed: Mapping[str, Any], numbers: list[int], rules: QueueRules, *,
+    renovate: Container[int], drafts: Container[int], holds: Container[int],
+    staging: Mapping[int, str] | None, priorities: dict[int, int],
+) -> list[int]:
+    """Apply ``raised_priorities`` in place and return numbers with an invalid value."""
+    raised = listed.get("raised_priorities")
+    if not isinstance(raised, dict):
+        return []
+    priority_labels = {rules.high_label, rules.normal_label, rules.low_label}
+    heads = listed.get("head_refs")
+    heads = heads if isinstance(heads, dict) else {}
+    ignored: list[int] = []
+    for number in numbers:
+        key = str(number)
+        if key not in raised:
+            continue
+        value = raised[key]
+        if not isinstance(value, str) or value not in _RAISED_RANKS:
+            ignored.append(number)
+            continue
+        head = heads.get(key)
+        is_staging = (number in staging if staging is not None
+                      else isinstance(head, str) and head.startswith(STAGING_BRANCH_PREFIX))
+        if (number in renovate or number in drafts or number in holds or is_staging
+                or _labels(listed, number) & priority_labels):
+            continue
+        priorities[number] = _RAISED_RANKS[value]
+    return ignored
+
+
 def listing_facts(listed: Mapping[str, Any], numbers: list[int], rules: QueueRules) -> ListingFacts:
     """Parse a successful listing for the pull requests ``numbers``."""
     branches = _renovate_branches(listed, numbers, rules)
@@ -185,10 +219,48 @@ def listing_facts(listed: Mapping[str, Any], numbers: list[int], rules: QueueRul
     head, shas = listed.get("main_head_sha"), listed.get("head_shas")
     heads = {number: sha for number in numbers if isinstance(shas, dict)
              and isinstance(sha := shas.get(str(number)), str) and SHA.fullmatch(sha)}
-    return ListingFacts(renovate, drafts, renovate_holds, holds, *_priorities(listed, numbers, rules), rules,
+    staging = _staging_branches(listed)
+    priorities, unverified, untrusted = _priorities(listed, numbers, rules)
+    raised_ignored = _apply_raised(
+        listed, numbers, rules, renovate=renovate, drafts=drafts, holds=holds,
+        staging=staging, priorities=priorities)
+    return ListingFacts(renovate, drafts, renovate_holds, holds, priorities, unverified, untrusted, rules,
                         head if isinstance(head, str) and SHA.fullmatch(head) else None,
-                        staging=_staging_branches(listed), renovate_branches=branches,
-                        recovery=_recovery(listed, numbers, rules), heads=heads)
+                        staging=staging, renovate_branches=branches,
+                        recovery=_recovery(listed, numbers, rules), heads=heads,
+                        raised_ignored=raised_ignored)
+
+
+def _ticket_streak(row: Mapping[str, Any]) -> int:
+    """Ticket turns in a row. A missing or damaged count is 0, so it cannot stop the queue."""
+    streak = row.get("ticket_streak")
+    return streak if type(streak) is int and streak > 0 else 0
+
+
+def record_ticket_turn(row: dict[str, Any], facts: ListingFacts, numbers: Collection[int],
+                       members: Sequence[int]) -> int:
+    """Count ticket turns in a row for ``members`` and return the count before this turn.
+
+    A turn with a normal pull request ends the count. A ticket turn adds one only while
+    a normal pull request that is not held, a draft or parked could have taken it.
+    """
+    before = _ticket_streak(row)
+    if any(facts.priorities.get(pr) == PRIORITY_NORMAL for pr in members):
+        row.pop("ticket_streak", None)
+    elif any(facts.priorities.get(pr) == PRIORITY_TICKET for pr in members) and any(
+            facts.priorities.get(pr) == PRIORITY_NORMAL and pr not in facts.holds
+            and pr not in facts.drafts and str(pr) not in row["parked"] for pr in numbers):
+        row["ticket_streak"] = before + 1
+    return before
+
+
+def restore_ticket_streak(row: dict[str, Any], before: int | None) -> None:
+    """Restore ``ticket_streak`` to ``before`` when a pull request parks in its election round."""
+    if before is None:
+        return
+    row.pop("ticket_streak", None)
+    if before:
+        row["ticket_streak"] = before
 
 
 def queue_row(state: dict[str, Any], name: str) -> dict[str, Any]:
@@ -203,8 +275,7 @@ def turn_ranks(row: Mapping[str, Any], low_due: bool, rules: QueueRules) -> dict
     after ``ticket_slot_every`` turns of it in a row. High is always first.
     """
     order = [PRIORITY_LOW, PRIORITY_NORMAL] if low_due else [PRIORITY_NORMAL, PRIORITY_LOW]
-    streak = row.get("ticket_streak")  # any value in the state; a damaged one counts as 0
-    due = (streak if type(streak) is int and streak > 0 else 0) >= rules.ticket_slot_every
+    due = _ticket_streak(row) >= rules.ticket_slot_every
     order.insert(order.index(PRIORITY_NORMAL) + 1 if due else 0, PRIORITY_TICKET)
     return {rank: place for place, rank in enumerate([PRIORITY_HIGH, *order])}
 
@@ -312,7 +383,7 @@ def _order(row: Mapping[str, Any], listed: Mapping[str, Any], numbers: list[int]
             "parked": None if park is None else parked_details(park, consented.get(str(n)))["reason"],
             "withheld": n in withheld})
     return {"deep": deep, "order": order, "priority_unverified": facts.unverified,
-            "priority_untrusted": facts.untrusted}
+            "priority_untrusted": facts.untrusted, "priority_raised_ignored": facts.raised_ignored}
 
 
 def main(argv: list[str] | None = None) -> int:
