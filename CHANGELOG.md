@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.22.0](https://github.com/mikomiel/merge-guard/compare/v0.21.0...v0.22.0) (2026-12-28)
+
+
+### Features
+
+* add a guard before the writes in the rehearsal of the queue ([#298](https://github.com/mikomiel/merge-guard/issues/298)) ([52c9486](https://github.com/mikomiel/merge-guard/commit/52c94863c5c0ce1bce65c66c6181fe0e8306261f)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* end the turn of a pull request that nobody reviews ([#296](https://github.com/mikomiel/merge-guard/issues/296)) ([c901a3a](https://github.com/mikomiel/merge-guard/commit/c901a3a2546da03a1c7ea652a0a3835c0d408948)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* **policy:** support opt-in allow_clean_refresh with base-tip guard ([#315](https://github.com/mikomiel/merge-guard/issues/315)) ([5b8ec95](https://github.com/mikomiel/merge-guard/commit/5b8ec95c2546095444db3b4cd9f3835ccfed6088))
+* **queue:** add multi-repository --pass-file CLI to queue_rehearsal ([#308](https://github.com/mikomiel/merge-guard/issues/308)) ([475fee9](https://github.com/mikomiel/merge-guard/commit/475fee943e2eda2bb746faa8e43a75171c4d0060)), refs [#292](https://github.com/mikomiel/merge-guard/issues/292) [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* **queue:** add multi-repository run_pass library ([#307](https://github.com/mikomiel/merge-guard/issues/307)) ([7192188](https://github.com/mikomiel/merge-guard/commit/71921888a00b3bb6e6416c46c9c6b4be45a698db)), refs [#292](https://github.com/mikomiel/merge-guard/issues/292) [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* **queue:** add preemption candidate selection and batch skip support ([#302](https://github.com/mikomiel/merge-guard/issues/302)) ([d86474b](https://github.com/mikomiel/merge-guard/commit/d86474ba1973d63f06045c79f59eaa909c740842))
+* **queue:** detect preemption on fresh active-row reads ([#305](https://github.com/mikomiel/merge-guard/issues/305)) ([b6750d8](https://github.com/mikomiel/merge-guard/commit/b6750d80019fe1a63cab59f18eba0017855194bd)), refs [#291](https://github.com/mikomiel/merge-guard/issues/291) [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* **queue:** parse raised_priorities and add ticket_streak helpers ([#309](https://github.com/mikomiel/merge-guard/issues/309)) ([fd8a686](https://github.com/mikomiel/merge-guard/commit/fd8a6865e4fda5b360b60fef15f8bd9b5f4743b1)), refs [#293](https://github.com/mikomiel/merge-guard/issues/293) [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* **queue:** publish and release held status texts in multi-repo pass ([#316](https://github.com/mikomiel/merge-guard/issues/316)) ([787361b](https://github.com/mikomiel/merge-guard/commit/787361b3a65a724e1ec39bc68e19d21754c8c031)), refs [#294](https://github.com/mikomiel/merge-guard/issues/294) [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* **queue:** record pass wait metrics and emit queue_decision summary ([#318](https://github.com/mikomiel/merge-guard/issues/318)) ([1d46dd1](https://github.com/mikomiel/merge-guard/commit/1d46dd1bea9d0813dcf3ae4008f37be272ee1d5e)), refs [#294](https://github.com/mikomiel/merge-guard/issues/294) [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* **queue:** wire preemption loop in run_turns ([#306](https://github.com/mikomiel/merge-guard/issues/306)) ([314ee71](https://github.com/mikomiel/merge-guard/commit/314ee710bcac8fdda67065273abe30044ed18d18)), refs [#291](https://github.com/mikomiel/merge-guard/issues/291) [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* **queue:** wire ticket_streak fairness across election, park give-back, and batches ([#314](https://github.com/mikomiel/merge-guard/issues/314)) ([442b7b8](https://github.com/mikomiel/merge-guard/commit/442b7b86371990c55522bbad37411d7a8046122d)), refs [#293](https://github.com/mikomiel/merge-guard/issues/293) [#99](https://github.com/mikomiel/merge-guard/issues/99)
+* run several turns of one repository in the rehearsal ([#300](https://github.com/mikomiel/merge-guard/issues/300)) ([44fab25](https://github.com/mikomiel/merge-guard/commit/44fab2531831b87ca6cf11267ad8663dffe208fb)), refs [#290](https://github.com/mikomiel/merge-guard/issues/290) [#99](https://github.com/mikomiel/merge-guard/issues/99)
+
+
+### Bug Fixes
+
+* take a damaged read of the queue as a failed read ([#299](https://github.com/mikomiel/merge-guard/issues/299)) ([fcb9bf6](https://github.com/mikomiel/merge-guard/commit/fcb9bf6fe0915456a92f84cf2190f804476e2581)), refs [#99](https://github.com/mikomiel/merge-guard/issues/99)
+
 ## [0.21.0](https://github.com/mikomiel/merge-guard/compare/v0.20.0...v0.21.0) (2026-12-27)
 
 
