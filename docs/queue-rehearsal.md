@@ -210,14 +210,13 @@ else `prepare_row`; (7) release held status texts for prepared rows with `held` 
 (9) attach `batch_decision` when present, and with no stop in any repository run `flush_candidate_clears` and
 `publish` (with `active_reason` and `retain_published=turn.skipped`); (10) if any listing was read, set `last_pass`
 and save.
-When `waiting_reasons` is omitted (`None`), `PassYield` propagates unchanged. When `waiting_reasons` is given,
-`PassYield` is caught after `store.locked()` unwinds: if `hold.reason` is in `waiting_reasons`, held status texts
-(`QUEUE_HELD` for unparked or queue-owned PRs, wrapping each adapter with `CheckedOperations`, skipping repositories
-whose `held` already matches `hold_id` or `"-"` when `hold_id` is missing or invalid, writing with
-`reassert_held=True`, setting `held` only when every write is proven, and logging any busy lock or error without
-raising) are published under a fresh lock. Each summary then sets `ok` (`hold.reason in waiting_reasons`),
-`skipped: true`, `hold: {"reason": ..., "detail": ...}`, and `error` only when `hold.reason` is not in
-`waiting_reasons`.
+When `waiting_reasons` is omitted (`None`), `PassYield` propagates unchanged. When given, `PassYield` is caught
+after `store.locked()` unwinds: if `hold.reason` is in `waiting_reasons`, held status texts (`QUEUE_HELD` for
+unparked or queue-owned PRs, with `CheckedOperations`, per-repository error isolation, `reassert_held=True`,
+skipping rows whose `held` matches `hold_id` or `"-"` when invalid, and setting `held` only when at least one
+`QUEUE_HELD` write is proven) are published under a fresh lock; busy-lock and outer errors are only logged. PRs
+opened mid-hold wait for a new `hold_id` or the next normal pass. Summaries set `ok` (`hold.reason in
+waiting_reasons`), `skipped: true`, `hold: {"reason": ..., "detail": ...}`, and `error` when not waiting.
 An unhandled exception (such as an unknown batch-write outcome) exits without finishing or publishing, leaving
 state at the last save. With `--pass-file FILE` (instead of `--from`, `--listing`, `--answers`, and with unique
 `--repository` names), `queue_rehearsal` runs `run_pass` on a temporary copy of `--state` and

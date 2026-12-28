@@ -84,35 +84,42 @@ def _list_repositories(ordered: Sequence[PassRepository], gates: dict[str, GateO
 
 def _publish_hold(repositories: Sequence[PassRepository], store: QueueStore, hold_id: str | None,
                   now: Callable[[], float]) -> None:
-    """Publish ``QUEUE_HELD`` once per hold id after a waiting yield. Errors are only logged."""
+    """Publish ``QUEUE_HELD`` once per hold id after a waiting yield. Errors are logged per repository."""
     hold = hold_id if isinstance(hold_id, str) and HOLD_ID.fullmatch(hold_id) else "-"
     try:
         with store.locked() as state:
             for repo in repositories:
                 if state["repositories"].get(repo.name, {}).get("held") == hold:
                     continue
-                gate: GateOperations = CheckedOperations(repo.gate, batching=repo.turn_rules.batching != "off")
-                listed = gate.candidates(repo.name)
-                if not isinstance(listed, dict) or listed.get("ok") is not True:
-                    code = listed.get("code") if isinstance(listed, dict) else None
-                    LOGGER.warning("automerge hold not published: %s %s", repo.name, code or "PR_LIST_FAILED")
-                    continue
-                pulls = listed.get("pull_requests", [])
-                if not isinstance(pulls, list) or not all(type(n) is int and n > 0 for n in pulls):
-                    LOGGER.warning("automerge hold not published: %s PR_LIST_FAILED", repo.name)
-                    continue
-                queued = sorted(set(pulls))
-                row = queue_row(state, repo.name)
-                described = descriptions(row, queued, "-")
-                for pr in queued:
-                    parked = row["parked"].get(str(pr))
-                    if parked is None or PARK_OWNERS[parked["reason"]] == "queue":
-                        described[pr] = (QUEUE_HELD, None)
-                turn = RepositoryTurn(repo.name, gate, now, repo.turn_rules, sleep=repo.sleep)
-                if publish(turn, row, described, reassert_held=True):
-                    row["held"] = hold
-                    LOGGER.info("automerge hold published: %s plan %s", repo.name, hold)
-                store.save(state)
+                try:
+                    gate: GateOperations = CheckedOperations(repo.gate, batching=repo.turn_rules.batching != "off")
+                    listed = gate.candidates(repo.name)
+                    if not isinstance(listed, dict) or listed.get("ok") is not True:
+                        code = listed.get("code") if isinstance(listed, dict) else None
+                        LOGGER.warning("automerge hold not published: %s %s", repo.name, code or "PR_LIST_FAILED")
+                        continue
+                    pulls = listed.get("pull_requests", [])
+                    if not isinstance(pulls, list) or not all(type(n) is int and n > 0 for n in pulls):
+                        LOGGER.warning("automerge hold not published: %s PR_LIST_FAILED", repo.name)
+                        continue
+                    queued = sorted(set(pulls))
+                    row = queue_row(state, repo.name)
+                    described = descriptions(row, queued, "-")
+                    held_any = False
+                    for pr in queued:
+                        parked = row["parked"].get(str(pr))
+                        if parked is None or PARK_OWNERS[parked["reason"]] == "queue":
+                            described[pr] = (QUEUE_HELD, None)
+                            held_any = True
+                    turn = RepositoryTurn(repo.name, gate, now, repo.turn_rules, sleep=repo.sleep)
+                    if publish(turn, row, described, reassert_held=True) and held_any:
+                        row["held"] = hold
+                        LOGGER.info("automerge hold published: %s plan %s", repo.name, hold)
+                    store.save(state)
+                except QueueStateError:
+                    raise
+                except Exception as exc:  # noqa: BLE001 - one failing adapter must not starve others
+                    LOGGER.warning("automerge hold not published: %s %s", repo.name, type(exc).__name__)
     except QueueStateError as exc:
         LOGGER.warning("automerge hold not published: %s", exc)
     except Exception as exc:  # noqa: BLE001 - metadata only: the hold itself must stand

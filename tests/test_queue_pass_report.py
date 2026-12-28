@@ -22,23 +22,21 @@ BASE, HEAD = "a" * 40, "b" * 40
 READY = {"ok": True, "pr_state": "open", "head_sha": HEAD, "base_sha": BASE, "ci_state": "green",
          "ci_run_conclusion": "success", "review_state": "approved", "label_history": []}
 WAITING = {**READY, "ci_state": "pending", "ci_run_conclusion": None, "blocking_reason": "CI_RUN_IN_PROGRESS"}
+RULES, TR, HOLD = QueueRules("owner"), TurnRules(EvidenceRules(False)), ("DEPLOY_WAITING",)
+WAIT = lambda: ("DEPLOY_WAITING", "plan")
 
 
-def _store(tmp_path, names, state=None):
-    tmp_path.mkdir(mode=0o700, exist_ok=True)
-    tmp_path.chmod(0o700)
-    store = QueueStore(tmp_path / "queue.json", repositories=names)
+def _store(path, names, state=None):
+    path.mkdir(mode=0o700, exist_ok=True)
+    path.chmod(0o700)
+    store = QueueStore(path / "queue.json", repositories=names)
     if state is not None:
         store.path.write_text(json.dumps(state))
         store.path.chmod(0o600)
     return store
 
 
-def _park(reason, since, head=HEAD):
-    return {"reason": reason, "head": head, "run": [None, None], "review": [None, None], "since": since}
-
-
-def _repo(name, log, *, listing=None, reads=None, status=None, batching="off"):
+def _repo(name, log, *, listing=None, reads=None, status=None):
     def rec(op, *a):
         log.append((name, op, *a))
 
@@ -47,75 +45,72 @@ def _repo(name, log, *, listing=None, reads=None, status=None, batching="off"):
         **dict.fromkeys(_OPERATIONS, lambda *_: {"ok": True}),
         "candidates": lambda _: rec("candidates") or (listing() if callable(listing) else (default if listing is None else listing)),
         "inspect": lambda _, pr: rec("inspect", pr) or (reads or {}).get(pr, READY),
-        "merge": lambda _, pr, *a: rec("merge", pr) or {"ok": True},
-        "refresh": lambda _, pr, *a: rec("refresh", pr) or {"ok": True, "head_sha": "c" * 40},
-        "mark_candidate": lambda _, pr, f: rec("mark", pr, f) or {"ok": True, "changed": True},
         "queue_status": lambda _, d, p: rec("queue_status", dict(d), dict(p)) or (
-            status(d, p) if callable(status) else (status if status is not None else {
-                "ok": True, "published": {str(k): [h or HEAD, t] for k, (t, h) in d.items()}})),
+            status(d, p) if callable(status) else (status or {"ok": True, "published": {str(k): [h or HEAD, t] for k, (t, h) in d.items()}})),
     })
-    return qp.PassRepository(name, gate, QueueRules("owner"), TurnRules(EvidenceRules(False), batching=batching), sleep=lambda _: None)
+    return qp.PassRepository(name, gate, RULES, TR, sleep=lambda _: None)
 
 
-def test_waiting_yield_publishes_only_hold_texts_retries_partial_and_dedups(tmp_path):
+def _hold(repo, store, t, *, guard=WAIT, hold_id="plan-1"):
+    return qp.run_pass([repo], store, now=lambda: t, clock=lambda: t, guard=guard, waiting_reasons=HOLD, hold_id=hold_id)
+
+
+def _park(reason):
+    return {"reason": reason, "head": HEAD, "run": [None, None], "review": [None, None], "since": 10}
+
+
+def test_waiting_yield_publishes_retries_partial_and_dedups(tmp_path):
     state = {"version": 1, "cursor": 0, "repositories": {"one": {"active": None, "parked": {
-        "2": _park("ci_stalled", 10), "3": _park("conflict", 10)}}}}
-    log, store = [], _store(tmp_path, ["one"], state)
-    listing = {"ok": True, "pull_requests": [1, 2, 3], "head_refs": {}}
+        "2": _park("ci_stalled"), "3": _park("conflict")}}}}
+    log, store, listing = [], _store(tmp_path, ["one"], state), {"ok": True, "pull_requests": [1, 2, 3], "head_refs": {}}
     partial = {"ok": True, "published": {"1": [HEAD, QUEUE_HELD], "2": None, "3": [HEAD, "queue=parked reason=conflict owner=author pos=-"]}}
-    s1 = qp.run_pass([_repo("one", log, listing=listing, status=partial)], store, now=lambda: 50, clock=lambda: 50,
-                     guard=lambda: ("DEPLOY_WAITING", "plan"), waiting_reasons=("DEPLOY_WAITING",), hold_id="plan-1")
+    s1 = _hold(_repo("one", log, listing=listing, status=partial), store, 50)
     assert s1 == [{"repository": "one", "results": [], "authority_integrity_failed": False,
                    "ok": True, "skipped": True, "hold": {"reason": "DEPLOY_WAITING", "detail": "plan"}}]
-    assert [e[1] for e in log] == ["candidates", "queue_status"]
     sent = log[1][2]
-    assert sent[1] == (QUEUE_HELD, None) and sent[2] == (QUEUE_HELD, None) and sent[3][0].startswith("queue=parked ")
-    assert "held" not in store.read()["repositories"]["one"]
+    assert [e[1] for e in log] == ["candidates", "queue_status"] and "held" not in store.read()["repositories"]["one"]
+    assert sent[1] == sent[2] == (QUEUE_HELD, None) and sent[3][0].startswith("queue=parked ")
     log.clear()
-    s2 = qp.run_pass([_repo("one", log, listing=listing)], store, now=lambda: 60, clock=lambda: 60,
-                     guard=lambda: ("DEPLOY_WAITING", "plan"), waiting_reasons=("DEPLOY_WAITING",), hold_id="plan-1")
-    assert s2[0]["ok"] and [e[1] for e in log] == ["candidates", "queue_status"] and log[1][3].keys() == {"3"}
-    assert store.read()["repositories"]["one"]["held"] == "plan-1"
+    s2 = _hold(_repo("one", log, listing=listing), store, 60)
+    assert s2[0]["ok"] and log[1][3].keys() == {"3"} and store.read()["repositories"]["one"]["held"] == "plan-1"
     log.clear()
-    s3 = qp.run_pass([_repo("one", log, listing=listing)], store, now=lambda: 70, clock=lambda: 70,
-                     guard=lambda: ("DEPLOY_WAITING", "plan"), waiting_reasons=("DEPLOY_WAITING",), hold_id="plan-1")
-    assert s3[0]["ok"] and log == []
+    assert _hold(_repo("one", log, listing=listing), store, 70)[0]["ok"] and log == []
 
 
-def test_non_waiting_yield_skips_hold_and_errors_are_logged(tmp_path, caplog):
+def test_non_waiting_yield_skips_and_errors_are_isolated(tmp_path, caplog):
     log, store = [], _store(tmp_path, ["one"])
-    s = qp.run_pass([_repo("one", log)], store, now=lambda: 10, clock=lambda: 10,
-                    guard=lambda: ("OTHER_HOLD", "stopped"), waiting_reasons=("DEPLOY_WAITING",), hold_id="bad id!")
+    s = _hold(_repo("one", log), store, 10, guard=lambda: ("OTHER_HOLD", "stopped"), hold_id="bad id!")
     assert s[0]["ok"] is False and s[0]["skipped"] is True and s[0]["error"] == "OTHER_HOLD" and log == []
-    s2 = qp.run_pass([_repo("one", log)], store, now=lambda: 10, clock=lambda: 10,
-                     guard=lambda: ("DEPLOY_WAITING", "wait"), waiting_reasons=("DEPLOY_WAITING",), hold_id="bad id!")
-    assert s2[0]["ok"] is True and store.read()["repositories"]["one"]["held"] == "-"
+    assert _hold(_repo("one", log), store, 10, hold_id="bad id!")[0]["ok"] is True
+    assert store.read()["repositories"]["one"]["held"] == "-"
     store2 = _store(tmp_path / "err", ["one"])
     with executor_lock(store2.path.with_name("automerge.lock")):
         qp._publish_hold([_repo("one", [])], store2, "plan-1", lambda: 10)
-    assert any("AUTOMERGE_PASS_BUSY" in m for m in caplog.messages)
-    qp._publish_hold([_repo("one", [], listing=lambda: (_ for _ in ()).throw(RuntimeError("boom")))],
-                     _store(tmp_path / "exc", ["one"]), "plan-1", lambda: 10)
-    assert any("RuntimeError" in m for m in caplog.messages)
-    bad_repo = qp.PassRepository("one", SimpleNamespace(), QueueRules("owner"), TurnRules(EvidenceRules(False)), sleep=lambda _: None)
-    qp._publish_hold([bad_repo], _store(tmp_path / "inc", ["one"]), "plan-1", lambda: 10)
-    assert any("Unusable" in m for m in caplog.messages)
+    log_ok, s_exc = [], _store(tmp_path / "exc", ["one", "two"])
+    qp._publish_hold([_repo("one", [], listing=lambda: (_ for _ in ()).throw(RuntimeError("boom"))),
+                      _repo("two", log_ok)], s_exc, "plan-1", lambda: 10)
+    qp._publish_hold([qp.PassRepository("one", SimpleNamespace(), RULES, TR)], _store(tmp_path / "inc", ["one"]), "plan-1", lambda: 10)
+    assert all(t in "\n".join(caplog.messages) for t in ("AUTOMERGE_PASS_BUSY", "RuntimeError", "Unusable"))
+    assert s_exc.read()["repositories"]["two"]["held"] == "plan-1" and [e[1] for e in log_ok] == ["candidates", "queue_status"]
+
+
+def test_empty_listing_does_not_set_held(tmp_path):
+    log, store = [], _store(tmp_path, ["one"])
+    _hold(_repo("one", log, listing={"ok": True, "pull_requests": [], "head_refs": {}}), store, 10)
+    assert "held" not in store.read()["repositories"].get("one", {}) and [e[1] for e in log] == ["candidates"]
+    log.clear()
+    _hold(_repo("one", log), store, 20)
+    assert store.read()["repositories"]["one"]["held"] == "plan-1" and log[1][2][1] == (QUEUE_HELD, None)
 
 
 def test_release_held_texts_retains_lost_write(tmp_path):
     state = {"version": 1, "cursor": 0, "repositories": {"one": {
         "active": None, "parked": {}, "held": "plan-1", "published": {"1": [HEAD, QUEUE_HELD], "2": [HEAD, QUEUE_HELD]}}}}
-    log, store = [], _store(tmp_path, ["one"], state)
-    listing = {"ok": True, "pull_requests": [1, 2], "head_refs": {}}
+    store, seen = _store(tmp_path, ["one"], state), []
     partial = {"ok": True, "published": {"1": [HEAD, "queue=eligible reason=- owner=queue pos=1"], "2": None}}
-    checks, seen = iter([None, None, None, None]), []
-
-    def status(d, _):
-        seen.append(store.read()["repositories"]["one"])
-        return partial
-
-    qp.run_pass([_repo("one", log, listing=listing, reads={1: WAITING, 2: WAITING}, status=status)],
-                store, now=lambda: 50, clock=lambda: 50, guard=lambda: next(checks, None))
+    qp.run_pass([_repo("one", [], listing={"ok": True, "pull_requests": [1, 2], "head_refs": {}},
+                       reads={1: WAITING, 2: WAITING}, status=lambda *_: seen.append(store.read()["repositories"]["one"]) or partial)],
+                store, now=lambda: 50, clock=lambda: 50, guard=lambda: None)
     after = store.read()["repositories"]["one"]
     assert "held" not in seen[0] and "held" not in after and after["published"]["2"] == [HEAD, QUEUE_HELD]
 
