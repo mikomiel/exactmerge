@@ -7,6 +7,7 @@ finishes with waiting mark clears and status texts only when no stop occurred.
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from collections.abc import Callable, Collection, Sequence
@@ -21,7 +22,14 @@ from .queue_guard import Guard, GuardedOperations, PassYield, check_guard, enter
 from .queue_order import ListingFacts, QueueRules, listing_facts, queue_row
 from .queue_prepare import flush_candidate_clears, prepare_row
 from .queue_rerun import rerun_base_row
-from .queue_state import HOLD_ID, PARK_OWNERS, QueueStateError, QueueStore
+from .queue_state import (
+    CONSENT_REASONS,
+    HOLD_ID,
+    PARK_OWNERS,
+    QueueStateError,
+    QueueStore,
+    parked_details,
+)
 from .queue_status import QUEUE_HELD, descriptions, publish
 from .queue_turn import RepositoryTurn, TurnRules
 from .queue_turns import run_turns
@@ -151,6 +159,48 @@ def _release_held_repositories(
         save()
 
 
+def _stop_code(summary: dict[str, Any]) -> str | None:
+    if summary.get("authority_integrity_failed"):
+        for result in reversed(summary.get("results", [])):
+            if result.get("authority_integrity_failed"):
+                return result.get("reason")
+    return summary.get("error")
+
+
+def _write_decision(turn: RepositoryTurn, row: dict[str, Any], summary: dict[str, Any],
+                    batch_before: int | None) -> None:
+    """Log one decision line for a repository with batching enabled or a recorded batch."""
+    try:
+        batch, active, decision = row.get("batch"), row.get("active"), turn.batch_decision
+        if turn.rules.batching == "off" and batch is None and batch_before is None:
+            return
+        opened = isinstance(batch, dict) and batch.get("pr") != batch_before
+        record, due = active if batch is None else batch, row.get("serial_due")
+        stop = _stop_code(summary)
+        if stop or summary.get("authority_integrity_failed") or turn.batch_halted is not None:
+            action = "halted"
+        elif batch is not None:
+            action = "batch_opened" if opened else "batch_active"
+        else:
+            action = "idle" if active is None else "pr_active"
+        scanned = decision is not None and decision.get("ready") is not None
+        reason = stop or turn.batch_halted or (None if opened else (decision or {}).get("reason") or "not_reached")
+        payload = {
+            "repository": turn.name, "action": action, "reason": reason,
+            "active_reason": None if turn.active_reason == "-" else turn.active_reason,
+            "holder": due if record is None else record["pr"],
+            "since": None if record is None else record.get("wait_since"),
+            "serial_due": due, "ready": decision["ready"] if scanned else None,
+            "left_out": {code: sorted(prs) for code, prs in decision["left_out"].items()} if scanned else None,
+            "scan_cut": decision.get("scan_cut") if decision is not None else None,
+            "low_withheld": len(turn.withheld),
+            "queue_depth": summary.get("queue_depth"),
+        }
+        LOGGER.info("automerge: queue_decision %s", json.dumps(payload, separators=(",", ":"), sort_keys=True))
+    except Exception as exc:  # noqa: BLE001 - a diagnostic must never stop a pass
+        LOGGER.warning("automerge: queue_decision not written: %s", type(exc).__name__)
+
+
 def _run_pass(repositories: Sequence[PassRepository], store: QueueStore, summaries: dict[str, dict[str, Any]],
               now: Callable[[], float], clock: Callable[[], float], guard: Guard | None) -> None:
     with store.locked() as state:
@@ -185,6 +235,8 @@ def _run_pass(repositories: Sequence[PassRepository], store: QueueStore, summari
             if prepare_row(e[0], e[1], e[2], e[3], open_prs=e[4], save=save):
                 break
         _release_held_repositories(ordered, listed_repos, summaries, save, step_guard)
+        batches_before = {name: e[1]["batch"]["pr"] if isinstance(e[1].get("batch"), dict) else None
+                          for name, e in listed_repos.items()}
         for repo in ordered:
             if _stopped(summaries):
                 break
@@ -201,11 +253,27 @@ def _run_pass(repositories: Sequence[PassRepository], store: QueueStore, summari
         for turn, *_ in prepared:
             if turn.batch_decision is not None:
                 turn.summary["batch_decision"] = turn.batch_decision
-        if not _stopped(summaries):
+        stopped = _stopped(summaries)
+        if not stopped:
             for turn, row, *_, open_prs in prepared:
                 flush_candidate_clears(turn, row, open_prs=open_prs, save=save)
-            for turn, row, *_ in prepared:
-                publish(turn, row, descriptions(row, turn.queued or [], turn.active_reason), retain_published=turn.skipped)
+        for turn, row, *_ in prepared:
+            summary, current = turn.summary, now()
+            described = descriptions(row, turn.queued or [], turn.active_reason)
+            summary["queue_depth"] = len(described)
+            active_slot = row["active"] if row["active"] is not None else row.get("batch")
+            summary["head_wait_s"] = round(current - active_slot["wait_since"]) if active_slot is not None else 0
+            owners = {"operator"} if active_slot is not None else {"operator", "queue"}
+            consents = row.get("consented", {})
+            # CONSENT_REASONS matches the Renovate label hold reasons; stale consents report a different reason.
+            summary["park_wait_s"] = round(max(
+                (current - parked["since"] for key, parked in row["parked"].items()
+                 if "since" in parked
+                 and (details := parked_details(parked, consents.get(key)))["owner"] in owners
+                 and details["reason"] not in CONSENT_REASONS), default=0))
+            _write_decision(turn, row, summary, batches_before.get(turn.name))
+            if not stopped:
+                publish(turn, row, described, retain_published=turn.skipped)
         if listed_repos:
             state["last_pass"] = clock()
             save()

@@ -103,6 +103,7 @@ class RepositoryTurn:
     ``withheld`` are the low pull requests that a deep queue holds back.
     ``batch_decision`` says who is ready for a batch, or why a group of suspects or the active one got the turn.
     None when nothing looked for a batch, and after a stop code of the scan.
+    ``batch_halted`` is the code of the last batch halt in this pass, including a retryable one, or None.
     ``batch_checked`` says that the step of the batch looked for one in this turn, because no pull request was active.
     ``priorities`` replace those of the listing in the election of this turn.
     ``active_read`` is the read of the active pull request, also a failed one.
@@ -125,6 +126,7 @@ class RepositoryTurn:
     base_head: str | None = None
     withheld: set[int] = field(default_factory=set)
     batch_decision: dict[str, Any] | None = None
+    batch_halted: str | None = None
     batch_checked: bool = False
     priorities: dict[int, int] = field(default_factory=dict)
     active_read: Mapping[str, Any] = field(default_factory=dict)
