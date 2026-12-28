@@ -18,6 +18,7 @@ The listing is the answer of the [`candidates` operation](executor-operations.md
 | `queue_label_events` | number to label name to the newest event, `{actor, added}` |
 | `main_head_sha` | SHA of the head of the base branch, 40 lower-case hex digits. Any other value counts as absent |
 | `head_shas` | number to the SHA of its head, in the same form. A [batch](queue-batch.md#a-parked-one-with-a-new-head) uses it to see a new head of a parked one. An absent or malformed entry shows no new head |
+| `raised_priorities` | optional; number to `"high"` or `"ticket"` from another program |
 
 A number is a text in the keys of an object. A Renovate pull request has a branch that
 starts with `renovate/` or the label `renovate`. A staging pull request has a branch that
@@ -33,8 +34,8 @@ A lower rank comes first.
 
 | Rank | Priority | Comes from |
 | --- | --- | --- |
-| 0 | high | label `queue/high` that the operator added |
-| 1 | ticket | another program raised the pull request; no label gives it |
+| 0 | high | label `queue/high` that the operator added, or `raised_priorities` |
+| 1 | ticket | another program raised the pull request in `raised_priorities`; no label gives it |
 | 2 | normal | label `queue/normal`, or no priority label |
 | 3 | low | label `queue/low` |
 
@@ -43,6 +44,13 @@ when its newest event is an add by the operator; the case of the login does not 
 Otherwise the pull request is normal, and it is listed as unverified (no usable event) or
 untrusted (another account). A pull request that has `queue/normal` or `queue/low` too is
 in neither list, because `queue/high` does not count there.
+
+`raised_priorities` counts only for a pull request that has no priority label
+(`queue/high`, `queue/normal` or `queue/low` by default, including an unverified or
+untrusted `queue/high`), and is not Renovate, a draft, held or on a staging branch. Any
+other value counts for nothing and puts the pull request number in
+`priority_raised_ignored` (`ListingFacts.raised_ignored`). A `raised_priorities` value
+that is not an object is ignored.
 
 ## The recovery label
 
@@ -71,6 +79,11 @@ A slot gives a waiting group a turn. The counts are in the [queue state](queue-s
   each priority. Before that it comes after the others of its priority.
 - After 5 normal selections (`normal_streak`), low comes before normal.
 - After 3 ticket selections in a row (`ticket_streak`), ticket comes after normal.
+  `record_ticket_turn` clears `ticket_streak` for a turn with a normal pull request and
+  increments it by 1 for a ticket turn only while a normal pull request that is not held,
+  a draft or parked waits. `restore_ticket_streak` restores a saved count, and a missing
+  or damaged `ticket_streak` counts as 0. Caller wiring in election, active park
+  give-back and batch open follows in Part 2.
 
 ## Pressure
 
@@ -92,7 +105,8 @@ python3 -m merge_guard.queue_order --state PATH --repository NAME [...] --from N
 `FILE` is the listing as JSON, at most 4 MiB; `-` is standard input. Name every repository
 of the state file with `--repository`, and the one of the listing with `--from`.
 
-The output has `from`, `deep`, `order`, `priority_unverified` and `priority_untrusted`.
+The output has `from`, `deep`, `order`, `priority_unverified`, `priority_untrusted` and
+`priority_raised_ignored`.
 Each item of `order` has `pr`, `priority` (the rank), `effective` (the place of that rank
 after the slots), `renovate`, `draft`, `hold`, `parked` (both a reason or `null`) and
 `withheld`. The command selects nothing: a held, draft, parked or withheld pull request is
