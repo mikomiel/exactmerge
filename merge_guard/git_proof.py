@@ -3,7 +3,7 @@
 These functions read a clone and answer. They read no forge, write nothing and move no
 ref. ``docs/git-proof.md`` says what each answer means.
 
-No command uses the two proofs yet.
+Only ``is_clean_refresh`` is used by the gate, behind ``[review] allow_clean_refresh = true``.
 """
 
 from __future__ import annotations

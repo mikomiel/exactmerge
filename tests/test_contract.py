@@ -40,6 +40,7 @@ FROZEN_SCHEMA = {
         "reviewer_id", "reviewer_login", "reviewer_type", "required_checks",
         "gate_context", "review_workflow", "merge_workflow", "carry_unchanged_diff",
         "require_reviewed_head", "request_sender_id", "require_app_approval",
+        "allow_clean_refresh",
     },
     "paths": {"ordinary", "dependency_update_exemption"},
 }
@@ -113,6 +114,33 @@ def test_the_documents_cover_the_reviewed_head_field_and_each_of_its_codes():
                   if line.startswith(("| 1 |", "| 2 |"))}
     assert "review_edit_state_unusable" in exit_codes["1"]
     assert "policy_reviewed_head_forge_unsupported" in exit_codes["2"]
+
+
+CLEAN_REFRESH_CODES = {
+    "approved_clean_refresh": "`success` reason",
+    "policy_allow_clean_refresh_invalid": "unusable input, exit 2",
+    "policy_clean_refresh_requires_reviewed_head": "unusable input, exit 2",
+    "policy_clean_refresh_forge_unsupported": "unusable input, exit 2",
+}
+
+
+def test_every_clean_refresh_code_is_emitted_by_the_source():
+    source = "".join(path.read_text(encoding="utf-8")
+                     for path in (ROOT / "merge_guard").glob("*.py"))
+    for code in CLEAN_REFRESH_CODES:
+        assert f'"{code}"' in source, code
+
+
+def test_the_documents_cover_the_clean_refresh_field_and_each_of_its_codes():
+    cli_text = (ROOT / "docs" / "cli.md").read_text(encoding="utf-8")
+    reasons_text = (ROOT / "docs" / "reasons.md").read_text(encoding="utf-8")
+    assert "`allow_clean_refresh`" in cli_text
+    for code, channel in CLEAN_REFRESH_CODES.items():
+        assert f"| `{code}` | {channel} |" in cli_text, code
+        assert f"`{code}`" in reasons_text, code
+    exit_codes = {line.split("|")[1].strip(): line for line in cli_text.splitlines()
+                  if line.startswith("| 2 |")}
+    assert "policy_clean_refresh_forge_unsupported" in exit_codes["2"]
 
 
 def test_the_action_captures_the_envelope_and_reports_it_through_github_output():

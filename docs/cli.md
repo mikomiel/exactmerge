@@ -73,7 +73,7 @@ python3 scripts/merge_guard.py doctor [--text] [--policy PATH] [--forge github]
 | --- | --- |
 | 0 | The run completed. **It does not mean the verdict was positive.** The verdict is carried by the JSON `result` and by the forge status; a gate must never be built on the step's exit code alone |
 | 1 | An operation failed after the inputs were accepted (forge API error, [an unreadable pull request](#a-pull-request-that-cannot-be-read), unproven postcondition, a review edit state that cannot be read: `review_edit_state_unusable`) |
-| 2 | The inputs are unusable (unreadable or invalid policy, no forge named, the reviewed-head rule on Forgejo: `policy_reviewed_head_forge_unsupported`, no usable Forgejo URL or token, or a write to Forgejo), or a write was attempted outside a trusted workflow context |
+| 2 | The inputs are unusable (unreadable or invalid policy, no forge named, the reviewed-head rule on Forgejo: `policy_reviewed_head_forge_unsupported`, clean refresh on Forgejo: `policy_clean_refresh_forge_unsupported`, no usable Forgejo URL or token, or a write to Forgejo), or a write was attempted outside a trusted workflow context |
 
 ## Output
 
@@ -514,6 +514,7 @@ warning: a typo would otherwise silently change which rule runs.
 | | `request_sender_id` | Omit for queue mode. A positive integer selects [explicit requests](trusted-relay.md#explicit-requests) instead: the numeric user ID of a dedicated GitHub App bot, not the App or installation ID |
 | | `carry_unchanged_diff` | **Deprecated.** Boolean, `false` by default. The old rule behind it is removed, so `true` has no effect in this release: a new head needs a new approval. An older release reads an absent key as `true`, so keep an explicit `false`. A later release removes the key ([#48](https://github.com/mikomiel/merge-guard/issues/48)) |
 | | `require_reviewed_head` | Off by default. When enabled each counted approval needs an unedited body ending in `Reviewed-Head: <head>`. Refuses `carry_unchanged_diff = true`. See [The reviewed head](#the-reviewed-head). |
+| | `allow_clean_refresh` | Off by default. When enabled on GitHub with `require_reviewed_head = true`, allows an earlier unedited approval from the configured reviewer to count when git proves the new head only merges the base branch. See [Clean refresh](#clean-refresh). |
 | `[paths]` | `ordinary` | Allowlist of paths an authorised merge may touch; anything else is human-only |
 | | `dependency_update_exemption` | Whether a dependency update is ordinary, off by default |
 
@@ -689,6 +690,37 @@ not a patch. A release that does not know the field refuses it with
 that check ignores it, so the protection would not run. Add the field to a policy
 file in the same change as the pin of a release that knows it, and let the
 reviewers write the line before you turn the switch on.
+
+## Clean refresh
+
+`[review] allow_clean_refresh` is a boolean and is `false` by default. It
+requires `require_reviewed_head = true` (which requires
+`carry_unchanged_diff = false`) and `forge = "github"`.
+
+When it is enabled and `review_verdict` returns `("pending",
+"current_head_approval_required")` or `("pending", "reviewed_head_mismatch")`,
+the gate checks whether the configured reviewer's latest decisive review is an
+unedited `APPROVED` review with no trusted `CHANGES_REQUESTED` review and no
+newer trusted `DISMISSED` review, submitted after the last base-branch change,
+whose GraphQL body starts with
+`<!-- github-review:<reviewed head> -->\n<!-- github-review-base:<reviewed base> -->\n`
+(with `reviewed head` different from the current head, never relying on mutable
+`commit_id`) and ends with `Reviewed-Head: <reviewed head>`. Only then does the
+GitHub adapter fetch `base` and `head` (`+base:refs/refresh/base` and
+`+head:refs/refresh/head`) into a temporary blobless bare repository and run
+`merge_guard.git_proof.is_clean_refresh`. Any error, missing token, timeout, or
+failed proof fails closed and keeps the original pending reason.
+
+When proven, the review verdict is `("success", "approved_clean_refresh")`. Exact-head
+CI checks, `additional_check_not_green`, `pull_request_from_fork`, and sensitive-path
+checks still run unchanged.
+
+| Code | Where | Meaning |
+| --- | --- | --- |
+| `approved_clean_refresh` | `success` reason | Git proved that the new head only merges the base branch into an earlier unedited approval from the configured reviewer |
+| `policy_allow_clean_refresh_invalid` | unusable input, exit 2 | The switch is not a boolean |
+| `policy_clean_refresh_requires_reviewed_head` | unusable input, exit 2 | The switch is on without `require_reviewed_head = true` |
+| `policy_clean_refresh_forge_unsupported` | unusable input, exit 2 | The switch is on and the forge is `forgejo` |
 
 ## The forge
 

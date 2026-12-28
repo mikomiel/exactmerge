@@ -37,6 +37,11 @@ carry_unchanged_diff = false
 # "Reviewed-Head: <40-character head SHA>" and must not edit it afterwards.
 # It needs GitHub: see "The reviewed head" in docs/cli.md.
 require_reviewed_head = false
+# Set allow_clean_refresh = true only together with require_reviewed_head = true
+# (and carry_unchanged_diff = false). Reuses an earlier unedited approval from
+# the configured reviewer only when git proves the new head only merges the base
+# branch. It needs GitHub: see "Clean refresh" in docs/cli.md.
+allow_clean_refresh = false
 
 [paths]
 # An allowlist. Anything not matched is human-only.

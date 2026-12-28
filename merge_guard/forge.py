@@ -130,6 +130,14 @@ class Forge(Protocol):
         """
         ...
 
+    def prove_clean_refresh(self, reviewed_base: str, reviewed_head: str,
+                            base: str, head: str) -> bool:
+        """Whether ``head`` only merges ``base`` into ``reviewed_head`` since ``reviewed_base``.
+
+        Fails closed returning False when the proof cannot be established.
+        """
+        ...
+
     def request(self, path: str) -> Any:
         """A repository-relative read: collaborator permission, and the issue a close names."""
         ...
