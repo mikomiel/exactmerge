@@ -11,7 +11,9 @@ import copy
 import json
 import logging
 import math
+import os
 import sys
+import tempfile
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -33,10 +35,11 @@ from .queue_coalesce import overtake_row, repair_row
 from .queue_evidence import EvidenceRules
 from .queue_guard import GuardedOperations, PassYield, check_guard, enter_pass
 from .queue_order import QueueRules, _read_listing, listing_facts, queue_row
+from .queue_pass import PassRepository, run_pass
 from .queue_prepare import prepare_row
 from .queue_rerun import rerun_base_row
 from .queue_select import elect_row
-from .queue_state import SHA, QueueStateError, QueueStore, encoded_state
+from .queue_state import SHA, QueueStateError, QueueStore, encoded_state, write_private
 from .queue_status import descriptions, publish
 from .queue_turn import BATCHING, RepositoryTurn, TurnRules
 from .queue_turns import run_turns
@@ -62,8 +65,9 @@ STEPS = (rerun_base_row, prepare_row, batch_row, elect_row, active_row, overtake
 class RecordedGate:
     """``GateOperations`` from an answers file. A write is only noted in ``operations``."""
 
-    def __init__(self, answers: dict[str, Any]) -> None:
+    def __init__(self, answers: dict[str, Any], listing: dict[str, Any] | None = None) -> None:
         self.answers = answers
+        self.listing = listing
         self.operations: list[dict[str, Any]] = []
 
     def _read(self, operation: str, pull_request: int) -> Any:
@@ -73,6 +77,8 @@ class RecordedGate:
             raise OperationRefused("REHEARSAL_ANSWER_MISSING") from None
 
     def candidates(self, repository):
+        if self.listing is not None:
+            return self.listing
         raise OperationRefused("REHEARSAL_ANSWER_MISSING")  # the listing is a file of its own
 
     def rerun_lost(self, repository, pull_request):
@@ -193,8 +199,9 @@ def _captured_log() -> Iterator[list[str]]:
         logger.setLevel(level)
 
 
-def _read_answers(source: str) -> dict[str, Any]:
-    answers = read_answer(source)
+def _validate_answers(answers: Any) -> dict[str, Any]:
+    if not isinstance(answers, dict) or answers.get("ok") is not True:
+        raise AnswerUnusable
     if not all(isinstance(answers.get(section, {}), dict) for section in _SECTIONS) or not isinstance(
             answers.get("batch_open", []), list):
         raise AnswerUnusable
@@ -203,6 +210,50 @@ def _read_answers(source: str) -> dict[str, Any]:
             isinstance(text, str) for text in hold) for hold in guard)):
         raise AnswerUnusable
     return answers
+
+
+def _read_answers(source: str) -> dict[str, Any]:
+    return _validate_answers(read_answer(source))
+
+
+def _rehearse_pass(args: argparse.Namespace, state: dict[str, Any], before: dict[str, Any],
+                   source: str) -> dict[str, Any]:
+    data = read_answer(source)
+    if not isinstance(data, dict) or data.get("ok") is not True:
+        raise AnswerUnusable
+    entries = data.get("repositories")
+    if not isinstance(entries, dict) or set(entries) != set(args.repository):
+        raise AnswerUnusable
+    gates = {}
+    for name in args.repository:
+        item = entries[name]
+        if (not isinstance(item, dict) or not isinstance(listing := item.get("listing"), dict)
+                or not isinstance(listing.get("ok"), bool)
+                or "guard" in (answers := _validate_answers(item.get("answers", {"ok": True})))):
+            raise AnswerUnusable
+        gates[name] = RecordedGate(answers, listing)
+    guard_answers = _validate_answers({"ok": True, "guard": data["guard"]})["guard"] if "guard" in data else None
+    now = time.time if args.now is None else lambda: args.now
+    qrules = QueueRules(args.operator, recovery_label=args.recovery_label)
+    trules = TurnRules(EvidenceRules(args.marks_candidates), executor_login=args.executor, batching=args.batching)
+    repos = [PassRepository(name, gates[name], qrules, trules, sleep=lambda _: None) for name in args.repository]
+    guard_iter = None if guard_answers is None else iter(guard_answers)
+    guard = None if guard_iter is None else lambda: None if (item := next(guard_iter, None)) is None else (item[0], item[1])
+    hold_info: dict[str, str] | None = None
+    with tempfile.TemporaryDirectory() as directory:
+        os.chmod(directory, 0o700)
+        store = QueueStore(Path(directory) / "queue.json", repositories=args.repository)
+        if args.state.exists():
+            write_private(store.path, encoded_state(state, args.repository))
+        with _captured_log() as messages:
+            try:
+                summaries = run_pass(repos, store, now=now, clock=now, guard=guard)
+            except PassYield as hold:
+                summaries, hold_info = [], {"reason": hold.reason, "detail": hold.detail}
+        after = store.read()
+    extra = {"hold": hold_info} if hold_info is not None else {}
+    return {"repositories": summaries, **extra, "operations": {n: g.operations for n, g in gates.items()},
+            "messages": messages, "before": before, "after": after}
 
 
 def _rehearse(args: argparse.Namespace, state: dict[str, Any], before: dict[str, Any],
@@ -254,11 +305,13 @@ def main(argv: list[str] | None = None) -> int:
                                      description="Show what a merge queue would do. Writes nothing.")
     parser.add_argument("--state", required=True, type=Path, metavar="PATH")
     parser.add_argument("--repository", required=True, action="append", metavar="NAME")
-    parser.add_argument("--from", dest="source", required=True, metavar="NAME")
+    parser.add_argument("--from", dest="source", metavar="NAME")
     parser.add_argument("--operator", required=True, metavar="LOGIN")
     parser.add_argument("--executor", required=True, metavar="LOGIN", help="the account that merges")
-    parser.add_argument("--listing", required=True, metavar="FILE", help="'-' is standard input")
-    parser.add_argument("--answers", required=True, metavar="FILE")
+    parser.add_argument("--listing", metavar="FILE", help="'-' is standard input")
+    parser.add_argument("--answers", metavar="FILE")
+    parser.add_argument("--pass-file", metavar="FILE",
+                        help="run a multi-repository pass on a copy of the state")
     parser.add_argument("--marks-candidates", action="store_true",
                         help="CI runs in full only on a marked merge candidate")
     parser.add_argument("--batching", choices=BATCHING, default="off",
@@ -267,7 +320,14 @@ def main(argv: list[str] | None = None) -> int:
                         help="marks what can merge into a red base branch (default: none)")
     parser.add_argument("--now", type=float, metavar="SECONDS", help="default: the clock")
     args = parser.parse_args(argv)
-    if args.source not in args.repository:
+    if args.pass_file is not None:
+        if args.source is not None or args.listing is not None or args.answers is not None:
+            parser.error("--pass-file cannot be combined with --from, --listing, or --answers")
+        if len(set(args.repository)) != len(args.repository):
+            parser.error("--repository names must be unique with --pass-file")
+    elif args.source is None or args.listing is None or args.answers is None:
+        parser.error("--from, --listing, and --answers are required without --pass-file")
+    elif args.source not in args.repository:
         parser.error("--from must be one of the --repository names")
     if not args.operator or not args.executor:
         parser.error("--operator and --executor must not be empty")
@@ -275,17 +335,27 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--now must be a time of 0 or more")
     unusable = "queue_listing_unusable"
     try:
-        listed, numbers = _read_listing(args.listing)
-        unusable = "queue_answers_unusable"
-        answers = _read_answers(args.answers)
-        state = QueueStore(args.state, repositories=args.repository).read()
-        # Outside the next ``try``: a row too deep to copy is damaged state, not a damaged answer.
-        before = copy.deepcopy(queue_row(state, args.source))
-        try:
-            report = _rehearse(args, state, before, listed, numbers, answers)
-        # An answer value that is too deep to log, or a batch write with no usable answer.
-        except (RecursionError, Unusable) as exc:
-            raise AnswerUnusable from exc
+        if args.pass_file is not None:
+            unusable = "queue_answers_unusable"
+            state = QueueStore(args.state, repositories=args.repository).read()
+            # Outside the next ``try``: state too deep to copy is damaged state, not a damaged answer.
+            before = copy.deepcopy(state)
+            try:
+                report = _rehearse_pass(args, state, before, args.pass_file)
+            except (RecursionError, Unusable) as exc:
+                raise AnswerUnusable from exc
+        else:
+            listed, numbers = _read_listing(args.listing)
+            unusable = "queue_answers_unusable"
+            answers = _read_answers(args.answers)
+            state = QueueStore(args.state, repositories=args.repository).read()
+            # Outside the next ``try``: a row too deep to copy is damaged state, not a damaged answer.
+            before = copy.deepcopy(queue_row(state, args.source))
+            try:
+                report = _rehearse(args, state, before, listed, numbers, answers)
+            # An answer value that is too deep to log, or a batch write with no usable answer.
+            except (RecursionError, Unusable) as exc:
+                raise AnswerUnusable from exc
     except (AnswerUnusable, QueueStateError, OSError, RecursionError) as exc:
         if isinstance(exc, AnswerUnusable):
             code = unusable

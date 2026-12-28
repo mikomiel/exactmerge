@@ -1,4 +1,4 @@
-"""Multi-repository pass: lock, rotation, listing errors, stops, staging gate and crash safety."""
+"""Multi-repository pass: lock, rotation, listing errors, stops, staging gate, crash safety and CLI."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from merge_guard import queue_pass as qp
+from merge_guard import queue_rehearsal as qr
 from merge_guard.operations import _OPERATIONS, OperationRefused
 from merge_guard.queue_evidence import EvidenceRules
 from merge_guard.queue_guard import PassYield
@@ -168,3 +169,47 @@ def test_second_pass_after_saved_batch_or_merge_does_not_repeat(tmp_path):
     log.clear()
     qp.run_pass([_repo("one", log, reads={1: {**READY, "pr_state": "merged"}})], s_merge, now=_clock, clock=_clock)
     assert [e[1] for e in log if e[1] == "merge"] == []
+
+
+def test_cli_pass_file_rehearses_copy_without_mutating_state(tmp_path, capsys):
+    store, pf = _store(tmp_path, ["one", "two"], {"version": 1, "cursor": 0, "repositories": {"one": {"active": None, "parked": {}}}}), tmp_path / "pass.json"
+    text = store.path.read_text()
+    pf.write_text(json.dumps({"ok": True, "repositories": {
+        "one": {"listing": {"ok": True, "pull_requests": [1], "head_refs": {}},
+                "answers": {"ok": True, "inspect": {"1": READY}, "merge": {"1": {"ok": True}}}},
+        "two": {"listing": {"ok": False, "code": "FORGE_DOWN"}}}}))
+    code = qr.main(["--state", str(store.path), "--repository", "one", "--repository", "two",
+                    "--operator", "owner", "--executor", "bot", "--now", "10", "--pass-file", str(pf)])
+    report = json.loads(capsys.readouterr().out)
+    assert code == 0 and store.path.read_text() == text and report["after"]["cursor"] == 1
+    assert [r["repository"] for r in report["repositories"]] == ["one", "two"]
+    assert report["repositories"][1]["error"] == "FORGE_DOWN" and report["repositories"][0]["results"][0]["outcome"] == "merged"
+    assert set(report["operations"]) == {"one", "two"} and isinstance(report["messages"], list) and report["before"]["cursor"] == 0
+
+
+def test_cli_pass_file_hold_and_validation(tmp_path, capsys):
+    store, pf = _store(tmp_path, ["one", "two"], {"version": 1, "cursor": 0, "repositories": {"one": {"active": None, "parked": {}}}}), tmp_path / "pass.json"
+    text = store.path.read_text()
+    base_args = ["--state", str(store.path), "--operator", "owner", "--executor", "bot", "--now", "10", "--pass-file", str(pf)]
+    pf.write_text(json.dumps({"ok": True, "guard": [["EXAMPLE_WAITING", "paused"]], "repositories": {
+        "one": {"listing": {"ok": True, "pull_requests": [1], "head_refs": {}}},
+        "two": {"listing": {"ok": False, "code": "FORGE_DOWN"}}}}))
+    code = qr.main([*base_args, "--repository", "one", "--repository", "two"])
+    report = json.loads(capsys.readouterr().out)
+    assert code == 0 and report["repositories"] == [] and report["hold"] == {"reason": "EXAMPLE_WAITING", "detail": "paused"}
+    assert store.path.read_text() == text
+    for bad in (
+        {"ok": False, "repositories": {"one": {"listing": {"ok": True}}, "two": {"listing": {"ok": True}}}},
+        {"ok": True, "repositories": {"one": {"listing": {"ok": True}}}},
+        {"ok": True, "repositories": {"one": {"listing": {"ok": True}, "answers": {"ok": True, "guard": []}}, "two": {"listing": {"ok": True}}}},
+    ):
+        pf.write_text(json.dumps(bad))
+        assert qr.main([*base_args, "--repository", "one", "--repository", "two"]) == 2
+        assert json.loads(capsys.readouterr().out) == {"error": "queue_answers_unusable"}
+    for extra in (("--from", "one"), ("--listing", str(pf)), ("--answers", str(pf))):
+        with pytest.raises(SystemExit) as exc:
+            qr.main([*base_args, "--repository", "one", "--repository", "two", *extra])
+        assert exc.value.code == 2
+    with pytest.raises(SystemExit) as exc:
+        qr.main([*base_args, "--repository", "one", "--repository", "one"])
+    assert exc.value.code == 2
