@@ -359,15 +359,19 @@ def _clean_up(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, op
 
 
 def batch_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int], *,
-              open_prs: Collection[int], save: Callable[[], None]) -> bool:
+              open_prs: Collection[int], save: Callable[[], None], preempted: object = None) -> bool:
     """Follow the batch of ``row``, or clean up and open one when the turn is free. True for an integrity stop.
 
     ``turn.ended`` is set when a batch stays, is merged or opens, when a staging pull request is not the one of
-    the record, when the branches could not be read, and after a stop code.
+    the record, when the branches could not be read, and after a stop code. When ``preempted`` is not ``None``,
+    no batch is checked and ``turn.batch_checked`` stays ``False``, while off-policy cleanup still runs.
     """
-    batch, turn.batch_checked = row.get("batch"), row["active"] is None
-    if batch is None and turn.rules.batching == "off":
-        if row["active"] is None and not row.keys().isdisjoint(_SPLIT_KEYS):
+    batch = row.get("batch")
+    turn.batch_checked = preempted is None and row["active"] is None
+    if preempted is not None or batch is None and turn.rules.batching == "off":
+        if (batch is None and turn.rules.batching == "off"
+                and (preempted is not None or row["active"] is None)
+                and not row.keys().isdisjoint(_SPLIT_KEYS)):
             for key in _SPLIT_KEYS:
                 row.pop(key, None)
             save()

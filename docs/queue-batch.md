@@ -30,6 +30,7 @@ and the status texts are still published. A stop code ends the pass: then neithe
 
 | The step sees | Effect |
 | --- | --- |
+| `preempted` is set | Nothing here (leaving `batch_checked` false), except off-policy [clean-up](#the-clean-up) when no batch is recorded |
 | `off` and no batch | Nothing but the [clean-up](#the-clean-up) |
 | [branches](queue-order.md#the-listing) that the listing cannot show | Halt with `BATCH_LISTING_UNREADABLE`, on the staging pull request or on number 0 |
 | no batch, and an active pull request | Nothing here. A [later step](#the-overtake) can open a batch |
