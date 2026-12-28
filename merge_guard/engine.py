@@ -238,7 +238,29 @@ def _clean_refresh_proven(
         reviewed_base, reviewed_head, pr["base"]["sha"], head) is True
     if silence is not None:
         silence.proof_seconds += max(0.0, time.perf_counter() - started)
-    return proven
+    if not proven:
+        return False
+    # Re-read mutable review and base-change state after the git fetch (TOCTOU guard).
+    fresh_pr = _read_pull(api, pr["number"])
+    if not mg.same_refs(pr, fresh_pr, policy):
+        return False
+    author = pr["user"]["login"]
+    if not isinstance(fresh_pr.get("user"), dict) or fresh_pr["user"].get("login") != author:
+        return False
+    fresh_reviews = api.reviews(pr["number"])
+    fresh_maintainers = maintainer_ids(api, fresh_reviews, author)
+    fresh_candidate = mg.clean_refresh_candidate(
+        fresh_reviews, head, author, fresh_maintainers, policy)
+    if fresh_candidate is None or fresh_candidate["id"] != candidate["id"]:
+        return False
+    fresh_states = api.review_edit_state(pr["number"])
+    fresh_state = fresh_states.get(fresh_candidate["id"]) if isinstance(fresh_states, dict) else None
+    if not mg.edit_state_usable(fresh_state):
+        raise ApiError("review_edit_state_unusable")
+    fresh_attached = {**fresh_candidate, "edit_state": {
+        "body": fresh_state["body"], "last_edited_at": fresh_state["last_edited_at"]}}
+    fresh_base_changed_at = api.base_changed_at(pr["number"])
+    return mg.clean_refresh_target(fresh_attached, fresh_base_changed_at, head=head) == target
 
 
 def _plan_with_clean_refresh(snapshot: list[dict[str, Any]], policy: mg.Policy,

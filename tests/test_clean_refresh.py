@@ -255,8 +255,8 @@ def test_clean_refresh_approves_in_review_and_merges(tmp_path):
     review_result = engine.run_review(fake, rule, apply=True, event_head=None)
     assert review_result["heads"][data["head"]] == ("success", "approved_clean_refresh")
     assert fake.published == [(data["head"], "success", "approved_clean_refresh")]
-    assert fake.edit_reads == [1]
-    assert fake.base_change_reads == [1]
+    assert fake.edit_reads == [1, 1]
+    assert fake.base_change_reads == [1, 1]
     assert fake.proof_calls == [(data["reviewed_base"], data["reviewed_head"],
                                  data["base"], data["head"])]
 
@@ -296,8 +296,8 @@ def test_clean_refresh_promotes_when_forge_moves_commit_id_to_new_head(tmp_path)
     review_result = engine.run_review(fake, rule, apply=True, event_head=None)
     assert review_result["heads"][head] == ("success", "approved_clean_refresh")
     assert fake.published == [(head, "success", "approved_clean_refresh")]
-    assert fake.edit_reads == [1]
-    assert fake.base_change_reads == [1]
+    assert fake.edit_reads == [1, 1]
+    assert fake.base_change_reads == [1, 1]
     assert fake.proof_calls == [(data["reviewed_base"], data["reviewed_head"],
                                  data["base"], head)]
 
@@ -727,3 +727,67 @@ def test_clean_refresh_skips_proof_when_forge_silence_exhausts_budget(tmp_path):
     )
     assert proven is False
     assert fake.proof_calls == []
+
+
+@pytest.mark.parametrize("mutation", [
+    "changes_requested",
+    "dismissed",
+    "edited",
+    "base_changed",
+    "head_moved",
+])
+def test_clean_refresh_rejects_toctou_changes_during_proof(tmp_path, monkeypatch, mutation):
+    data = _make_clean_refresh_repo(tmp_path)
+    head = str(data["head"])
+    fake = _build_fake(data, base_changed_at=BEFORE_SUBMIT)
+    real_prove = fake.prove_clean_refresh
+
+    def mutate_during_proof(rb, rh, b, h):
+        assert real_prove(rb, rh, b, h) is True
+        if mutation == "changes_requested":
+            fake.reviews_by[1].append(_review(2, head, state="CHANGES_REQUESTED", maintainer=True))
+        elif mutation == "dismissed":
+            fake.reviews_by[1].append(_review(2, head, state="DISMISSED", maintainer=True))
+        elif mutation == "edited":
+            fake.edit_states[1][1]["last_edited_at"] = AFTER_SUBMIT
+        elif mutation == "base_changed":
+            fake.base_change = AFTER_SUBMIT
+        elif mutation == "head_moved":
+            fake.prs[0] = {**fake.prs[0], "head": {**fake.prs[0]["head"], "sha": "f" * 40}}
+        return True
+
+    monkeypatch.setattr(fake, "prove_clean_refresh", mutate_during_proof)
+    proven = engine._clean_refresh_proven(
+        fake,
+        fake.prs[0],
+        fake.reviews(1),
+        set(),
+        _policy(),
+        base_changed_read=True,
+        base_changed_at=BEFORE_SUBMIT,
+    )
+    assert proven is False
+    assert len(fake.proof_calls) == 1
+
+
+def test_clean_refresh_fails_closed_when_post_proof_edit_state_is_missing(tmp_path, monkeypatch):
+    data = _make_clean_refresh_repo(tmp_path)
+    fake = _build_fake(data, base_changed_at=BEFORE_SUBMIT)
+    real_prove = fake.prove_clean_refresh
+
+    def drop_edit_state(rb, rh, b, h):
+        assert real_prove(rb, rh, b, h) is True
+        fake.edit_states[1] = {}
+        return True
+
+    monkeypatch.setattr(fake, "prove_clean_refresh", drop_edit_state)
+    with pytest.raises(ApiError, match="review_edit_state_unusable"):
+        engine._clean_refresh_proven(
+            fake,
+            fake.prs[0],
+            fake.reviews(1),
+            set(),
+            _policy(),
+            base_changed_read=True,
+            base_changed_at=BEFORE_SUBMIT,
+        )
