@@ -304,3 +304,32 @@ def test_recovery_only_ticket_streak_counts_only_eligible_normal(recovery, expec
                           base_red=True, queued=[1, 2])
     assert not qs.elect_row(turn, row, facts, [1, 2], open_prs=frozenset([1, 2]), save=lambda: None)
     assert row["active"]["pr"] == 1 and row.get("ticket_streak") == expected
+
+
+@pytest.mark.parametrize(("raised", "group", "start", "elect", "expected"), [
+    ({"1": "ticket", "2": "ticket"}, [1, 2], 0, True, 1),
+    ({"2": "ticket", "3": "ticket"}, [2, 3], 2, True, 3),
+    ({"1": "ticket", "2": "ticket"}, [1, 2], 1, False, 2),
+], ids=["ticket", "normal", "prior"])
+def test_opened_batch_replaces_same_round_election_ticket_streak(raised, group, start, elect, expected):
+    facts, open_prs = _facts([1, 2, 3], raised=raised), frozenset([1, 2, 3])
+    row = {"active": None, "parked": {}, **({"ticket_streak": start} if start else {})}
+    turn = RepositoryTurn("example", CheckedOperations(_gate({"inspect": lambda *_: READY, "batch_open": _batch_open}), batching=True),
+                          lambda: 100, TurnRules(EvidenceRules(False), batching="coalesce"), queued=[1, 2, 3])
+    if elect:
+        assert not qs.elect_row(turn, row, facts, [1, 2, 3], open_prs=open_prs, save=lambda: None)
+    else:
+        row["active"] = {"pr": 1, "head": HEAD, "base": BASE, "run": [None, None], "wait_since": 10}
+    assert not qc._open(turn, row, facts, [1, 2, 3], group, BASE, open_prs=open_prs, save=lambda: None)
+    assert turn.election is None and row.get("ticket_streak") == expected
+
+
+def test_preemption_election_then_before_mark_batch_counts_once():
+    reads = {1: {**READY, "review_state": "not_approved"}, 2: READY, 3: READY, 4: READY}
+    facts = _facts([1, 2, 3, 4], raised={"2": "ticket", "3": "ticket"})
+    gate = _gate({"inspect": lambda _, pr: reads[pr], "inspect_batch_candidate": lambda _, pr: reads[pr], "batch_open": _batch_open})
+    row = {"active": {"pr": 1, "head": HEAD, "base": BASE, "run": [None, None], "wait_since": 9999}, "parked": {}}
+    turn = RepositoryTurn("example", CheckedOperations(gate, batching=True), lambda: 10000,
+                          TurnRules(EvidenceRules(True), batching="coalesce"), queued=[1, 2, 3, 4], base_head=BASE, priorities={2: HIGH})
+    assert not qt.run_turns(turn, row, facts, [1, 2, 3, 4], frozenset(reads), lambda: None)
+    assert [m["pr"] for m in row["batch"]["members"]] == [2, 3] and turn.election is None and row.get("ticket_streak") == 1

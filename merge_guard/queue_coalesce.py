@@ -30,7 +30,7 @@ from .queue_batch import (
 )
 from .queue_evidence import TERMINAL_FAILURE_CONCLUSIONS, mark_needed, refresh_eligible
 from .queue_holds import queue_candidate_clear
-from .queue_order import PRIORITY_HIGH, ListingFacts, record_ticket_turn
+from .queue_order import PRIORITY_HIGH, ListingFacts, record_ticket_turn, restore_ticket_streak
 from .queue_parks import CLAIM_ERROR_CODES, park_record
 from .queue_scan import (
     SCAN_READS,
@@ -520,6 +520,9 @@ def _open(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, number
             turn.active_reason = "-"
             if first not in group:  # it goes first in the next batch
                 row.setdefault("serial_due", first)
+            if turn.election is not None:
+                restore_ticket_streak(row, turn.election.ticket_streak)
+                turn.election = None
             record_ticket_turn(row, facts, numbers, [member["pr"] for member in row["batch"]["members"]])
             save()
             _log(turn, "batch_opened", logging.INFO, staging_pr=answer["pr"], branch=answer["branch"],

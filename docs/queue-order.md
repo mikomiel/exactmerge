@@ -81,9 +81,10 @@ A slot gives a waiting group a turn. The counts are in the [queue state](queue-s
 - After 3 ticket selections in a row (`ticket_streak`), ticket comes after normal. A turn
   with a normal pull request clears `ticket_streak`. A ticket turn adds 1 only while a
   normal pull request that is not held, a draft or parked waits. An opened
-  [batch](queue-batch.md#the-open) counts as one turn across its members. A park in the
-  round of the election restores `ticket_streak` to its value before that election. A
-  missing or damaged `ticket_streak` counts as 0.
+  [batch](queue-batch.md#the-open) counts as one turn across its members, replacing any
+  election update from the same round. A park in the round of the election restores
+  `ticket_streak` to its value before that election. A missing or damaged
+  `ticket_streak` counts as 0.
 
 ## Pressure
 
