@@ -7,8 +7,9 @@ finishes with waiting mark clears and status texts only when no stop occurred.
 
 from __future__ import annotations
 
+import logging
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Any
@@ -16,14 +17,16 @@ from typing import Any
 from .operations import CheckedOperations, GateOperations, OperationRefused
 from .queue_batch import _halt
 from .queue_coalesce import repair_row
-from .queue_guard import Guard, GuardedOperations, check_guard, enter_pass
+from .queue_guard import Guard, GuardedOperations, PassYield, check_guard, enter_pass
 from .queue_order import ListingFacts, QueueRules, listing_facts, queue_row
 from .queue_prepare import flush_candidate_clears, prepare_row
 from .queue_rerun import rerun_base_row
-from .queue_state import QueueStateError, QueueStore
-from .queue_status import descriptions, publish
+from .queue_state import HOLD_ID, PARK_OWNERS, QueueStateError, QueueStore
+from .queue_status import QUEUE_HELD, descriptions, publish
 from .queue_turn import RepositoryTurn, TurnRules
 from .queue_turns import run_turns
+
+LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -79,12 +82,70 @@ def _list_repositories(ordered: Sequence[PassRepository], gates: dict[str, GateO
     return found
 
 
-def run_pass(repositories: Sequence[PassRepository], store: QueueStore, *, now: Callable[[], float] = time.time,
-             clock: Callable[[], float] = time.time, guard: Guard | None = None) -> list[dict[str, Any]]:
-    """Run one merge-queue pass over ``repositories`` under ``store.locked()``."""
-    summaries = {r.name: {"repository": r.name, "results": [], "authority_integrity_failed": False} for r in repositories}
-    if len(summaries) != len(repositories):
-        raise ValueError("repository names must be unique")
+def _publish_hold(repositories: Sequence[PassRepository], store: QueueStore, hold_id: str | None,
+                  now: Callable[[], float]) -> None:
+    """Publish ``QUEUE_HELD`` once per hold id after a waiting yield. Errors are only logged."""
+    hold = hold_id if isinstance(hold_id, str) and HOLD_ID.fullmatch(hold_id) else "-"
+    try:
+        with store.locked() as state:
+            for repo in repositories:
+                if state["repositories"].get(repo.name, {}).get("held") == hold:
+                    continue
+                gate: GateOperations = CheckedOperations(repo.gate, batching=repo.turn_rules.batching != "off")
+                listed = gate.candidates(repo.name)
+                if not isinstance(listed, dict) or listed.get("ok") is not True:
+                    code = listed.get("code") if isinstance(listed, dict) else None
+                    LOGGER.warning("automerge hold not published: %s %s", repo.name, code or "PR_LIST_FAILED")
+                    continue
+                pulls = listed.get("pull_requests", [])
+                if not isinstance(pulls, list) or not all(type(n) is int and n > 0 for n in pulls):
+                    LOGGER.warning("automerge hold not published: %s PR_LIST_FAILED", repo.name)
+                    continue
+                queued = sorted(set(pulls))
+                row = queue_row(state, repo.name)
+                described = descriptions(row, queued, "-")
+                for pr in queued:
+                    parked = row["parked"].get(str(pr))
+                    if parked is None or PARK_OWNERS[parked["reason"]] == "queue":
+                        described[pr] = (QUEUE_HELD, None)
+                turn = RepositoryTurn(repo.name, gate, now, repo.turn_rules, sleep=repo.sleep)
+                if publish(turn, row, described, reassert_held=True):
+                    row["held"] = hold
+                    LOGGER.info("automerge hold published: %s plan %s", repo.name, hold)
+                store.save(state)
+    except QueueStateError as exc:
+        LOGGER.warning("automerge hold not published: %s", exc)
+    except Exception as exc:  # noqa: BLE001 - metadata only: the hold itself must stand
+        LOGGER.warning("automerge hold not published: %s", type(exc).__name__)
+
+
+def _release_held_repositories(
+    ordered: Sequence[PassRepository],
+    listed_repos: dict[str, tuple[RepositoryTurn, dict[str, Any], ListingFacts, list[int], frozenset[int]]],
+    summaries: dict[str, dict[str, Any]],
+    save: Callable[[], None],
+    step_guard: Callable[[], None] | None,
+) -> None:
+    if _stopped(summaries):
+        return
+    for repo in ordered:
+        if (entry := listed_repos.get(repo.name)) is None or entry[0].queued is None:
+            continue
+        turn, row = entry[0], entry[1]
+        if "held" not in row and not any(pair[1] == QUEUE_HELD for pair in row.get("published", {}).values()):
+            continue
+        if step_guard is not None:
+            step_guard()
+        row.pop("held", None)
+        save()
+        if step_guard is not None:
+            step_guard()
+        publish(turn, row, descriptions(row, turn.queued, "-"), retain_published=turn.skipped)
+        save()
+
+
+def _run_pass(repositories: Sequence[PassRepository], store: QueueStore, summaries: dict[str, dict[str, Any]],
+              now: Callable[[], float], clock: Callable[[], float], guard: Guard | None) -> None:
     with store.locked() as state:
         save = partial(store.save, state)
         if guard is not None:
@@ -116,6 +177,7 @@ def run_pass(repositories: Sequence[PassRepository], store: QueueStore, *, now: 
                 continue
             if prepare_row(e[0], e[1], e[2], e[3], open_prs=e[4], save=save):
                 break
+        _release_held_repositories(ordered, listed_repos, summaries, save, step_guard)
         for repo in ordered:
             if _stopped(summaries):
                 break
@@ -140,4 +202,26 @@ def run_pass(repositories: Sequence[PassRepository], store: QueueStore, *, now: 
         if listed_repos:
             state["last_pass"] = clock()
             save()
+
+
+def run_pass(repositories: Sequence[PassRepository], store: QueueStore, *, now: Callable[[], float] = time.time,
+             clock: Callable[[], float] = time.time, guard: Guard | None = None,
+             waiting_reasons: Collection[str] | None = None, hold_id: str | None = None) -> list[dict[str, Any]]:
+    """Run one merge-queue pass over ``repositories`` under ``store.locked()``."""
+    summaries = {r.name: {"repository": r.name, "results": [], "authority_integrity_failed": False} for r in repositories}
+    if len(summaries) != len(repositories):
+        raise ValueError("repository names must be unique")
+    waiting_set = None if waiting_reasons is None else frozenset(waiting_reasons)
+    try:
+        _run_pass(repositories, store, summaries, now, clock, guard)
+    except PassYield as hold:
+        if waiting_set is None:
+            raise
+        waiting = hold.reason in waiting_set
+        if waiting:
+            _publish_hold(repositories, store, hold_id, now)
+        for summary in summaries.values():
+            summary.update(ok=waiting, skipped=True, hold={"reason": hold.reason, "detail": hold.detail})
+            if not waiting:
+                summary["error"] = hold.reason
     return [summaries[repo.name] for repo in repositories]

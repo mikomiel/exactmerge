@@ -194,7 +194,8 @@ An adapter adds its own codes of this kind in `TurnRules.stop_codes`, and gives
 
 ## Multi-repository pass
 
-`merge_guard/queue_pass.py` runs one pass with `run_pass(repositories, store, *, now=..., clock=..., guard=None)`.
+`merge_guard/queue_pass.py` runs one pass with `run_pass(repositories, store, *, now=..., clock=..., guard=None,
+waiting_reasons=None, hold_id=None)`.
 Each `PassRepository(name, gate, queue_rules, turn_rules, sleep)` is wrapped with
 `CheckedOperations(gate, batching=turn_rules.batching != "off")`, plus `GuardedOperations` when `guard` is set.
 Order: (1) `store.locked()` (`AUTOMERGE_PASS_BUSY` if held); (2) guard check without `clock`, then `enter_pass`;
@@ -203,15 +204,26 @@ code sets `authority_integrity_failed` and stops listing further repositories; u
 `QueueStateError` propagates); (4) save if any listing was read; (5) if no stop, `rerun_base_row` for all listed
 repositories; (6) for each listed repository: stop check, guard check, halt with `BATCH_LISTING_UNREADABLE` before
 `prepare_row` (no turn, no text) when batching is not `off` or a row has a batch and `head_refs` is unreadable,
-else `prepare_row`; (7) for each prepared repository: stop check, guard check, `run_turns`, `repair_row`;
-(8) attach `batch_decision` when present, and with no stop in any repository run `flush_candidate_clears` and
-`publish` (with `active_reason` and `retain_published=turn.skipped`); (9) if any listing was read, set `last_pass`
+else `prepare_row`; (7) release held status texts for prepared rows with `held` or any `QUEUE_HELD` pair in
+`published` (skip on stop; guard check, remove `held`, save, guard check, publish with `-`, save);
+(8) for each prepared repository: stop check, guard check, `run_turns`, `repair_row`;
+(9) attach `batch_decision` when present, and with no stop in any repository run `flush_candidate_clears` and
+`publish` (with `active_reason` and `retain_published=turn.skipped`); (10) if any listing was read, set `last_pass`
 and save.
+When `waiting_reasons` is omitted (`None`), `PassYield` propagates unchanged. When `waiting_reasons` is given,
+`PassYield` is caught after `store.locked()` unwinds: if `hold.reason` is in `waiting_reasons`, held status texts
+(`QUEUE_HELD` for unparked or queue-owned PRs, wrapping each adapter with `CheckedOperations`, skipping repositories
+whose `held` already matches `hold_id` or `"-"` when `hold_id` is missing or invalid, writing with
+`reassert_held=True`, setting `held` only when every write is proven, and logging any busy lock or error without
+raising) are published under a fresh lock. Each summary then sets `ok` (`hold.reason in waiting_reasons`),
+`skipped: true`, `hold: {"reason": ..., "detail": ...}`, and `error` only when `hold.reason` is not in
+`waiting_reasons`.
 An unhandled exception (such as an unknown batch-write outcome) exits without finishing or publishing, leaving
 state at the last save. With `--pass-file FILE` (instead of `--from`, `--listing`, `--answers`, and with unique
 `--repository` names), `queue_rehearsal` runs `run_pass` on a temporary copy of `--state` and
 prints `{"repositories": [...], "operations": {NAME: [...]}, "messages": [...], "before": STATE,
-"after": STATE}` (plus `"hold"` on `PassYield`). The file holds `{"ok": true, "repositories":
-{NAME: {"listing": ..., "answers": ...}}, "guard": [...]}` (`answers` and `guard` optional;
-per-repository `guard` keys are refused). Single-repository output is unchanged. No merge mode
-uses `run_pass` yet; wait metrics, decision line and hold publication follow in later changes.
+"after": STATE}` (plus `"hold"` on an uncaught `PassYield`). The file holds `{"ok": true, "repositories":
+{NAME: {"listing": ..., "answers": ...}}, "guard": [...], "waiting_reasons": [...], "hold_id": "..."}`
+(`answers`, `guard`, `waiting_reasons` and `hold_id` optional; per-repository `guard` keys are refused).
+Single-repository output is unchanged. No merge mode uses `run_pass` yet; `hold_id` is caller-supplied
+(defaulting to `"-"` when missing or invalid), and wait metrics and decision line follow in later changes.
