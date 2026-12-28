@@ -491,7 +491,7 @@ def test_the_text_starts_with_the_counts(doctor, monkeypatch, tmp_path):
                                 "| `setup_check_not_required` | Not there | Add it |\n")
     changes = {BRANCH: {"protected": True, "protection": required(BOTH[0])}, PROTECTION: 403}
     assert doctor(changes, "--text") == (cli.EXIT_OK, """\
-Problems: 1. Not checked: 2. OK: reviewer, repository, squash_merge, base_branch, ruleset_bypass, workflows, pins.
+Problems: 1. Not checked: 2. OK: policy, reviewer, repository, squash_merge, base_branch, ruleset_bypass, workflows, pins.
 
 Problem in required_checks: setup_check_not_required (review)
    Cause: Not there
@@ -504,12 +504,13 @@ Not checked, strict, protection: github_api_failed (HTTP 403)
 
 def test_the_text_groups_checks_that_could_not_run_for_the_same_reason(doctor):
     changes = dict.fromkeys(GOOD, 401)
+    api_checks = [name for name in ALL_CHECKS if name != "policy"]
     code, out, err = doctor(changes, "--text")
     assert (code, err) == (cli.EXIT_OK, "")
-    assert out.splitlines()[0] == f"Problems: 0. Not checked: {len(ALL_CHECKS)}. OK: none."
+    assert out.splitlines()[0] == f"Problems: 0. Not checked: {len(api_checks)}. OK: policy."
     assert out.count("   Cause:") == 1
     assert out.count("   Next:") == 1
-    assert f"Not checked, {', '.join(ALL_CHECKS)}: github_api_failed (HTTP 401)" in out
+    assert f"Not checked, {', '.join(api_checks)}: github_api_failed (HTTP 401)" in out
     assert "   Token needs: Metadata: read, Contents: write, Contents: read, Administration: read, " \
            "Administration: write, Actions: read" in out
     json_code, json_out, json_err = doctor(changes)
@@ -535,8 +536,8 @@ MERGE_COMMIT_POLICY = POLICY.replace('forge = "github"', 'forge = "github"\nmerg
     "[review]", "[review]\ncarry_unchanged_diff = false\nrequire_reviewed_head = true")
 MERGES = {**REPO, "allow_merge_commit": True}
 UNSAID = {name: value for name, value in MERGES.items() if name != "allow_merge_commit"}
-ALL_CHECKS = ["reviewer", "repository", "squash_merge", "base_branch", "required_checks", "strict",
-              "protection", "ruleset_bypass", "workflows", "pins"]
+ALL_CHECKS = ["policy", "reviewer", "repository", "squash_merge", "base_branch", "required_checks",
+              "strict", "protection", "ruleset_bypass", "workflows", "pins"]
 
 
 def linear(required):
@@ -638,3 +639,163 @@ def test_only_the_check_of_the_method_in_the_policy_runs(doctor, policy, method_
     result = json.loads(doctor(changes, policy=policy)[1])["result"]
     names = [method_check if name == "squash_merge" else name for name in ALL_CHECKS]
     assert result["checks"] == [{"check": name, "state": "ok"} for name in names]
+
+
+# policy ----------------------------------------------------------------------------
+
+
+def _policy_with(*, review_lines: list[str] = (), ordinary: list[str] | None = None) -> str:
+    text = POLICY
+    if review_lines:
+        text = text.replace("[review]\n", "[review]\n" + "".join(f"{line}\n" for line in review_lines))
+    if ordinary is not None:
+        encoded = ", ".join(json.dumps(item) for item in ordinary)
+        text = text.replace('ordinary = ["docs/**"]', f"ordinary = [{encoded}]")
+    return text
+
+
+@pytest.mark.parametrize("name", ["merge-guard-review.yml", "ci_v2-check.yaml", "a.yml"])
+def test_valid_workflow_names_have_no_policy_problem(found, name):
+    policy = _policy_with(review_lines=[f"review_workflow = {json.dumps(name)}"])
+    changes = {
+        f"{FILES}?ref=main": [{"name": name}, {"name": MERGE}],
+        f"{FILES}/{name}?ref=main": PINNED,
+        f"{FLOWS}/{name}": {"state": "active"},
+        f"{FLOWS}/{name}/runs?per_page=100": runs(("schedule", "success")),
+    }
+    assert found(changes, policy=policy) == []
+
+
+@pytest.mark.parametrize("name", [
+    ".github/workflows/merge-guard-review.yml",
+    "sub/review.yml",
+    "./review.yml",
+    "../review.yml",
+    "/review.yml",
+    "sub\\review.yml",
+    ".",
+    "..",
+    ".yml",
+    ".yaml",
+    "review.txt",
+    "review.YML",
+    " review.yml",
+    "review.yml ",
+    "my review.yml",
+    "review\t.yml",
+    "review\n.yml",
+    "review\x00.yml",
+    "review\x7f.yml",
+])
+@pytest.mark.parametrize("field", ["review_workflow", "merge_workflow"])
+def test_invalid_workflow_name_is_reported_and_skipped_by_api_checks(found, field, name):
+    policy = _policy_with(review_lines=[f"{field} = {json.dumps(name)}"])
+    # The fixture raises KeyError on any unexpected path, proving workflows/pins never request `name`.
+    assert found(policy=policy) == [problem("policy", "setup_workflow_name_invalid", name)]
+
+
+def test_two_invalid_workflow_names_skip_all_workflow_and_pin_reads(doctor, found):
+    review_name = ".github/workflows/review.yml"
+    merge_name = ".github/workflows/merge.yml"
+    policy = _policy_with(review_lines=[
+        f"review_workflow = {json.dumps(review_name)}",
+        f"merge_workflow = {json.dumps(merge_name)}",
+    ])
+    changes = {f"{FILES}?ref=main": 500}
+    assert found(changes, policy=policy) == [
+        problem("policy", "setup_workflow_name_invalid", review_name),
+        problem("policy", "setup_workflow_name_invalid", merge_name),
+    ]
+    result = json.loads(doctor(changes, policy=policy)[1])["result"]
+    assert result["last_success_at"] == {review_name: None, merge_name: None}
+
+
+def test_duplicate_invalid_workflow_name_is_reported_once(found):
+    name = ".github/workflows/same.yml"
+    policy = _policy_with(review_lines=[
+        f"review_workflow = {json.dumps(name)}",
+        f"merge_workflow = {json.dumps(name)}",
+    ])
+    assert found(policy=policy) == [problem("policy", "setup_workflow_name_invalid", name)]
+
+
+@pytest.mark.parametrize(("gate_context", "required_checks", "sources"), [
+    ("review", ["checks", "review"], BOTH),
+    ("merge-gate", ["checks", "merge-gate"], (("checks", ACTIONS), ("merge-gate", ACTIONS))),
+])
+def test_gate_context_in_required_checks_is_reported(found, gate_context, required_checks, sources):
+    policy = _policy_with(review_lines=[f"gate_context = {json.dumps(gate_context)}"]).replace(
+        'required_checks = ["checks"]', f"required_checks = {json.dumps(required_checks)}")
+    changes = {BRANCH: {"protected": True, "protection": required(*sources)}}
+    assert found(changes, policy=policy) == [
+        problem("policy", "setup_gate_context_required", gate_context)]
+    # Still reported when the branch API cannot be read.
+    failed = found({BRANCH: 401}, policy=policy)
+    assert failed[0] == problem("policy", "setup_gate_context_required", gate_context)
+
+
+@pytest.mark.parametrize("pattern", [
+    "README.md",
+    "docs/**",
+    "docs/sub/**",
+    "docs/*.md",
+    "*/*.md",
+    "docs/my guide.md",
+    ".github/workflows/*.yml",
+    "docs/file[1]?.md",
+    "a/..b",
+    "a/.hidden",
+    "a/...",
+])
+def test_matchable_ordinary_paths_have_no_policy_problem(found, pattern):
+    assert found(policy=_policy_with(ordinary=[pattern])) == []
+
+
+@pytest.mark.parametrize("pattern", [
+    "/docs/**",
+    "/**",
+    "./docs/**",
+    "../docs/**",
+    "docs/./sub/**",
+    "docs/../sub/**",
+    "docs//sub/**",
+    "docs//**",
+    "docs/./**",
+    "docs/../**",
+    "/README.md",
+    "docs/",
+    "docs//guide.md",
+    "./README.md",
+    "../README.md",
+    "docs/./guide.md",
+    "docs/../guide.md",
+    "docs/.",
+    "docs/..",
+    ".",
+    "..",
+    "docs\\guide.md",
+    "docs\\sub/**",
+    "docs/\x00.md",
+    " docs/**",
+    "docs/*.md ",
+    "README.md\n",
+    "\tREADME.md",
+    "*/",
+    "/*",
+])
+def test_unmatchable_ordinary_path_is_reported(found, pattern):
+    assert found(policy=_policy_with(ordinary=[pattern])) == [
+        problem("policy", "setup_ordinary_path_unmatchable", pattern)]
+
+
+def test_multiple_unmatchable_ordinary_paths_are_grouped_and_deduplicated(found):
+    policy = _policy_with(ordinary=["/docs/**", "README.md", "./a.md", "/docs/**"])
+    assert found(policy=policy) == [
+        problem("policy", "setup_ordinary_path_unmatchable", "/docs/**", "./a.md")]
+
+
+@pytest.mark.parametrize("reviewer_type", ["Bot", "User", "Organization"])
+def test_reviewer_type_is_not_restricted_by_policy_check(found, reviewer_type):
+    policy = _policy_with(review_lines=[f"reviewer_type = {json.dumps(reviewer_type)}"])
+    changes = {"user/1": {"id": 1, "login": "reviewer[bot]", "type": reviewer_type}}
+    assert found(changes, policy=policy) == []

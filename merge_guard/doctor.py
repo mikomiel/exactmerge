@@ -128,6 +128,40 @@ def _ruleset(rule: dict[str, Any]) -> int:
     return number
 
 
+def _valid_workflow_name(name: str) -> bool:
+    """Whether ``name`` is a bare workflow file name directly in ``.github/workflows/``."""
+    return (
+        bool(name)
+        and "/" not in name
+        and "\\" not in name
+        and name not in (".", "..", ".yml", ".yaml")
+        and name.endswith((".yml", ".yaml"))
+        and not any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in name)
+    )
+
+
+def _matchable_ordinary(pattern: str) -> bool:
+    """Whether an ``ordinary`` entry has no surrounding whitespace and can match a normalised path."""
+    if not pattern or pattern != pattern.strip() or "\\" in pattern or "\0" in pattern:
+        return False
+    target = pattern.removesuffix("/**")
+    return not any(part in {".", "..", ""} for part in target.split("/"))
+
+
+def _policy(setup: _Setup) -> Iterator[Problem]:
+    for name in dict.fromkeys(setup.workflows):
+        if not _valid_workflow_name(name):
+            yield "setup_workflow_name_invalid", [name]
+    if setup.policy.gate_context in setup.policy.required_checks:
+        yield "setup_gate_context_required", [setup.policy.gate_context]
+    unmatchable = [
+        pattern for pattern in dict.fromkeys(setup.policy.ordinary_paths)
+        if not _matchable_ordinary(pattern)
+    ]
+    if unmatchable:
+        yield "setup_ordinary_path_unmatchable", unmatchable
+
+
 def _reviewer(setup: _Setup) -> Iterator[Problem]:
     account = setup.api.call(f"user/{setup.policy.reviewer_id}")
     if not mg.is_configured_reviewer(account, setup.policy):
@@ -293,12 +327,16 @@ def _created(run: dict[str, Any]) -> str:
 
 
 def _workflows(setup: _Setup) -> Iterator[Problem]:
+    # Skip names that _policy already reports as invalid instead of reporting them missing.
+    workflows = [name for name in setup.workflows if _valid_workflow_name(name)]
+    if not workflows:
+        return
     # GitHub still lists a workflow as active when its file is gone from the branch.
     files = setup.files()
     if not isinstance(files, list):
         raise ApiError("setup_answer_unusable")
     present = {item["name"] for item in files}
-    for name in setup.workflows:
+    for name in workflows:
         if name not in present:
             yield "setup_workflow_missing", [name]
             continue
@@ -329,6 +367,8 @@ def _workflows(setup: _Setup) -> Iterator[Problem]:
 def _pins(setup: _Setup) -> Iterator[Problem]:
     different: set[str] = set()
     for name in setup.workflows:
+        if not _valid_workflow_name(name):
+            continue
         pins = _PIN.findall(base64.b64decode(setup.files(name)["content"]).decode())
         different.update(pins)
         if not pins:
@@ -341,6 +381,7 @@ def _pins(setup: _Setup) -> Iterator[Problem]:
 
 #: Each check, and the permissions that a token needs for it.
 CHECKS: dict[str, tuple[Callable[[_Setup], Iterator[Problem]], str | None]] = {
+    "policy": (_policy, None),
     "reviewer": (_reviewer, None),
     "repository": (_repository, "Metadata: read"),
     "squash_merge": (_squash_merge, "Contents: write"),
