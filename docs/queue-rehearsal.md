@@ -191,3 +191,22 @@ request and a failed clear of a mark add no record. They are only logged, whatev
 An adapter adds its own codes of this kind in `TurnRules.stop_codes`, and gives
 `TurnRules.executor_login`. It raises `OperationRefused` with a code, and with
 `claim_error` when the claim is the cause. The command uses the default stop codes.
+
+## Multi-repository pass
+
+`merge_guard/queue_pass.py` runs one pass with `run_pass(repositories, store, *, now=..., clock=..., guard=None)`.
+Each `PassRepository(name, gate, queue_rules, turn_rules, sleep)` is wrapped with
+`CheckedOperations(gate, batching=turn_rules.batching != "off")`, plus `GuardedOperations` when `guard` is set.
+Order: (1) `store.locked()` (`AUTOMERGE_PASS_BUSY` if held); (2) guard check without `clock`, then `enter_pass`;
+(3) `candidates` in rotated order (errors set `error` to code, `PR_LIST_ERROR:<type>`, or `PR_LIST_FAILED`; a stop
+code sets `authority_integrity_failed` and stops listing further repositories; unread rows stay unchanged;
+`QueueStateError` propagates); (4) save if any listing was read; (5) if no stop, `rerun_base_row` for all listed
+repositories; (6) for each listed repository: stop check, guard check, halt with `BATCH_LISTING_UNREADABLE` before
+`prepare_row` (no turn, no text) when batching is not `off` or a row has a batch and `head_refs` is unreadable,
+else `prepare_row`; (7) for each prepared repository: stop check, guard check, `run_turns`, `repair_row`;
+(8) attach `batch_decision` when present, and with no stop in any repository run `flush_candidate_clears` and
+`publish` (with `active_reason` and `retain_published=turn.skipped`); (9) if any listing was read, set `last_pass`
+and save.
+An unhandled exception (such as an unknown batch-write outcome) exits without finishing or publishing, leaving
+state at the last save. `run_pass` is a library entry point; no merge mode uses it yet. Multi-repository
+rehearsal CLI, wait metrics, decision line and hold publication follow in later changes.
