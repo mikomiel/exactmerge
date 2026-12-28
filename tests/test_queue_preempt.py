@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 from copy import deepcopy
 from types import SimpleNamespace
 
 import pytest
 
+from merge_guard import queue_active as qa
 from merge_guard import queue_batch as qb
 from merge_guard import queue_select as qs
+from merge_guard import queue_turns as qt
 from merge_guard.operations import _OPERATIONS, CheckedOperations
 from merge_guard.queue_evidence import EvidenceRules
 from merge_guard.queue_order import (
@@ -17,9 +20,10 @@ from merge_guard.queue_order import (
     QueueRules,
     listing_facts,
 )
+from merge_guard.queue_prepare import prepare_row
 from merge_guard.queue_turn import RepositoryTurn, TurnRules
 
-BASE, HEAD = "a" * 40, "b" * 40
+BASE, HEAD, ALT = "a" * 40, "b" * 40, "c" * 40
 READY = {"ok": True, "pr_state": "open", "head_sha": HEAD, "base_sha": BASE, "ci_state": "green",
          "ci_run_conclusion": "success", "review_state": "approved", "label_history": [], "merge_candidate": True}
 WAIT = {**READY, "ci_state": "pending", "ci_run_conclusion": None, "blocking_reason": "CI_RUN_IN_PROGRESS"}
@@ -119,3 +123,134 @@ def test_batch_row_preempted_behavior():
     turn, row, facts, nums, _, saved, save = setup((1,), {}, row={"batch": {"pr": 9}, "pending_splits": [[1]], "suspects": [1]})
     assert not qb.batch_row(turn, row, facts, nums, open_prs=frozenset(nums), save=save, preempted=(ACTIVE, WAIT))
     assert row["pending_splits"] == [[1]] and row["suspects"] == [1] and not turn.batch_checked and saved == []
+
+
+def run_preempt(numbers, reads, *, row=None, labels=None, events=None, batching="off", marks=True,
+                raised=None, merges=None, clears=None, drafts=(), head_refs=None, base_red=False,
+                recovery_label=None):
+    calls, saved = [], []
+    def nxt(kind, pr):
+        calls.append((kind, pr))
+        given = reads.get(pr, READY)
+        return (given.pop(0) if len(given) > 1 else given[0]) if isinstance(given, list) else given
+    gate = SimpleNamespace(**{
+        **dict.fromkeys(_OPERATIONS, pytest.fail),
+        "inspect": lambda _, pr: nxt("inspect", pr),
+        "inspect_batch_candidate": lambda _, pr: nxt("scan", pr),
+        "merge": lambda _, pr, head, base: calls.append(("merge", pr)) or (merges or {}).get(pr, {"ok": True}),
+        "mark_candidate": lambda _, pr, flag: calls.append(("mark", pr, flag)) or (clears or {}).get(pr, {"ok": True, "changed": True}),
+        "batch_open": lambda _, prs, base: calls.append(("batch_open", list(prs))) or pytest.fail("batch opened"),
+        "batch_merge": pytest.fail, "batch_abort": pytest.fail,
+    })
+    listed = {"main_head_sha": BASE, "head_refs": head_refs or {}, "drafts": list(drafts),
+              "labels": {str(k): list((labels or {}).get(k, ())) for k in numbers},
+              "queue_label_events": {str(k): v for k, v in (events or {}).items()}}
+    facts = listing_facts(listed, list(numbers), QueueRules("owner", recovery_label=recovery_label))
+    row = deepcopy({"active": deepcopy(ACTIVE), "parked": {}, **(row or {})})
+    order = list(numbers)
+    def save():
+        saved.append(deepcopy(row))
+    turn = RepositoryTurn("example", CheckedOperations(gate, batching=batching != "off"), lambda: 10000,
+                          TurnRules(EvidenceRules(marks), batching=batching), base_red=base_red, sleep=lambda _: None)
+    assert not prepare_row(turn, row, facts, order, open_prs=frozenset(numbers), save=save)
+    if raised:
+        turn.priorities.update(raised)
+    calls.clear(), saved.clear()
+    stopped = qt.run_turns(turn, row, facts, order, frozenset(numbers), save)
+    return SimpleNamespace(stopped=stopped, row=row, turn=turn, calls=calls, saved=saved, order=order)
+
+
+@pytest.mark.parametrize(("read", "rules", "expected"), [
+    (READY, EvidenceRules(True), True), ({**READY, "merge_eligible": True}, EvidenceRules(True), True),
+    ({**READY, "merge_eligible": False}, EvidenceRules(True), False),
+    ({**READY, "merge_eligible": True, "renovate_hold": "renovate_major"}, EvidenceRules(True), False),
+    ({**READY, "renovate_hold": ["bad"]}, EvidenceRules(True), False), ({**READY, "pr_state": "draft"}, EvidenceRules(True), False),
+    ({**READY, "queue_hold": True}, EvidenceRules(True), False), ({**READY, "ci_state": "pending"}, EvidenceRules(True), False),
+    ({**READY, "review_state": "not_approved"}, EvidenceRules(True), False), ({**READY, "blocking_reason": "PR_NOT_MERGEABLE"}, EvidenceRules(True), False),
+    ({**READY, "claim_error": "PR_CLAIM_MISSING"}, EvidenceRules(True), False), ({**READY, "mergeable": False}, EvidenceRules(True), False),
+    ({**READY, "mergeable": None}, EvidenceRules(True), False), ({k: v for k, v in READY.items() if k != "pr_state"}, EvidenceRules(True), True),
+    ({**READY, "merge_candidate": False}, EvidenceRules(True), False),
+    ({**READY, "merge_candidate": False, "merge_eligible": True}, EvidenceRules(True), False),
+    ({**READY, "merge_candidate": False, "ci_accepted_profile": "checks/c1"}, EvidenceRules(True), True),
+    ({**READY, "merge_candidate": False, "ci_merge_profile": "checks/c2"}, EvidenceRules(True), True),
+    ({**READY, "merge_candidate": False}, EvidenceRules(False), True),
+])
+def test_ready_to_merge_now(read, rules, expected):
+    assert qa._ready_to_merge_now(read, rules) is expected
+
+
+def test_preemption_guards():
+    hi = {"labels": {2: ["queue/high"]}, "events": {2: {"queue/high": HIGH_ADD}}}
+    for read in (READY, {**READY, "merge_eligible": True}):
+        seen = run_preempt((1, 2), {1: read, 2: READY}, merges={1: {"ok": False, "code": "HOLD"}}, **hi)
+        assert not seen.stopped and not seen.turn.preempted and ("inspect", 2) not in seen.calls and ("mark", 1, False) not in seen.calls
+    unmarked = run_preempt((1, 2), {1: {**READY, "merge_candidate": False}, 2: READY}, merges={2: {"ok": False, "code": "HOLD"}}, **hi)
+    assert not unmarked.stopped and unmarked.row["active"]["pr"] == 2
+    draft = run_preempt((1, 2), {1: WAIT, 2: READY}, drafts=(2,), **hi)
+    assert not draft.stopped and not draft.turn.preempted and ("inspect", 2) not in draft.calls
+    rec = run_preempt((1, 2), {1: WAIT, 2: READY}, labels={1: ["recovery"], 2: ["queue/high"]},
+                      events={1: {"recovery": HIGH_ADD}, 2: {"queue/high": HIGH_ADD}},
+                      batching="coalesce", base_red=True, recovery_label="recovery")
+    assert not rec.stopped and not rec.turn.preempted and ("inspect", 2) not in rec.calls
+    null_m = run_preempt((1, 2), {1: {**READY, "mergeable": None}, 2: READY}, merges={2: {"ok": False, "code": "HOLD"}}, **hi)
+    assert null_m.row["active"]["pr"] == 2 and ("mark", 1, False) in null_m.calls
+    turn, row, facts, nums, calls, _, save = setup((1, 2), {1: {**WAIT, "adds_nothing": True}}, **hi)
+    assert not qa.active_row(turn, row, facts, nums, open_prs=frozenset(nums), save=save)
+    assert not turn.preempted and row["parked"]["1"]["reason"] == "already_in_base" and ("inspect", 2) not in calls
+
+
+def test_outcome_6_and_batch_skip(caplog):
+    hi = {"labels": {2: ["queue/high"]}, "events": {2: {"queue/high": HIGH_ADD}}}
+    with caplog.at_level(logging.INFO, logger=qt.__name__):
+        seen = run_preempt((1, 2), {1: WAIT, 2: READY}, merges={2: {"ok": False, "code": "HOLD"}}, **hi)
+    assert not seen.stopped and seen.row["active"]["pr"] == 2 and ("mark", 1, False) in seen.calls
+    assert "automerge: example#1 preempted by a high-priority PR" in caplog.text and not seen.turn.batch_checked
+    raised = run_preempt((1, 2), {1: WAIT, 2: READY}, raised={2: PRIORITY_HIGH}, merges={2: {"ok": False, "code": "HOLD"}})
+    assert not raised.stopped and raised.row["active"]["pr"] == 2 and ("mark", 1, False) in raised.calls
+    off = run_preempt((1, 2), {1: WAIT, 2: READY}, row={"pending_splits": [[1]], "suspects": [1]}, merges={2: {"ok": False, "code": "HOLD"}}, **hi)
+    assert "pending_splits" not in off.row and "suspects" not in off.row and not off.turn.batch_checked
+    co = run_preempt((1, 2, 3), {1: WAIT, 2: READY, 3: READY}, batching="coalesce", merges={2: {"ok": False, "code": "HOLD"}}, **hi)
+    assert co.row["active"]["pr"] == 2 and not co.turn.batch_checked and not any(c[0] in ("scan", "batch_open") for c in co.calls)
+
+
+def test_outcome_5_keeps_active_and_preserves_order():
+    hi, err = {"labels": {2: ["queue/high"]}, "events": {2: {"queue/high": HIGH_ADD}}}, {"ok": False, "code": "TEMP_ERROR"}
+    failed = run_preempt((1, 2), {1: WAIT, 2: err}, **hi)
+    assert not failed.stopped and failed.row["active"]["pr"] == 1 and ("mark", 1, False) not in failed.calls
+    assert "clear_candidates" not in failed.row and failed.calls.count(("inspect", 1)) == 2 and failed.order == [1]
+    refreshed = {**WAIT, "head_sha": ALT}
+    kept = run_preempt((1, 2), {1: [WAIT, refreshed], 2: err}, **hi)
+    assert not kept.stopped and kept.row["active"]["pr"] == 1 and kept.row["active"]["head"] == ALT and kept.calls.count(("inspect", 1)) == 2
+    turn, row, facts, nums, _, _, save = setup((1, 2), {1: WAIT}, **hi)
+    assert not qa.active_row(turn, row, facts, nums, open_prs=frozenset(nums), save=save, selected=WAIT) and not turn.preempted
+    seen = run_preempt((3, 4, 5, 1), {4: [WAIT, err], 3: err, 5: READY, 1: READY}, labels={3: ["queue/high"]},
+                       events={3: {"queue/high": HIGH_ADD}}, head_refs={"1": "renovate/a"}, row={"active": {**ACTIVE, "pr": 4}, "agent_streak": 0})
+    assert not seen.stopped and seen.order == [4, 5, 1] and seen.row["active"]["pr"] == 4
+    facts = listing_facts({"main_head_sha": BASE, "head_refs": {"1": "renovate/a"}}, [5, 1], QueueRules("owner"))
+    assert not qs.elect_row(seen.turn, {**seen.row, "active": None}, facts, seen.order[1:], open_prs=frozenset([5, 1]), save=lambda: None)
+    assert seen.turn.summary["elected"][-1]["pr"] == 5
+
+
+def test_outcomes_1_to_4(monkeypatch):
+    hi, err = {"labels": {2: ["queue/high"]}, "events": {2: {"queue/high": HIGH_ADD}}}, {"ok": False, "code": "TEMP_ERROR"}
+    stop = run_preempt((1, 2), {1: WAIT, 2: {"ok": False, "code": "INTERNAL_ERROR"}}, **hi)
+    assert stop.stopped and stop.row["active"]["pr"] == 1 and stop.saved and ("mark", 1, False) not in stop.calls
+    none = run_preempt((1, 2), {1: [WAIT, err], 2: err}, **hi)
+    assert not none.stopped and none.row["active"]["pr"] == 1 and none.saved and ("mark", 1, False) not in none.calls
+    held = {**WAIT, "queue_hold": True}
+    seen = run_preempt((1, 2, 3), {1: [WAIT, held], 2: err, 3: READY}, merges={3: {"ok": False, "code": "HOLD"}}, **hi)
+    assert not seen.stopped and seen.row["parked"]["1"]["reason"] == "author_hold" and seen.row["active"]["pr"] == 3 and ("mark", 1, False) in seen.calls
+    alone = run_preempt((1, 2), {1: [WAIT, held], 2: err}, **hi)
+    assert not alone.stopped and alone.row["active"] is None and alone.row["parked"]["1"]["reason"] == "author_hold"
+    chg = run_preempt((1, 2), {1: [WAIT, {**WAIT, "blocking_reason": "PR_REVIEW_CHANGES_REQUESTED"}], 2: err}, **hi)
+    assert not chg.stopped and chg.row["active"] is None and chg.row["parked"]["1"]["reason"] == "changes_requested" and ("mark", 1, False) in chg.calls
+    gone = run_preempt((1, 2), {1: [WAIT, {**WAIT, "pr_state": "draft"}], 2: err}, clears={1: {"ok": False, "code": "TEMP"}}, **hi)
+    assert not gone.stopped and gone.row["active"] is None and gone.row["clear_candidates"] == [1] and 1 not in gone.turn.queued
+    ok = run_preempt((1, 2), {1: [WAIT, {**WAIT, "pr_state": "draft"}], 2: err}, **hi)
+    assert not ok.stopped and ok.row["active"] is None and "clear_candidates" not in ok.row and ("mark", 1, False) in ok.calls
+    def drop(turn, row, facts, numbers, *, open_prs, save, kept_pr=None):
+        turn.queued.remove(kept_pr)
+        return None, None, False
+    monkeypatch.setattr(qt, "select_candidate", drop)
+    direct = run_preempt((1, 2), {1: WAIT, 2: READY}, **hi)
+    assert not direct.stopped and direct.row["active"] is None and direct.row["clear_candidates"] == [1]

@@ -123,28 +123,36 @@ with the usage message of `argparse` and no JSON.
       write.
 
 Steps 3 to 5 run in the round loop of `merge_guard/queue_turns.py` (`run_turns`). Each round
-starts with a guard check (when `guard` is present) and resets `election`, `active_read` and
-`active_reason`. `refreshed`, `base_red`, `base_head`, `withheld`, `priorities`, `queued`,
-`skipped` and `ended` last for the whole run. After a stop code, the row is saved and the loop
-ends with no further call.
+starts with a guard check (when `guard` is present) and resets `election`, `active_read`,
+`active_reason` and `preempted`. `refreshed`, `base_red`, `base_head`, `withheld`, `priorities`,
+`queued`, `skipped` and `ended` last for the whole run. After a stop code, the row is saved and
+the loop ends with no further call.
 
 3. **Follow the batch** that the row records. The [step](queue-batch.md) keeps it, merges it, splits it, aborts it or
    halts. In a free turn it [cleans up](queue-batch.md#the-clean-up), and with `coalesce` it
    runs the [groups](queue-batch.md#the-groups-of-a-failed-batch) of a failed batch or [scans](queue-batch.md#the-scan), and can
    [open](queue-batch.md#the-open) a batch. The listing key `head_shas` can [end a park](queue-batch.md#a-parked-one-with-a-new-head) here, and one
-   [refresh ahead](queue-batch.md#the-refresh-ahead) can follow the open or its refusal. When it keeps, merges or opens a batch or halts,
+   [refresh ahead](queue-batch.md#the-refresh-ahead) can follow the open or its refusal. During a preemption round it looks for no batch and leaves `batch_checked` false, while still clearing `pending_splits` and `suspects` when batching is `off` and no batch is recorded. When it keeps, merges or opens a batch or halts,
    the loop ends, and step 6 can run unless a stop code halted the turn. After a refusal of an open that [names no member](queue-batch.md#the-open), the log has
    `batch_halted` too, but steps 4 and 5 run. Step 5 can also open a batch, [before a mark](queue-batch.md#before-a-mark) or to
    [pass](queue-batch.md#the-overtake) the active pull request.
 
-4. **Elect** the next active pull request, when the row has none. The
+4. **Elect** the next active pull request, when the row has none or after preemption was signaled. The
    [election](queue-election.md) reads the candidates, so the answers file needs their
-   `inspect` answers. It can park, add result records and clear marks. It saves the election
-   before any write. After a stop code, or when nobody is elected or the turn ended, the loop
-   ends.
+   `inspect` answers. It can park, add result records and clear marks. It flushes any queued
+   candidate clears and saves the row before the active step runs. After a preemption election, the
+   loop handles the kept pull request in order: parked clears `active`; absent from `queued` clears
+   `active` (and queues its mark clear if `active` was not already cleared); a stop code saves and
+   ends; nobody selected saves and ends; the kept pull request or a non-high winner keeps `active`
+   and reuses that read with no second preemption on that reused read (restoring the kept number to
+   `numbers` without disturbing the queue order); otherwise the loop logs preemption, tries one
+   time to clear the kept mark and elects the high-priority winner. After a stop code, or when
+   nobody is elected or the turn ended, the loop ends.
 
 5. **Follow** the active pull request, also one that step 4 elected. The step
-   [reads it](queue-active.md) and stops, waits or parks. For a failed run it can ask for a
+   [reads it](queue-active.md) and stops, waits or parks. On a fresh read while `recovery_only` is
+   false it first yields to a preemption round when a lower-priority pull request cannot merge now,
+   does not add nothing, and an unheld, unparked, non-draft high-priority one waits. For a failed run it can ask for a
    [rerun of lost CI](queue-active.md#lost-ci), and it can [refresh](queue-active.md#the-refresh)
    the branch, [mark](queue-active.md#the-mark) it or [merge](queue-active.md#the-merge) it. The
    rehearsal does not wait between the reads after a refresh. A merge clears `base_head`, so a

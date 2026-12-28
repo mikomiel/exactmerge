@@ -14,6 +14,7 @@ from typing import Any
 
 from .queue_coalesce import before_mark
 from .queue_evidence import (
+    RENOVATE_HOLD_REASONS,
     TERMINAL_FAILURE_CONCLUSIONS,
     EvidenceRules,
     failed_run,
@@ -33,7 +34,12 @@ from .queue_land import (
     refuse_damaged_hold,
     set_mark,
 )
-from .queue_order import RENOVATE_HOLD_LABELS, ListingFacts
+from .queue_order import (
+    PRIORITY_HIGH,
+    PRIORITY_NORMAL,
+    RENOVATE_HOLD_LABELS,
+    ListingFacts,
+)
 from .queue_parks import (
     CLAIM_ERROR_CODES,
     inspection_hold,
@@ -370,14 +376,59 @@ def _park(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, number
     return False
 
 
+def _ready_to_merge_now(inspected: Mapping[str, Any], rules: EvidenceRules) -> bool:
+    """Whether the active pull request can merge on this pass with no further wait."""
+    hold = inspected.get("renovate_hold")
+    if isinstance(hold, (list, dict)) or isinstance(hold, str) and hold in RENOVATE_HOLD_REASONS:
+        return False
+    if mark_due(inspected, rules):
+        return False
+    if "merge_eligible" in inspected:
+        return inspected.get("merge_eligible") is True
+    return (
+        inspected.get("pr_state", "open") == "open"
+        and not inspected.get("queue_hold")
+        and inspected.get("ci_state") == "green"
+        and inspected.get("review_state") == "approved"
+        and not inspected.get("blocking_reason")
+        and inspected.get("claim_error") not in CLAIM_ERROR_CODES
+        and (mergeable := inspected.get("mergeable", True)) is not False and mergeable is not None
+    )
+
+
+def _has_preempting_high(
+    numbers: Collection[int],
+    active_pr: int,
+    priorities: Mapping[int, int],
+    row: Mapping[str, Any],
+    holds: Mapping[int, str],
+    drafts: Collection[int] = (),
+) -> bool:
+    """Whether an unheld, unparked, non-draft high-priority pull request waits behind a lower-priority active one."""
+    if priorities.get(active_pr, PRIORITY_NORMAL) <= PRIORITY_HIGH:
+        return False
+    return any(
+        candidate != active_pr
+        and priorities.get(candidate, PRIORITY_NORMAL) == PRIORITY_HIGH
+        and candidate not in holds
+        and candidate not in drafts
+        and str(candidate) not in row["parked"]
+        for candidate in numbers
+    )
+
+
 def active_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int], *,
-               open_prs: Collection[int], save: Callable[[], None]) -> bool:
+               open_prs: Collection[int], save: Callable[[], None],
+               selected: Mapping[str, Any] | None = None) -> bool:
     """Read the active pull request and stop, park, refresh, mark, merge or keep it. True for an integrity stop.
 
     Before a mark it tries a batch. When one opens, the turn ends.
 
     Beside a batch, after the turn ended, or when the listing cannot show which are staging,
     it does nothing. With ``turn.recovery_only`` a pull request that is no recovery loses the turn.
+    On a fresh read (neither ``turn.election`` nor ``selected``) while ``turn.recovery_only`` is
+    false, a waiting lower-priority active pull request sets ``turn.preempted`` when an unheld,
+    unparked, non-draft high-priority one waits.
     """
     active = row["active"]
     if turn.ended or active is None or row.get("batch") is not None or facts.staging is None:
@@ -391,7 +442,8 @@ def active_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, n
     if turn.election is not None:
         inspected = turn.active_read = turn.election.inspected  # the record is from this read
     else:
-        inspected = turn.active_read = turn.inspect(pr)
+        fresh = selected is None
+        inspected = turn.active_read = turn.inspect(pr) if fresh else selected
         if not inspected.get("ok"):
             return _unread(turn, row, numbers, inspected, save)
         if (state := inspected.get("pr_state")) in {"draft", "closed", "merged"}:
@@ -406,6 +458,12 @@ def active_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, n
             return False
         _update(active, inspected, turn.now)
         save()
+        if (fresh and not turn.recovery_only
+                and not _ready_to_merge_now(inspected, turn.rules.evidence)
+                and inspected.get("adds_nothing") is not True
+                and _has_preempting_high(numbers, pr, facts.priorities | turn.priorities, row, facts.holds, facts.drafts)):
+            turn.preempted = True
+            return False
     failed = refused = False
     if inspected.get("adds_nothing") is True:
         found = {"pr": pr, "outcome": "retained", "reason": "PR_ALREADY_IN_BASE"}, "already_in_base", False
