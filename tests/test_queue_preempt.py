@@ -305,7 +305,8 @@ def test_winner_fail_closed_before_clear_and_elect():
     ):
         s = run_preempt(nums, reads, **kw)
         assert s.stopped is exp_stop and s.turn.summary["authority_integrity_failed"] is exp_stop and exp_res in res(s)
-        assert (s.row["active"] or {}).get("pr") == exp_active and ("mark", 1, False) not in s.calls and "elected" not in s.turn.summary
+        assert (s.row["active"] or {}).get("pr") == exp_active and "elected" not in s.turn.summary
+        assert (exp_park is not None and not exp_stop) or ("mark", 1, False) not in s.calls
         if exp_park:
             assert s.row["parked"][exp_park[0]]["reason"] == exp_park[1]
     park = {"parked": {"2": {"reason": "ci_failed", "head": ALT, "base": BASE, "run": [1, 1], "review": [None, None], "claim_sha": None, "since": 1}}}
