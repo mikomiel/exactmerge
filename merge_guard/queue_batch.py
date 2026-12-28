@@ -67,6 +67,7 @@ def _end(turn: RepositoryTurn, pr: int, reason: str) -> bool:
 
 def _halt(turn: RepositoryTurn, pr: int, code: str, **named: int) -> bool:
     """``_end`` with a problem, for the log and the summary."""
+    turn.batch_halted = code
     stop = _end(turn, pr, code)
     if not (retryable := code in _RETRYABLE):
         turn.summary["error"] = code
