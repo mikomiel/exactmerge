@@ -174,6 +174,12 @@ def run_preempt(numbers, reads, *, row=None, labels=None, events=None, batching=
     ({**READY, "merge_candidate": False, "ci_accepted_profile": "checks/c1"}, EvidenceRules(True), True),
     ({**READY, "merge_candidate": False, "ci_merge_profile": "checks/c2"}, EvidenceRules(True), True),
     ({**READY, "merge_candidate": False}, EvidenceRules(False), True),
+    ({**READY, "ci_state": "unavailable", "blocking_reason": "CI_PROFILE_INSUFFICIENT", "ci_run_conclusion": "success"}, EvidenceRules(False), True),
+    ({**READY, "ci_state": "unavailable", "blocking_reason": "CI_PROFILE_INSUFFICIENT", "ci_run_conclusion": "success", "merge_candidate": False}, EvidenceRules(True), False),
+    ({**READY, "ci_state": "unavailable", "blocking_reason": "CI_PROFILE_INSUFFICIENT", "ci_run_conclusion": "success", "merge_candidate": False, "ci_merge_profile": "checks/c2"}, EvidenceRules(True), False),
+    ({**READY, "ci_state": "pending", "blocking_reason": "CI_PROFILE_INSUFFICIENT"}, EvidenceRules(False), False),
+    ({**READY, "ci_state": "red", "blocking_reason": "CI_PROFILE_INSUFFICIENT"}, EvidenceRules(False), False),
+    ({**READY, "ci_state": "unavailable", "blocking_reason": "CI_PROFILE_INSUFFICIENT", "ci_run_conclusion": "failure"}, EvidenceRules(False), False),
 ])
 def test_ready_to_merge_now(read, rules, expected):
     assert qa._ready_to_merge_now(read, rules) is expected
@@ -194,6 +200,12 @@ def test_preemption_guards():
     assert not rec.stopped and not rec.turn.preempted and ("inspect", 2) not in rec.calls
     null_m = run_preempt((1, 2), {1: {**READY, "mergeable": None}, 2: READY}, merges={2: {"ok": False, "code": "HOLD"}}, **hi)
     assert null_m.row["active"]["pr"] == 2 and ("mark", 1, False) in null_m.calls
+    narrow = {**READY, "ci_state": "unavailable", "blocking_reason": "CI_PROFILE_INSUFFICIENT", "ci_run_conclusion": "success"}
+    ok_narrow = run_preempt((1, 2), {1: narrow, 2: READY}, marks=False, merges={1: {"ok": False, "code": "HOLD"}}, **hi)
+    assert not ok_narrow.stopped and ("merge", 1) in ok_narrow.calls and ("inspect", 2) not in ok_narrow.calls
+    suspect = run_preempt((1, 2), {1: {**READY, "ci_merge_profile": "checks/c2"}, 2: READY}, batching="coalesce",
+                          row={"pending_splits": [[1]]}, merges={2: {"ok": False, "code": "HOLD"}}, **hi)
+    assert not suspect.stopped and suspect.row["active"]["pr"] == 2 and ("mark", 1, False) in suspect.calls
     turn, row, facts, nums, calls, _, save = setup((1, 2), {1: {**WAIT, "adds_nothing": True}}, **hi)
     assert not qa.active_row(turn, row, facts, nums, open_prs=frozenset(nums), save=save)
     assert not turn.preempted and row["parked"]["1"]["reason"] == "already_in_base" and ("inspect", 2) not in calls

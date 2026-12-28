@@ -12,7 +12,7 @@ from collections.abc import Callable, Collection, Mapping
 from functools import partial
 from typing import Any
 
-from .queue_coalesce import before_mark
+from .queue_coalesce import before_mark, needs_full_run
 from .queue_evidence import (
     RENOVATE_HOLD_REASONS,
     TERMINAL_FAILURE_CONCLUSIONS,
@@ -385,12 +385,18 @@ def _ready_to_merge_now(inspected: Mapping[str, Any], rules: EvidenceRules) -> b
         return False
     if "merge_eligible" in inspected:
         return inspected.get("merge_eligible") is True
+    blocking = inspected.get("blocking_reason")
+    ci_ready = (
+        inspected.get("ci_state") == "green" and not blocking
+        or blocking == "CI_PROFILE_INSUFFICIENT"
+        and inspected.get("ci_state") not in {"pending", "red"}
+        and not failed_run(inspected)
+    )
     return (
         inspected.get("pr_state", "open") == "open"
         and not inspected.get("queue_hold")
-        and inspected.get("ci_state") == "green"
+        and ci_ready
         and inspected.get("review_state") == "approved"
-        and not inspected.get("blocking_reason")
         and inspected.get("claim_error") not in CLAIM_ERROR_CODES
         and (mergeable := inspected.get("mergeable", True)) is not False and mergeable is not None
     )
@@ -459,7 +465,8 @@ def active_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, n
         _update(active, inspected, turn.now)
         save()
         if (fresh and not turn.recovery_only
-                and not _ready_to_merge_now(inspected, turn.rules.evidence)
+                and (not _ready_to_merge_now(inspected, turn.rules.evidence)
+                     or needs_full_run(turn, row, inspected))
                 and inspected.get("adds_nothing") is not True
                 and _has_preempting_high(numbers, pr, facts.priorities | turn.priorities, row, facts.holds, facts.drafts)):
             turn.preempted = True

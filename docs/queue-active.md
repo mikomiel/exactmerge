@@ -18,13 +18,14 @@ result record. The loop starts another round and can elect a recovery in the sam
 On a fresh read (not reusing the read of the election or of a kept pull request after preemption)
 while `recovery_only` is false, after the active record is updated and saved and before the
 verdict, the step yields to a preemption election when all three hold: the active pull request
-cannot merge now, `adds_nothing` is not `true`, and an unheld, unparked, non-draft high-priority
-pull request waits while the active one is lower in priority (using raised priorities from the
-turn). It can merge now only when `renovate_hold` is neither damaged nor a hold reason,
-`mark_due` is false, and either `merge_eligible` is present and `true`, or the pull request is
-open with no `queue_hold`, green CI, `review_state` `approved`, no `blocking_reason`, no claim
-error code and `mergeable` not `false` or `null`. The active record and its mark stay until the
-election decides.
+cannot merge now (or `needs_full_run` is true for a batch suspect), `adds_nothing` is not `true`,
+and an unheld, unparked, non-draft high-priority pull request waits while the active one is lower
+in priority (using raised priorities from the turn). It can merge now only when `renovate_hold` is
+neither damaged nor a hold reason, `mark_due` is false, and either `merge_eligible` is present and
+`true`, or the pull request is open with no `queue_hold`, green CI with no `blocking_reason` (or
+`CI_PROFILE_INSUFFICIENT` with `ci_state` neither `pending` nor `red` and no failed run),
+`review_state` `approved`, no claim error code and `mergeable` not `false` or `null`. The active
+record and its mark stay until the election decides.
 
 ## What it reads
 
