@@ -465,6 +465,7 @@ def test_the_repository_policy_requires_the_reviewed_head():
     data = tomllib.loads((root / ".github/merge-guard.toml").read_text())
     policy = mg.load_policy(data)
     assert policy.require_reviewed_head is True
+    assert policy.allow_clean_refresh is True
     # The review workflow must pin an engine that reads the switch: v0.4.0 or later.
     workflow = (root / ".github/workflows/merge-guard-review.yml").read_text()
     assert "mikomiel/merge-guard@9d474725e7ae5af4f90868de7e9c33be24eaaae9" in workflow
