@@ -29,13 +29,52 @@ carry_unchanged_diff = false
 require_reviewed_head = true
 
 [paths]
-# An allowlist. The gate never merges anything else: `scripts/`, `tests/`,
-# `.github/`, `action.yml` and `requirements-dev.txt` are all deliberately
-# outside it.
+# An allowlist. The gate never merges anything outside it:
+# `merge_guard/__init__.py` (release version), `scripts/`, `actions/`,
+# `examples/`, `tests/conftest.py`, `.github/`, `action.yml`,
+# `release-manifest.json`, `pyproject.toml`, `requirements-dev.txt`,
+# `release-please*`, `AGENTS.md`, `CLAUDE.md`, `LICENSE` and `SECURITY.md`
+# stay human-only.
 ordinary = [
   "README.md",
   "CHANGELOG.md",
   "docs/**",
+  "merge_guard/batch.py",
+  "merge_guard/cli.py",
+  "merge_guard/dispatch.py",
+  "merge_guard/doctor.py",
+  "merge_guard/engine.py",
+  "merge_guard/evidence.py",
+  "merge_guard/forge.py",
+  "merge_guard/forgejo.py",
+  "merge_guard/git_proof.py",
+  "merge_guard/github.py",
+  "merge_guard/operations.py",
+  "merge_guard/policy.py",
+  "merge_guard/queue_active.py",
+  "merge_guard/queue_batch.py",
+  "merge_guard/queue_coalesce.py",
+  "merge_guard/queue_evidence.py",
+  "merge_guard/queue_guard.py",
+  "merge_guard/queue_holds.py",
+  "merge_guard/queue_land.py",
+  "merge_guard/queue_order.py",
+  "merge_guard/queue_parks.py",
+  "merge_guard/queue_pass.py",
+  "merge_guard/queue_prepare.py",
+  "merge_guard/queue_rehearsal.py",
+  "merge_guard/queue_rerun.py",
+  "merge_guard/queue_review.py",
+  "merge_guard/queue_scan.py",
+  "merge_guard/queue_select.py",
+  "merge_guard/queue_state.py",
+  "merge_guard/queue_status.py",
+  "merge_guard/queue_turn.py",
+  "merge_guard/queue_turns.py",
+  "merge_guard/reasons.py",
+  "tests/test_*.py",
+  "tests/forge_replay.py",
+  "tests/fixtures/**",
 ]
 # A dependency bump is a human decision here as well.
 dependency_update_exemption = false
