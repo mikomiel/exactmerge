@@ -145,3 +145,34 @@ if [ "$3" = create ]; then touch tagged; fi
     result, _, _ = _run(tmp_path, "publish", docker, LATEST="true", **IMAGE)
     assert result.returncode == 1
     assert f"::error::release_image_refused: the registry {refusal}" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("pull_fails", "inspect_fails", "code", "saw_errors"),
+    [
+        (False, False, 0, True),
+        (True, False, 1, False),
+        (False, True, 1, True),
+    ],
+    ids=["success", "pull refused", "inspect refused"],
+)
+def test_temporary_files_are_removed_on_exit(tmp_path, pull_fails, inspect_fails, code, saw_errors):
+    """The anonymous docker config dir and errors file must not remain after the publish step."""
+    scratch = tmp_path / "tmp"
+    scratch.mkdir()
+    configs = tmp_path / "configs"
+    seen = tmp_path / "seen"
+    pull = "exit 1" if pull_fails else "[ ! -e held ] || exit 1; touch held"
+    inspect = "exit 1" if inspect_fails else f"echo {DIGEST}"
+    docker = f"""if [ "$1" = pull ]; then [ -d "$DOCKER_CONFIG" ] || exit 99; echo "$DOCKER_CONFIG" >> "{configs}"; {pull}; fi
+if [ "$2" = rm ]; then rm held; fi
+if [ "$3" = inspect ]; then ls -A "$TMPDIR" > "{seen}"; {inspect}; fi"""
+    result, _, _ = _run(tmp_path, "publish", docker, LATEST="true", TMPDIR=str(scratch), **IMAGE)
+    assert result.returncode == code, result.stdout + result.stderr
+    assert ("::error::release_image_refused: " in result.stdout) is (code == 1)
+    recorded = [Path(line) for line in configs.read_text().splitlines()]
+    assert recorded and all(path.parent == scratch for path in recorded)
+    assert all(not path.exists() for path in recorded)
+    if saw_errors:
+        assert len(seen.read_text().splitlines()) == 2
+    assert list(scratch.iterdir()) == []
