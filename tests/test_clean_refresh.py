@@ -648,3 +648,82 @@ def test_github_prove_clean_refresh_fails_closed_on_git_errors(monkeypatch, effe
 
     monkeypatch.setattr(github.subprocess, "run", fake_run)
     assert adapter.prove_clean_refresh("a" * 40, "b" * 40, "c" * 40, "d" * 40) is False
+
+
+def test_clean_refresh_proof_budget_short_circuits_and_keeps_publishing(tmp_path, monkeypatch):
+    data = _make_clean_refresh_repo(tmp_path)
+    repo = Path(data["repo"])
+    reviewed_base = str(data["reviewed_base"])
+    reviewed_head = str(data["reviewed_head"])
+    base = str(data["base"])
+    head1 = str(data["head"])
+    head2 = _commit(repo, {"README.md": "pr2\n"}, "pr2")
+    head3 = _commit(repo, {"README.md": "pr3\n"}, "pr3")
+    body = _review_body(reviewed_base, reviewed_head)
+
+    fake = GitFake(
+        repo,
+        [_pull(1, base, head1), _pull(2, base, head2), _pull(3, base, head3)],
+        {
+            1: [_review(1, reviewed_head)],
+            2: [_review(2, reviewed_head)],
+            3: [_review(3, reviewed_head)],
+        },
+        {
+            1: {1: {"body": body, "last_edited_at": None}},
+            2: {2: {"body": body, "last_edited_at": None}},
+            3: {3: {"body": body, "last_edited_at": None}},
+        },
+    )
+    clock = [0.0]
+    monkeypatch.setattr(engine.time, "perf_counter", lambda: clock[0])
+
+    def stalled_proof(rb, rh, b, h):
+        fake.proof_calls.append((rb, rh, b, h))
+        clock[0] += 60.0
+        return False
+
+    monkeypatch.setattr(fake, "prove_clean_refresh", stalled_proof)
+    result = engine.run_review(fake, _policy(), apply=True, event_head=None)
+
+    assert len(fake.proof_calls) == 2
+    assert result["heads"] == {
+        head1: ("pending", "current_head_approval_required"),
+        head2: ("pending", "current_head_approval_required"),
+        head3: ("pending", "current_head_approval_required"),
+    }
+    assert sorted(fake.published) == sorted([
+        (head1, "pending", "current_head_approval_required"),
+        (head2, "pending", "current_head_approval_required"),
+        (head3, "pending", "current_head_approval_required"),
+    ])
+
+    fake.proof_calls.clear()
+    clock[0] = 0.0
+    decisions = engine.run_merge(fake, _policy(), apply=False)
+    assert len(fake.proof_calls) == 2
+    assert [item["reason"] for item in decisions] == [
+        "current_head_approval_required",
+        "current_head_approval_required",
+        "current_head_approval_required",
+    ]
+
+
+def test_clean_refresh_skips_proof_when_forge_silence_exhausts_budget(tmp_path):
+    data = _make_clean_refresh_repo(tmp_path)
+    fake = _build_fake(data, base_changed_at=BEFORE_SUBMIT)
+    silence = engine.Silence()
+    silence.seconds = engine.MAX_CLEAN_REFRESH_SECONDS
+
+    proven = engine._clean_refresh_proven(
+        fake,
+        fake.prs[0],
+        fake.reviews(1),
+        set(),
+        _policy(),
+        base_changed_read=True,
+        base_changed_at=BEFORE_SUBMIT,
+        silence=silence,
+    )
+    assert proven is False
+    assert fake.proof_calls == []

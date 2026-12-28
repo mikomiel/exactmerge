@@ -128,6 +128,9 @@ def with_edit_state(api: Forge, pr: dict[str, Any], reviews: list[Any],
 #: How long the reads of one run may wait for a forge that does not answer. The job
 #: has ten minutes, and it still has to write the pending statuses after the reads.
 MAX_SILENCE_SECONDS = 120.0
+#: Wall-clock budget across all clean-refresh git proofs in one run. Once reached,
+#: remaining proofs return False instead of aborting the run, so statuses still publish.
+MAX_CLEAN_REFRESH_SECONDS = 120.0
 
 
 class Silence:
@@ -136,17 +139,20 @@ class Silence:
     A call that ended without an answer counts with its whole time, so also with the
     answered requests before the failed one. A call that ended in any other way does
     not count, so a long list of pull requests alone does not use the time up.
+    ``proof_seconds`` tracks clean-refresh git proof time separately so exhausting it
+    skips further proofs without aborting ordinary reads or status publication.
     """
 
     def __init__(self) -> None:
         self.seconds = 0.0
+        self.proof_seconds = 0.0
 
-    def read(self, call: Callable[..., Any], *args: Any) -> Any:
+    def read(self, call: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         if self.seconds >= MAX_SILENCE_SECONDS:
             raise ApiError("forge_read_time_exhausted")
         started = time.perf_counter()
         try:
-            return call(*args)
+            return call(*args, **kwargs)
         except ApiError as exc:
             if exc.error_class in ("timeout", "no_status"):
                 self.seconds += time.perf_counter() - started
@@ -201,6 +207,7 @@ def _clean_refresh_proven(
     *,
     base_changed_read: bool,
     base_changed_at: str | None,
+    silence: Silence | None = None,
 ) -> bool:
     """Whether an earlier configured-reviewer approval proves ``pr`` is a clean refresh."""
     candidate = mg.clean_refresh_candidate(
@@ -223,9 +230,15 @@ def _clean_refresh_proven(
     target = mg.clean_refresh_target(attached, base_changed_at, head=head)
     if target is None:
         return False
+    if silence is not None and silence.seconds + silence.proof_seconds >= MAX_CLEAN_REFRESH_SECONDS:
+        return False
     reviewed_base, reviewed_head = target
-    return api.prove_clean_refresh(
+    started = time.perf_counter()
+    proven = api.prove_clean_refresh(
         reviewed_base, reviewed_head, pr["base"]["sha"], head) is True
+    if silence is not None:
+        silence.proof_seconds += max(0.0, time.perf_counter() - started)
+    return proven
 
 
 def _plan_with_clean_refresh(snapshot: list[dict[str, Any]], policy: mg.Policy,
@@ -247,7 +260,8 @@ def _plan_with_clean_refresh(snapshot: list[dict[str, Any]], policy: mg.Policy,
 
 def _deep_read(api: Forge, number: Any, heads: list[str], policy: mg.Policy,
                request: dispatch.Request | None,
-               approved_refresh: set[int] | None = None) -> dict[str, Any] | None:
+               approved_refresh: set[int] | None = None,
+               silence: Silence | None = None) -> dict[str, Any] | None:
     """One pull request with its review evidence, or None when it closed meanwhile.
 
     The head it carries now is added to ``heads`` before anything else is read.
@@ -276,7 +290,8 @@ def _deep_read(api: Forge, number: Any, heads: list[str], policy: mg.Policy,
     elif (approved_refresh is not None and not pr["draft"] and policy.allow_clean_refresh
           and verdict in mg.CLEAN_REFRESH_VERDICTS
           and _clean_refresh_proven(api, pr, pr["reviews"], set(pr["maintainers"]), policy,
-                                    base_changed_read=False, base_changed_at=None)):
+                                    base_changed_read=False, base_changed_at=None,
+                                    silence=silence)):
         approved_refresh.add(pr["number"])
     return pr
 
@@ -327,7 +342,8 @@ def collect_reviews(api: Forge, known_heads: set[str] | Counter[str], policy: mg
         number, heads = entry.get("number"), [entry["head"]["sha"]]
         pr = None
         try:
-            pr = silence.read(_deep_read, api, number, heads, policy, request, approved_refresh)
+            pr = silence.read(_deep_read, api, number, heads, policy, request,
+                              approved_refresh, silence)
         except (ApiError, mg.Unusable) as exc:
             if unread is None:
                 raise
@@ -480,7 +496,8 @@ def _evidence(api: Forge, current: dict[str, Any], policy: mg.Policy,
             maintainers, policy, base_changed_at)
 
 
-def _refresh_for_evidence(api: Forge, evidence: tuple[Any, ...]) -> bool:
+def _refresh_for_evidence(api: Forge, evidence: tuple[Any, ...],
+                          silence: Silence | None = None) -> bool:
     current, reviews, _runs, _statuses, comparison, maintainers, policy, base_changed_at = evidence
     if not policy.allow_clean_refresh or current.get("draft"):
         return False
@@ -494,13 +511,14 @@ def _refresh_for_evidence(api: Forge, evidence: tuple[Any, ...]) -> bool:
         return False
     approved = bool(mg.approvals_at_head(reviews, head, author, maintainers, policy))
     return _clean_refresh_proven(api, current, reviews, maintainers, policy,
-                                 base_changed_read=approved, base_changed_at=base_changed_at)
+                                 base_changed_read=approved, base_changed_at=base_changed_at,
+                                 silence=silence)
 
 
 def _decide(api: Forge, current: dict[str, Any], policy: mg.Policy,
-            comparison: Any = None) -> tuple[bool, str]:
+            comparison: Any = None, silence: Silence | None = None) -> tuple[bool, str]:
     evidence = _evidence(api, current, policy, comparison)
-    refresh = _refresh_for_evidence(api, evidence)
+    refresh = _refresh_for_evidence(api, evidence, silence=silence)
     return mg.merge_decision(*evidence, clean_refresh_proven=refresh)
 
 
@@ -705,7 +723,8 @@ def run_merge(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, Any]
     errors, decisions = queue.errors, queue.decisions
     for decision, current in queue.undecided():
         try:
-            eligible, reason = queue.silence.read(_decide, api, current, policy)
+            eligible, reason = queue.silence.read(
+                _decide, api, current, policy, silence=queue.silence)
             if eligible and apply and not request:
                 # The merge call names the head, but not the base branch.
                 latest = queue.silence.read(api.pull, decision["number"])
@@ -751,7 +770,8 @@ MAX_BATCH_SIZE = 8
 
 
 def _batch_candidate(api: Forge, current: dict[str, Any],
-                     policy: mg.Policy) -> tuple[batch.Candidate | None, str]:
+                     policy: mg.Policy,
+                     silence: Silence | None = None) -> tuple[batch.Candidate | None, str]:
     """The pull request as a member, or the reason of the gate that keeps it out.
 
     A batch saves the base update. A pull request that is behind the base is therefore
@@ -765,7 +785,7 @@ def _batch_candidate(api: Forge, current: dict[str, Any],
             and current.get("mergeable_state") in ("clean", "behind")):
         current = {**current, "mergeable_state": "clean", "base": {**current["base"], "sha": start}}
         comparison = api.compare(start, head)
-    eligible, reason = _decide(api, current, policy, comparison)
+    eligible, reason = _decide(api, current, policy, comparison, silence=silence)
     if not eligible and reason != "sensitive_paths":
         return None, reason
     paths = mg.changed_paths(comparison, current["changed_files"], current["base"]["sha"])
@@ -782,7 +802,8 @@ def run_batch(api: Forge, policy: mg.Policy) -> dict[str, Any]:
     ready: list[tuple[dict[str, Any], batch.Candidate]] = []
     for decision, current in queue.undecided():
         try:
-            candidate, reason = queue.silence.read(_batch_candidate, api, current, policy)
+            candidate, reason = queue.silence.read(
+                _batch_candidate, api, current, policy, silence=queue.silence)
         except (ApiError, mg.Unusable) as exc:
             queue.unreadable(decision, exc)
             continue
@@ -888,7 +909,8 @@ def run_explain(api: Forge, policy: mg.Policy, number: int) -> dict[str, Any]:
     for decision, current in queue.undecided():
         try:
             evidence = queue.silence.read(_evidence, api, current, policy)
-            refresh = queue.silence.read(_refresh_for_evidence, api, evidence)
+            refresh = queue.silence.read(
+                _refresh_for_evidence, api, evidence, silence=queue.silence)
         except (ApiError, mg.Unusable) as exc:
             queue.unreadable(decision, exc)
             continue
