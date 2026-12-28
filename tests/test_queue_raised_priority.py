@@ -291,3 +291,16 @@ def test_raised_high_priority_preempts_active_normal_pr():
     seen = _run_loop([1, 2], {1: {**READY, "review_state": "not_approved"}, 2: READY},
                      raised={"2": "high"}, row={"active": active})
     assert not seen.stopped and [c[1] for c in seen.calls if c[0] == "merge"] == [2]
+
+
+@pytest.mark.parametrize(("recovery", "expected"), [({1}, None), ({1, 2}, 1)],
+                         ids=["non-recovery-normal-ignored", "recovery-normal-counted"])
+def test_recovery_only_ticket_streak_counts_only_eligible_normal(recovery, expected):
+    facts = qo.ListingFacts(set(), set(), {}, {}, {1: TICKET, 2: NORMAL}, [], [], RULES,
+                            staging={}, recovery=recovery)
+    row = {"active": None, "parked": {}}
+    turn = RepositoryTurn("example", CheckedOperations(_gate({"inspect": lambda _, pr: READY})),
+                          lambda: 100, TurnRules(EvidenceRules(False), batching="coalesce"),
+                          base_red=True, queued=[1, 2])
+    assert not qs.elect_row(turn, row, facts, [1, 2], open_prs=frozenset([1, 2]), save=lambda: None)
+    assert row["active"]["pr"] == 1 and row.get("ticket_streak") == expected

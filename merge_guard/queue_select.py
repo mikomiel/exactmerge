@@ -233,7 +233,9 @@ def elect_active(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts,
         row["normal_streak"] = row.get("normal_streak", 0) + 1
     elif priority == PRIORITY_LOW:
         row["normal_streak"] = 0
-    before_ticket = record_ticket_turn(row, ticket_facts or facts, numbers, [pr])
+    source = ticket_facts or facts
+    allowed = [n for n in numbers if n in source.recovery] if turn.recovery_only else numbers
+    before_ticket = record_ticket_turn(row, source, allowed, [pr])
     turn.election = Election(inspected, agent_slot, normal_slot, before_ticket)
 
 
