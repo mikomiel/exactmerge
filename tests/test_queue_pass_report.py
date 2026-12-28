@@ -1,4 +1,4 @@
-"""Pass hold publication, release, and --pass-file wiring."""
+"""Pass hold publication, release, wait metrics, decision line, and --pass-file wiring."""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ def _store(path, names, state=None):
     return store
 
 
-def _repo(name, log, *, listing=None, reads=None, status=None):
+def _repo(name, log, *, listing=None, reads=None, status=None, batching="off", batch_open=None):
     def rec(op, *a):
         log.append((name, op, *a))
 
@@ -48,15 +48,25 @@ def _repo(name, log, *, listing=None, reads=None, status=None):
         "queue_status": lambda _, d, p: rec("queue_status", dict(d), dict(p)) or (
             status(d, p) if callable(status) else (status or {"ok": True, "published": {str(k): [h or HEAD, t] for k, (t, h) in d.items()}})),
     })
-    return qp.PassRepository(name, gate, RULES, TR, sleep=lambda _: None)
+    if batching != "off":
+        gate.inspect_batch_candidate = lambda _, pr: rec("scan", pr) or (reads or {}).get(pr, READY)
+        gate.batch_open = lambda _, prs, b: rec("batch_open", list(prs)) or (batch_open or {"ok": False, "code": "WAIT"})
+        gate.batch_merge = lambda _, pr, *a: rec("batch_merge", pr) or {"ok": True}
+        gate.batch_abort = lambda _, pr, *a: rec("batch_abort", pr) or {"ok": True}
+    return qp.PassRepository(name, gate, RULES, TurnRules(EvidenceRules(False), batching=batching), sleep=lambda _: None)
+
+
+def _decisions(caplog):
+    prefix = "automerge: queue_decision "
+    return [json.loads(m[len(prefix):]) for m in caplog.messages if m.startswith(prefix)]
 
 
 def _hold(repo, store, t, *, guard=WAIT, hold_id="plan-1"):
     return qp.run_pass([repo], store, now=lambda: t, clock=lambda: t, guard=guard, waiting_reasons=HOLD, hold_id=hold_id)
 
 
-def _park(reason):
-    return {"reason": reason, "head": HEAD, "run": [None, None], "review": [None, None], "since": 10}
+def _park(reason, since=10):
+    return {"reason": reason, "head": HEAD, "run": [None, None], "review": [None, None], **({} if since is None else {"since": since})}
 
 
 def test_waiting_yield_publishes_retries_partial_and_dedups(tmp_path):
@@ -127,3 +137,51 @@ def test_cli_pass_file_wires_waiting_reasons_and_hold_id(tmp_path, capsys):
     for bad in ({"waiting_reasons": "DEPLOY_WAITING"}, {"waiting_reasons": [1]}, {"hold_id": 7}):
         pf.write_text(json.dumps({"ok": True, **bad, "repositories": {"one": {"listing": {"ok": True}}}}))
         assert qr.main(args) == 2 and json.loads(capsys.readouterr().out) == {"error": "queue_answers_unusable"}
+
+
+def test_wait_metrics_owner_rules_and_consent_exclusion(tmp_path):
+    parked = {"2": _park("ci_stalled", 20), "3": _park("conflict", 1),
+              "4": _park("renovate_major", 5), "5": _park("renovate_labels_unknown", 60), "6": _park("stuck", None)}
+    reads = {1: WAITING, 2: {"ok": False, "code": "FORGE_DOWN"}, 3: {"ok": False, "code": "FORGE_DOWN"}, 9: WAITING}
+    free = {"version": 1, "cursor": 0, "repositories": {"one": {"active": None, "parked": parked}}}
+    listing = {"ok": True, "pull_requests": [2, 3, 4, 5, 6], "head_refs": {}}
+    s_free = qp.run_pass([_repo("one", [], listing=listing, reads=reads)], _store(tmp_path / "f", ["one"], free), now=lambda: 100, clock=lambda: 100)
+    assert (s_free[0]["queue_depth"], s_free[0]["head_wait_s"], s_free[0]["park_wait_s"]) == (5, 0, 80)
+    active = {"version": 1, "cursor": 0, "repositories": {"one": {
+        "active": {"pr": 1, "head": HEAD, "base": BASE, "run": [None, None], "wait_since": 75}, "parked": parked}}}
+    s_act = qp.run_pass([_repo("one", [], listing={**listing, "pull_requests": [1, 2, 3, 4, 5, 6]}, reads=reads)],
+                        _store(tmp_path / "a", ["one"], active), now=lambda: 100, clock=lambda: 100)
+    assert (s_act[0]["queue_depth"], s_act[0]["head_wait_s"], s_act[0]["park_wait_s"]) == (6, 25, 40)
+    members = [{"pr": pr, "head": f"{pr:040x}", "base": BASE, "claim": "e" * 64, "review": "none"} for pr in (1, 7)]
+    batched = {"version": 1, "cursor": 0, "repositories": {"one": {"active": None, "parked": parked, "batch": {
+        "pr": 9, "branch": "mq/main/staging-1", "base": BASE, "head": HEAD, "tree": "f" * 40, "members": members, "run": [None, None], "wait_since": 70, "rerun_used": False}}}}
+    lb = {"ok": True, "pull_requests": [2, 3, 4, 5, 6, 9], "head_refs": {"9": "mq/main/staging-1"}, "main_head_sha": BASE}
+    s_bat = qp.run_pass([_repo("one", [], listing=lb, reads=reads)], _store(tmp_path / "b", ["one"], batched), now=lambda: 100, clock=lambda: 100)
+    assert (s_bat[0]["queue_depth"], s_bat[0]["head_wait_s"], s_bat[0]["park_wait_s"]) == (5, 30, 40)
+
+
+def test_decision_actions_and_formatter_error_isolation(tmp_path, caplog, monkeypatch):
+    caplog.set_level("INFO", logger="merge_guard.queue_pass")
+    members = [{"pr": pr, "head": f"{pr:040x}", "base": BASE, "claim": "e" * 64, "review": "none"} for pr in (1, 2)]
+    opened = {"ok": True, "pr": 9, "branch": "mq/main/staging-1", "base_sha": BASE, "head_sha": HEAD, "tree_sha": "f" * 40, "members": members}
+    l2 = {"ok": True, "pull_requests": [1, 2], "head_refs": {}, "main_head_sha": BASE}
+    qp.run_pass([_repo("open", [], listing=l2, batching="coalesce", batch_open=opened)], _store(tmp_path / "o", ["open"]), now=lambda: 10, clock=lambda: 10)
+    b_row = {"active": None, "parked": {}, "batch": {"pr": 9, "branch": "mq/main/staging-1", "base": BASE, "head": HEAD, "tree": "f" * 40, "members": members, "run": [None, None], "wait_since": 5, "rerun_used": False}}
+    lb = {"ok": True, "pull_requests": [1, 2, 9], "head_refs": {"9": "mq/main/staging-1"}, "main_head_sha": BASE}
+    qp.run_pass([_repo("b", [], listing=lb, reads={9: WAITING})], _store(tmp_path / "b", ["b"], {"version": 1, "cursor": 0, "repositories": {"b": b_row}}), now=lambda: 10, clock=lambda: 10)
+    qp.run_pass([_repo("h", [], listing=lb, reads={9: {**WAITING, "queue_hold": True}})], _store(tmp_path / "h", ["h"], {"version": 1, "cursor": 0, "repositories": {"h": b_row}}), now=lambda: 10, clock=lambda: 10)
+    qp.run_pass([_repo("i", [], listing={"ok": True, "pull_requests": [], "head_refs": {}, "main_head_sha": BASE}, batching="coalesce")], _store(tmp_path / "i", ["i"]), now=lambda: 10, clock=lambda: 10)
+    qp.run_pass([_repo("p", [], listing={"ok": True, "pull_requests": [1], "head_refs": {}, "main_head_sha": BASE}, reads={1: WAITING}, batching="coalesce")], _store(tmp_path / "p", ["p"]), now=lambda: 10, clock=lambda: 10)
+    qp.run_pass([_repo("s", [], listing={"ok": True, "pull_requests": [1], "head_refs": {}}, reads={1: {"ok": False, "code": "INTERNAL_ERROR"}}),
+                 _repo("n", [], listing={"ok": True, "pull_requests": [1], "head_refs": {}, "main_head_sha": BASE}, batching="coalesce")], _store(tmp_path / "s", ["s", "n"]), now=lambda: 10, clock=lambda: 10)
+    turn = qp.RepositoryTurn("bh", SimpleNamespace(), lambda: 10, TurnRules(EvidenceRules(False), batching="coalesce"), batch_halted="BATCH_OPEN_FAILED")
+    qp._write_decision(turn, b_row, {"results": [], "authority_integrity_failed": False}, None)
+    by_repo = {d["repository"]: d for d in _decisions(caplog)}
+    assert "s" not in by_repo and by_repo["open"]["action"] == "batch_opened" and by_repo["open"]["reason"] is None
+    assert by_repo["b"]["action"] == "batch_active" and by_repo["h"]["action"] == "halted" and by_repo["h"]["reason"] == "BATCH_HELD"
+    assert by_repo["i"]["action"] == "idle" and by_repo["p"]["action"] == "pr_active" and by_repo["p"]["active_reason"] == "waiting_ci"
+    assert by_repo["n"]["action"] == "idle" and by_repo["n"]["reason"] == "not_reached"
+    assert by_repo["bh"]["action"] == "halted" and by_repo["bh"]["reason"] == "BATCH_OPEN_FAILED"
+    monkeypatch.setattr(qp, "json", SimpleNamespace(dumps=lambda *a, **k: (_ for _ in ()).throw(ValueError("bad"))))
+    s = qp.run_pass([_repo("e", [], listing=l2, batching="coalesce")], _store(tmp_path / "e", ["e"]), now=lambda: 10, clock=lambda: 10)
+    assert s[0]["authority_integrity_failed"] is False and any("queue_decision not written" in m for m in caplog.messages)

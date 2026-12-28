@@ -72,6 +72,8 @@ NOT_A_CODE = {
     "after_batch", "head_shas", "park_released", "refresh_ahead",
     "active_owed", "active_suspect", "active_unreadable", "batch_scan_cut", "batch_skipped", "candidate_marked",
     "full_run_active", "no_overtake", "scan_throttled", "waiting_ci", "waiting_review",
+    # Actions and fallback reason of the pass decision log: docs/queue-rehearsal.md has them.
+    "batch_active", "not_reached", "pr_active",
     # Why a pull request gets no early review: docs/queue-review.md has them.
     "head_unknown", "needs_full_run", "not_in_order", "not_mergeable",
     # A field of the queue state: docs/queue-state.md has it.

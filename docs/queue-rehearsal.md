@@ -207,9 +207,13 @@ repositories; (6) for each listed repository: stop check, guard check, halt with
 else `prepare_row`; (7) release held status texts for prepared rows with `held` or any `QUEUE_HELD` pair in
 `published` (skip on stop; guard check, remove `held`, save, guard check, publish with `-`, save);
 (8) for each prepared repository: stop check, guard check, `run_turns`, `repair_row`;
-(9) attach `batch_decision` when present, and with no stop in any repository run `flush_candidate_clears` and
-`publish` (with `active_reason` and `retain_published=turn.skipped`); (10) if any listing was read, set `last_pass`
-and save.
+(9) attach `batch_decision` when present, run `flush_candidate_clears` when no stop occurred, record
+`queue_depth`, `head_wait_s` (from `active` else `batch`, or `0`) and `park_wait_s` (operator parks, plus
+queue parks when neither `active` nor `batch` is set, excluding Renovate label holds and parks without `since`),
+log one `automerge: queue_decision` JSON line for each repository with batching enabled or a recorded batch
+(actions `halted`, `batch_opened`, `batch_active`, `idle`, `pr_active`; reason `not_reached` when the pass
+stopped earlier; formatting or logging errors are only logged), and with no stop publish the texts (with
+`active_reason` and `retain_published=turn.skipped`); (10) if any listing was read, set `last_pass` and save.
 When `waiting_reasons` is omitted (`None`), `PassYield` propagates unchanged. When given, `PassYield` is caught
 after `store.locked()` unwinds: if `hold.reason` is in `waiting_reasons`, held status texts (`QUEUE_HELD` for
 unparked or queue-owned PRs, with `CheckedOperations`, per-repository error isolation, `reassert_held=True`,
@@ -225,4 +229,4 @@ prints `{"repositories": [...], "operations": {NAME: [...]}, "messages": [...], 
 {NAME: {"listing": ..., "answers": ...}}, "guard": [...], "waiting_reasons": [...], "hold_id": "..."}`
 (`answers`, `guard`, `waiting_reasons` and `hold_id` optional; per-repository `guard` keys are refused).
 Single-repository output is unchanged. No merge mode uses `run_pass` yet; `hold_id` is caller-supplied
-(defaulting to `"-"` when missing or invalid), and wait metrics and decision line follow in later changes.
+(defaulting to `"-"` when missing or invalid).
