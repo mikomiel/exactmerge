@@ -13,7 +13,20 @@ on. So no later refresh, mark or merge of it can follow in that pass.
 While only a [recovery](queue-election.md#a-red-base-branch) can have the turn, any other active
 pull request loses it without a read. The step tries one time to clear the candidate mark, and a
 failed clear is only logged. The pull request keeps its place in the queue with no park and no
-result record. The next run can elect a recovery.
+result record. The loop starts another round and can elect a recovery in the same run.
+
+On a fresh read (not reusing the read of the election or a `selected` read) while `recovery_only`
+is false, after the active record is updated and saved and before the verdict, the step signals
+preemption (`turn.preempted = True`) and returns early when the read has neither a damaged
+`renovate_hold` (`list` or `dict`) nor a stop code in `blocking_reason`, and all three hold: the
+active pull request cannot merge now (or `needs_full_run` is true for a batch suspect),
+`adds_nothing` is not `true`, and an unheld, unparked, non-draft high-priority pull request waits
+while the active one is lower in priority (using raised priorities from the turn). It can merge
+now only when `renovate_hold` is neither damaged nor a hold reason, `mark_due` is false, and
+either `merge_eligible` is present and `true`, or the pull request is open with no `queue_hold`,
+green CI with no `blocking_reason` (or `CI_PROFILE_INSUFFICIENT` with `ci_state` neither `pending`
+nor `red` and no failed run), `review_state` `approved`, no claim error code and `mergeable` not
+`false` or `null`. The active record and its mark stay unchanged.
 
 ## What it reads
 
