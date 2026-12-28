@@ -137,6 +137,15 @@ def _rank(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, number
                 return True
             numbers.remove(pr)
             continue
+        blocking = inspected.get("blocking_reason")
+        if isinstance(blocking, str) and blocking in turn.rules.stop_codes:
+            turn.record({"pr": pr, "outcome": "retained", "reason": blocking})
+            return True
+        if isinstance(inspected.get("renovate_hold"), (list, dict)):
+            if turn.record(failure_record(pr, TypeError("damaged hold"))):
+                return True
+            numbers.remove(pr)
+            continue
         # Before the state: a change to a draft and back must not end a park.
         if parked is not None and not parked_changed(parked, inspected):
             continue

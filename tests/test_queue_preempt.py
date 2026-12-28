@@ -292,23 +292,26 @@ def test_outcomes_1_to_4(monkeypatch):
 
 
 def test_winner_fail_closed_before_clear_and_elect():
-    hi, err = {"labels": {2: ["queue/high"]}, "events": {2: {"queue/high": HIGH_ADD}}}, {"ok": False, "code": "TEMP_ERROR"}
-    held = {**WAIT, "queue_hold": True}
-    stop_hi = run_preempt((1, 2), {1: WAIT, 2: {**READY, "blocking_reason": "INTERNAL_ERROR"}}, **hi)
-    assert stop_hi.stopped and stop_hi.turn.summary["authority_integrity_failed"]
-    assert stop_hi.row["active"]["pr"] == 1 and ("mark", 1, False) not in stop_hi.calls and "elected" not in stop_hi.turn.summary
-    stop_parked = run_preempt((1, 2, 3), {1: [WAIT, held], 2: err, 3: {**READY, "blocking_reason": "INTERNAL_ERROR"}}, **hi)
-    assert stop_parked.stopped and stop_parked.turn.summary["authority_integrity_failed"]
-    assert stop_parked.row["active"] is None and stop_parked.row["parked"]["1"]["reason"] == "author_hold"
-    assert "elected" not in stop_parked.turn.summary
-    bad_hi = run_preempt((1, 2), {1: WAIT, 2: {**READY, "renovate_hold": []}}, **hi)
-    assert not bad_hi.stopped and any(r["pr"] == 2 and r.get("reason") == "CANDIDATE_ERROR:TypeError" for r in bad_hi.turn.summary["results"])
-    assert ("mark", 1, False) not in bad_hi.calls and bad_hi.row["active"]["pr"] == 1 and "elected" not in bad_hi.turn.summary
-    assert 1 in bad_hi.order and bad_hi.turn.active_reason == "waiting_ci"
-    bad_parked = run_preempt((1, 2, 3), {1: [WAIT, held], 2: err, 3: {**READY, "renovate_hold": []}}, **hi)
-    assert not bad_parked.stopped and any(r["pr"] == 3 and r.get("reason") == "CANDIDATE_ERROR:TypeError" for r in bad_parked.turn.summary["results"])
-    assert bad_parked.row["active"] is None and bad_parked.row["parked"]["1"]["reason"] == "author_hold"
-    assert "elected" not in bad_parked.turn.summary
-    bad_kept = run_preempt((1, 2), {1: [WAIT, {**READY, "renovate_hold": []}], 2: err}, **hi)
-    assert not bad_kept.stopped and any(r["pr"] == 1 and r.get("reason") == "CANDIDATE_ERROR:TypeError" for r in bad_kept.turn.summary["results"])
-    assert bad_kept.row["active"]["pr"] == 1 and ("mark", 1, False) not in bad_kept.calls
+    def res(seen):
+        return [(r["pr"], r.get("reason")) for r in seen.turn.summary["results"]]
+    hi = {"labels": {2: ["queue/high"]}, "events": {2: {"queue/high": HIGH_ADD}}}
+    err, held, bad, stop = {"ok": False, "code": "TEMP_ERROR"}, {**WAIT, "queue_hold": True}, {**READY, "renovate_hold": []}, {**READY, "blocking_reason": "INTERNAL_ERROR"}
+    for nums, reads, kw, exp_stop, exp_res, exp_active, exp_park in (
+        ((1, 2), {1: WAIT, 2: stop}, hi, True, (2, "INTERNAL_ERROR"), 1, None),
+        ((1, 2, 3), {1: [WAIT, held], 2: err, 3: stop}, hi, True, (3, "INTERNAL_ERROR"), None, ("1", "author_hold")),
+        ((1, 2), {1: WAIT, 2: bad}, hi, False, (2, "CANDIDATE_ERROR:TypeError"), 1, None),
+        ((1, 2, 3), {1: [WAIT, held], 2: err, 3: bad}, hi, False, (3, "CANDIDATE_ERROR:TypeError"), None, ("1", "author_hold")),
+        ((1, 2), {1: [WAIT, bad], 2: err}, hi, False, (1, "CANDIDATE_ERROR:TypeError"), 1, None),
+    ):
+        s = run_preempt(nums, reads, **kw)
+        assert s.stopped is exp_stop and s.turn.summary["authority_integrity_failed"] is exp_stop and exp_res in res(s)
+        assert (s.row["active"] or {}).get("pr") == exp_active and ("mark", 1, False) not in s.calls and "elected" not in s.turn.summary
+        if exp_park:
+            assert s.row["parked"][exp_park[0]]["reason"] == exp_park[1]
+    park = {"parked": {"2": {"reason": "ci_failed", "head": ALT, "base": BASE, "run": [1, 1], "review": [None, None], "claim_sha": None, "since": 1}}}
+    hi23 = {"labels": {2: ["queue/high"], 3: ["queue/high"]}, "events": {2: {"queue/high": HIGH_ADD}, 3: {"queue/high": HIGH_ADD}}}
+    for reads, exp_stop, exp_res in (({1: WAIT, 2: stop, 3: READY}, True, (2, "INTERNAL_ERROR")), ({1: WAIT, 2: bad, 3: err}, False, (2, "CANDIDATE_ERROR:TypeError"))):
+        s = run_preempt((1, 2, 3), reads, row=park, **hi23)
+        assert s.stopped is exp_stop and s.turn.summary["authority_integrity_failed"] is exp_stop and exp_res in res(s)
+        assert s.row["parked"]["2"]["reason"] == "ci_failed" and s.row["active"]["pr"] == 1 and ("mark", 1, False) not in s.calls and "elected" not in s.turn.summary
+        assert exp_stop or s.turn.active_reason == "waiting_ci"

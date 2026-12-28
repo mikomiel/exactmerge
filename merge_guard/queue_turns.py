@@ -20,16 +20,9 @@ from .queue_holds import queue_candidate_clear
 from .queue_order import PRIORITY_HIGH, PRIORITY_NORMAL, ListingFacts
 from .queue_prepare import clear_candidate
 from .queue_select import _election_facts, elect_active, elect_row, select_candidate
-from .queue_turn import RepositoryTurn, failure_record
+from .queue_turn import RepositoryTurn
 
 LOGGER = logging.getLogger(__name__)
-
-
-def _restore_kept(numbers: list[int], queued: list[int] | None, pr: int) -> None:
-    if pr not in numbers:
-        order = queued or ()
-        before = set(order[:order.index(pr)]) if pr in order else set()
-        numbers.insert(next((i for i, n in enumerate(numbers) if n not in before), len(numbers)), pr)
 
 
 def run_turns(
@@ -82,31 +75,16 @@ def run_turns(
             if pr is None or inspected is None:
                 save()
                 return False
-            blocking = inspected.get("blocking_reason")
-            if isinstance(blocking, str) and blocking in turn.rules.stop_codes:
-                turn.record({"pr": pr, "outcome": "retained", "reason": blocking})
-                save()
-                return True
-            if preempted is not None:
-                priorities = facts.priorities | turn.priorities
-                if pr == kept["pr"] or priorities.get(pr, PRIORITY_NORMAL) != PRIORITY_HIGH:
-                    preempted = None
-                    _restore_kept(numbers, turn.queued, kept["pr"])
-                    reread = inspected if pr == kept["pr"] else kept_read
-                    continue
-            if isinstance(inspected.get("renovate_hold"), (list, dict)):
-                if turn.record(failure_record(pr, TypeError("damaged hold"))):
-                    save()
-                    return True
-                if preempted is not None:
-                    preempted = None
-                    _restore_kept(numbers, turn.queued, kept["pr"])
-                    reread = kept_read
-                    continue
-                save()
-                return False
             if preempted is not None:
                 preempted = None
+                priorities = facts.priorities | turn.priorities
+                if pr == kept["pr"] or priorities.get(pr, PRIORITY_NORMAL) != PRIORITY_HIGH:
+                    if kept["pr"] not in numbers:
+                        queued = turn.queued or ()
+                        before = set(queued[:queued.index(kept["pr"])]) if kept["pr"] in queued else set()
+                        numbers.insert(next((i for i, n in enumerate(numbers) if n not in before), len(numbers)), kept["pr"])
+                    reread = inspected if pr == kept["pr"] else kept_read
+                    continue
                 LOGGER.info("automerge: %s#%s preempted by a high-priority PR", turn.name, kept["pr"])
                 clear_candidate(turn, kept["pr"], kept_read)
             election_facts = _election_facts(turn, row, facts, numbers) or replace(
