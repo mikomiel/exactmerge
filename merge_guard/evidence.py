@@ -313,6 +313,8 @@ def _missing_profile(
     required_profile: str, observed_at: str, job_profiles: dict[str, str],
 ) -> dict[str, Any]:
     """The answer for a run whose identity job did not run: late, stuck or absent."""
+    if type(run.get("id")) is not int:
+        return {"reason_code": "CI_PROFILE_MISSING"}
     candidates = [row for row in _rows_of_run(jobs, run.get("id"))
                   if row.get("name") in list(job_profiles)
                   and _satisfies(required_profile, job_profiles[row["name"]], job_profiles)]
