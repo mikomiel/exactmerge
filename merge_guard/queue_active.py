@@ -15,6 +15,7 @@ from typing import Any
 from .queue_coalesce import before_mark, needs_full_run
 from .queue_evidence import (
     TERMINAL_FAILURE_CONCLUSIONS,
+    EvidenceAdmission,
     EvidenceRules,
     admit_evidence,
 )
@@ -81,11 +82,18 @@ def consent_missing(inspected: Mapping[str, Any]) -> bool:
             or not RENOVATE_HOLD_LABELS.keys().isdisjoint(history))
 
 
+def _admit_ignoring_damaged_hold(
+    inspected: Mapping[str, Any], rules: EvidenceRules = EvidenceRules(),
+) -> EvidenceAdmission:
+    """Evaluate CI admission fields that ignore holds without crashing on a damaged ``renovate_hold``."""
+    if isinstance(inspected.get("renovate_hold"), (list, dict)):
+        inspected = {**inspected, "renovate_hold": None}
+    return admit_evidence(inspected, rules)
+
+
 def review_missing(inspected: Mapping[str, Any]) -> bool:
     """Whether the pull request is ready for a review and has no approval on this base."""
-    if isinstance(inspected.get("renovate_hold"), (list, dict)):
-        return False
-    adm = admit_evidence(inspected)
+    adm = _admit_ignoring_damaged_hold(inspected)
     return ((adm.ci_accepted and not adm.refresh or adm.review_before_refresh)
             and inspected.get("blocking_reason") not in {"PR_REVIEW_CHANGES_REQUESTED", "PR_NOT_MERGEABLE"}
             and inspected.get("claim_error") not in CLAIM_ERROR_CODES
@@ -100,13 +108,7 @@ def _still_active(inspected: Mapping[str, Any], result: Mapping[str, Any], *, li
         return "refreshing"
     if refused:
         return "merging"
-    return (
-        "waiting_review"
-        if not isinstance(inspected.get("renovate_hold"), (list, dict))
-        and admit_evidence(inspected).ci_accepted
-        and inspected.get("review_state") != "approved"
-        else "-"
-    )
+    return "waiting_review" if _admit_ignoring_damaged_hold(inspected).ci_accepted and inspected.get("review_state") != "approved" else "-"
 
 
 def _base_moved(inspected: Mapping[str, Any]) -> bool:
@@ -137,9 +139,7 @@ def verdict(active: Mapping[str, Any], inspected: Mapping[str, Any], now: Callab
         return retained(blocking, "changes_requested")
     if blocking == "PR_NOT_MERGEABLE":  # before CI: a conflict can hide a green run
         return retained(blocking, "conflict")
-    if isinstance(inspected.get("renovate_hold"), (list, dict)):
-        return None
-    adm = admit_evidence(inspected)
+    adm = _admit_ignoring_damaged_hold(inspected)
     if adm.refresh_red_renovate if red_renovate else adm.refresh:
         return None
     if adm.refresh_red_renovate:  # it failed on an older base: no wait repairs that
@@ -265,8 +265,8 @@ def _judged(turn: RepositoryTurn, row: dict[str, Any], inspected: Mapping[str, A
         park, result["code"] = consent[1], consent[1].upper()
     if result.get("reason") in turn.rules.stop_codes:
         return result, park, False  # it ends the turn, so nothing is asked for
-    if park == "ci_failed" and not isinstance(inspected.get("renovate_hold"), (list, dict)):
-        adm = admit_evidence(inspected)
+    if park == "ci_failed":
+        adm = _admit_ignoring_damaged_hold(inspected)
         if adm.refresh_red_renovate if red_renovate else adm.refresh:
             return result, None, False  # its refresh did not happen: the next turn tries again
     if park == "ci_failed" and (rerun := rerun_lost(turn, active["pr"])) is not None:
