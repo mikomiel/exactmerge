@@ -8,6 +8,12 @@ still change, and later releases can add members.
 You write an adapter with the members of `GateOperations` and wrap it in
 `CheckedOperations`. The wrapper checks the input, passes the arguments on in the same
 order, and checks the answer. It does not check the authority to write: the adapter does.
+It also tracks `phase` (default `"direct"`) and captures each operation and low-level
+forge or git call made inside it; `io_summary()` returns a copy with `operations`
+(`operation`, `phase`, `status` in `"ok"`, `"refused"`, `"unoffered"`, `"error"`, and
+`duration_ms`), `operation_counts`, `calls` (`kind` `"forge"` or `"git"`, `method`,
+templated `template` keeping only numeric `page` query params, `status`, and `duration_ms`),
+and `call_counts` (`{"forge": ..., "git": ...}`).
 
 ## What each operation does
 

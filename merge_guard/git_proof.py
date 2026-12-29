@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import os
 import subprocess
+import time
 from pathlib import Path
 
+from .forge import record_call
 from .policy import valid_sha
 
 GIT_TIMEOUT_SECONDS = 60
@@ -24,10 +26,21 @@ _REAL_HISTORY = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": os.devnull,
 def git(repository: Path, *args: str, **settings: str) -> tuple[int, bytes]:
     """Run git. A GIT_* variable of the caller could name another repository."""
     inherited = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-    done = subprocess.run(["git", "-C", str(repository), *args], capture_output=True,
-                          timeout=GIT_TIMEOUT_SECONDS, check=False,
-                          env={**inherited, **settings})
-    return done.returncode, done.stdout
+    subcommand = args[0] if args else ""
+    started = time.perf_counter()
+    call_status = "error"
+    try:
+        done = subprocess.run(["git", "-C", str(repository), *args], capture_output=True,
+                              timeout=GIT_TIMEOUT_SECONDS, check=False,
+                              env={**inherited, **settings})
+        call_status = "ok" if done.returncode == 0 else "error"
+        return done.returncode, done.stdout
+    except subprocess.TimeoutExpired:
+        call_status = "timeout"
+        raise
+    finally:
+        record_call("git", subcommand, subcommand, call_status,
+                    (time.perf_counter() - started) * 1000.0)
 
 
 def _contains(clone: Path, newer: str, older: str) -> bool:

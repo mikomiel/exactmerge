@@ -2,8 +2,19 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
+from merge_guard import forge, forgejo, git_proof, github
+from merge_guard import policy as mg
+from merge_guard.forge import (
+    ApiError,
+    IoRecorder,
+    record_call,
+    record_io,
+    template_path,
+)
 from merge_guard.operations import CheckedOperations
 from merge_guard.policy import Unusable
 
@@ -195,3 +206,106 @@ def test_batch_merge_checks_its_arguments():
     for position, bad in ((0, "A"), (1, 0), (2, "x"), (2, None), (3, "x"), (3, None)):
         with pytest.raises(Unusable, match="operations_input_unusable"):
             CheckedOperations(gate).batch_merge(*call[:position], bad, *call[position + 1:])
+
+
+@pytest.mark.parametrize(("raw", "expected"), [
+    ("https://f.example/api/v1/repos/o/r/pulls/42?token=s&page=2#x", "api/v1/repos/o/r/pulls/{id}?page=2"),
+    (f"repos/o/r/compare/{HEAD}...{BASE}?per_page=100&cursor=a", "repos/o/r/compare/{sha}...{sha}"),
+    ("repos/o/r/pulls/7/reviews?page=x&ref=main", "repos/o/r/pulls/{id}/reviews"),
+])
+def test_template_path(raw, expected):
+    assert template_path(raw) == expected
+
+
+def _io_tuples(rec):
+    return [(c["kind"], c["method"], c["template"], c["status"]) for c in rec.calls]
+
+
+def test_adapter_and_git_call_counts(monkeypatch):
+    import json
+    import subprocess
+
+    from forge_replay import FORGEJO_TOKEN, FORGEJO_URL, Exchanges, ForgejoOpener
+
+    cp = subprocess.CompletedProcess
+    pol = lambda f=None: mg.load_policy({"repository": {"name": "o/r", "base_branch": "main", **({"forge": f} if f else {})},
+                                         "review": {"reviewer_id": 1, "reviewer_login": "bot", "required_checks": ["checks"]}})
+    gql = {"data": {"repository": {"pullRequest": {"closingIssuesReferences": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}}}}}
+    served = []
+
+    def fake_gh(cmd, **_):
+        served.append(cmd)
+        if cmd[2] == "graphql":
+            return cp(cmd, 0, json.dumps(gql), "")
+        path = cmd[6]
+        if "timeout" in path:
+            raise subprocess.TimeoutExpired(cmd, 30)
+        if "fail" in path:
+            return cp(cmd, 1, "", "gh: down (HTTP 502)\n")
+        return cp(cmd, 0, "{}" if "compare/" in path else json.dumps([{"id": n} for n in range(100)] if path.endswith("page=1") else [{"id": 100}]), "")
+
+    monkeypatch.setattr(subprocess, "run", fake_gh)
+    gh, rec = github.GitHub(pol()), IoRecorder()
+    with record_io(rec):
+        assert len(gh.reviews(1)) == 101 and gh.closing_issues(1) == [] and gh.compare(BASE, HEAD) == {}
+        for bad in ("fail", "timeout"):
+            with pytest.raises(ApiError):
+                gh.request(bad)
+    assert len(rec.calls) == len(served) and _io_tuples(rec) == [
+        ("forge", "GET", "repos/o/r/pulls/{id}/reviews?page=1", "2xx"), ("forge", "GET", "repos/o/r/pulls/{id}/reviews?page=2", "2xx"),
+        ("forge", "GRAPHQL", "graphql", "ok"), ("forge", "GET", "repos/o/r/compare/{sha}...{sha}", "2xx"),
+        ("forge", "GET", "repos/o/r/fail", "5xx"), ("forge", "GET", "repos/o/r/timeout", "timeout")]
+
+    def ex(path, body, status=200, hdr=None):
+        return {"request": {"method": "GET", "path": path}, "response": {"status": status, "body": body, **({"headers": hdr} if hdr else {})}}
+
+    h = {"X-Total-Count": "2"}
+    fj = forgejo.Forgejo(pol("forgejo"), FORGEJO_URL, FORGEJO_TOKEN, opener=ForgejoOpener(Exchanges([
+        ex("/settings/api", {"max_response_items": 1}),
+        ex("/repos/o/r/pulls?state=open&base=main&limit=1&page=1", [{"number": 1, "head": {"sha": HEAD}}], hdr=h),
+        ex("/repos/o/r/pulls?state=open&base=main&limit=1&page=2", [{"number": 2, "head": {"sha": BASE}}], hdr=h),
+        ex("/repos/o/r/pulls/99", {}, status=404)])))
+    rec = IoRecorder()
+    with record_io(rec):
+        assert len(fj.pulls()) == 2
+        with pytest.raises(ApiError):
+            fj.pull(99)
+    assert _io_tuples(rec) == [("forge", "GET", "api/v1/settings/api", "2xx"), ("forge", "GET", "api/v1/repos/o/r/pulls?page=1", "2xx"),
+                               ("forge", "GET", "api/v1/repos/o/r/pulls?page=2", "2xx"), ("forge", "GET", "api/v1/repos/o/r/pulls/{id}", "4xx")]
+
+    def fake_git(cmd, **_):
+        if "timeout" in cmd:
+            raise subprocess.TimeoutExpired(cmd, 60)
+        return cp(cmd, 1 if "fail" in cmd else 0, b"" if "fail" in cmd else b"false\n", b"")
+
+    monkeypatch.setattr(subprocess, "run", fake_git)
+    rec = IoRecorder()
+    with record_io(rec):
+        assert git_proof.git(Path("."), "rev-parse", "--is-shallow-repository") == (0, b"false\n")
+        assert git_proof.git(Path("."), "merge-base", "fail") == (1, b"")
+        with pytest.raises(subprocess.TimeoutExpired):
+            git_proof.git(Path("."), "diff-tree", "timeout")
+    assert _io_tuples(rec) == [("git", "rev-parse", "rev-parse", "ok"), ("git", "merge-base", "merge-base", "error"),
+                               ("git", "diff-tree", "diff-tree", "timeout")]
+
+
+def test_checked_operations_io_summary():
+    checked = CheckedOperations(Gate(
+        inspect=lambda *_: record_call("forge", "GET", "p", "2xx", 1.0) or record_call("git", "rev-parse", "rev-parse", "ok", 0.5) or {"ok": True},
+        consent_preserved=lambda *_: False, refresh=lambda *_: {"ok": False, "code": "NO"},
+        merge=lambda *_: (_ for _ in ()).throw(OSError("boom"))))
+    checked.phase = "turns"
+    checked.inspect("example", 1)
+    assert checked.consent_preserved("example", 1, OLD, HEAD, BASE) is False
+    checked.refresh("example", 1, HEAD, BASE)
+    checked.rerun_lost("example", 1)
+    with pytest.raises(OSError, match="boom"):
+        checked.merge("example", 1, HEAD, BASE)
+    s = checked.io_summary()
+    assert [(o["operation"], o["phase"], o["status"]) for o in s["operations"]] == [
+        ("inspect", "turns", "ok"), ("consent_preserved", "turns", "ok"),
+        ("refresh", "turns", "refused"), ("rerun_lost", "turns", "unoffered"), ("merge", "turns", "error")]
+    assert s["operation_counts"] == {"inspect": 1, "consent_preserved": 1, "refresh": 1, "rerun_lost": 1, "merge": 1}
+    assert s["call_counts"] == {"forge": 1, "git": 1} and forge.status_class(302) == "other"
+    s["operations"][0]["status"] = "x"
+    assert checked.io_summary()["operations"][0]["status"] == "ok"

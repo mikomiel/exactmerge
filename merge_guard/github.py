@@ -12,6 +12,7 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -19,7 +20,7 @@ from urllib.parse import quote
 
 from . import git_proof
 from . import policy as mg
-from .forge import ApiError, MergeLanded
+from .forge import ApiError, MergeLanded, record_call, status_class, template_path
 
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 #: One page only. A longer list is refused rather than followed: every page is
@@ -128,13 +129,19 @@ class GitHub:
             command += ["--input", "-"]
         if jq is not None:
             command += ["--include", "--jq", jq]
+        started, endpoint = time.perf_counter(), template_path(path)
         try:
             result = _gh(command, body)
         except (OSError, subprocess.TimeoutExpired) as exc:
+            status = "timeout" if isinstance(exc, subprocess.TimeoutExpired) else "error"
+            record_call("forge", method, endpoint, status, (time.perf_counter() - started) * 1000.0)
             raise _failed("github_transport_unavailable", exc) from exc
         headers = HEADERS.match(result.stdout) if jq is not None else None
         if result.returncode != 0 or _too_large(result.stdout):
-            raise _failed("github_api_failed", result, headers)
+            error = _failed("github_api_failed", result, headers)
+            record_call("forge", method, endpoint, status_class(error.status), (time.perf_counter() - started) * 1000.0)
+            raise error
+        record_call("forge", method, endpoint, status_class(int(headers[1])) if headers else "2xx", (time.perf_counter() - started) * 1000.0)
         try:
             return _read(result.stdout[headers.end() if headers else 0:])
         except (ValueError, RecursionError) as exc:
@@ -501,20 +508,30 @@ class GitHub:
                    "-F", f"number={number}"]
         if cursor is not None:
             command += ["-f", f"after={cursor}"]
+        started = time.perf_counter()
+
+        def _rec(st: str) -> None:
+            record_call("forge", "GRAPHQL", "graphql", st, (time.perf_counter() - started) * 1000.0)
+
         try:
             completed = _gh(command)
         except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+            _rec("timeout" if isinstance(exc, subprocess.TimeoutExpired) else "error")
             # ValueError: the cursor of an answer cannot be an argument.
             raise _failed(unreadable, exc) from exc
         if completed.returncode != 0 or _too_large(completed.stdout):
+            _rec("error")
             raise _failed(unreadable, completed)
         try:
             payload = _read(completed.stdout)
         except (ValueError, RecursionError) as exc:
+            _rec("error")
             raise ApiError(unreadable) from exc
         if not isinstance(payload, dict) or payload.get("errors"):
+            _rec("error")
             # An answer that carries errors is partial at best: never read it.
             raise ApiError(unusable)
+        _rec("ok")
         return payload
 
     def _closing_page(self, owner: str, name: str, number: int,
