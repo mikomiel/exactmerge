@@ -160,7 +160,7 @@ def _rank(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, number
             result, reason = held
             if parked is not None and parked["reason"] == "changes_requested":
                 continue  # the answer to the review is still due when the hold ends
-            parks[str(pr)] = {**park_record(inspected, reason, turn.now), "review": [None, None]}
+            parks[str(pr)] = park_record(inspected, reason, turn.now, review=[None, None])
             if reason in CONSENT_REASONS:
                 forget_consent(row, str(pr))
             if (active := row["active"]) is not None and active["pr"] == pr:

@@ -15,7 +15,7 @@ from typing import Any
 from .operations import OperationRefused
 from .queue_evidence import RENOVATE_HOLD_REASONS
 from .queue_order import HOLD_LABELS_UNKNOWN, RENOVATE_LABELS_UNKNOWN, ListingFacts
-from .queue_parks import HOLD_PARK_REASONS, park_record, run_identity
+from .queue_parks import _OMIT, HOLD_PARK_REASONS, park_record
 from .queue_state import CONSENT_REASONS, SHA
 from .queue_turn import RepositoryTurn
 
@@ -181,8 +181,8 @@ class _HoldPass:
         if active is not None and active["pr"] == pr:
             self.row["active"] = None
             queue_candidate_clear(self.turn, self.row, pr, inspected)
-        self.row["parked"][key] = {**park_record(inspected, reason, self.turn.now),
-                                   "review": [None, None], "code": "RENOVATE_CONSENT_STALE"}
+        self.row["parked"][key] = park_record(
+            inspected, reason, self.turn.now, review=[None, None], code="RENOVATE_CONSENT_STALE")
         self.turn.record({"pr": pr, "outcome": "retained", "reason": "RENOVATE_CONSENT_STALE",
                           "code": reason.upper()})
 
@@ -216,13 +216,13 @@ class _HoldPass:
         reason, withdraw = self.facts.holds[pr], self.renovate_label_hold(pr)
         active = self.row["active"]
         was_active = active is not None and active["pr"] == pr
+        inspected: Mapping[str, Any] = {}
         if was_active:
-            evidence = {"head": active["head"], "base": active["base"], "run": active["run"]}
+            kw: dict[str, Any] = {"head": active["head"], "base": active["base"], "run": active["run"]}
         else:
             inspected = self.turn.inspect(pr)
             if inspected.get("ok"):
-                evidence = {"head": str(inspected.get("head_sha") or ""),
-                            "base": str(inspected.get("base_sha") or ""), "run": run_identity(inspected)}
+                kw = {}
             else:
                 if self.unreadable(pr, inspected):
                     return True
@@ -230,8 +230,8 @@ class _HoldPass:
                     return False
                 # The label alone withdraws the consent, so it parks without a known head.
                 known = (self.consents.get(str(pr)) or [None])[0]
-                evidence = {"head": known or "0" * 40, "run": [None, None]}
-        record = {"reason": reason, **evidence, "review": [None, None], "since": self.turn.now()}
+                inspected, kw = {}, {"head": known or "0" * 40, "base": _OMIT, "run": [None, None]}
+        record = park_record(inspected, reason, self.turn.now, review=[None, None], claim_sha=_OMIT, **kw)
         observe_hold(self.turn, self.row, pr, record, withdraw=withdraw)
         self.turn.record({"pr": pr, "outcome": "retained", "reason": reason.upper()})
         return False

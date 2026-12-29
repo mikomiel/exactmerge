@@ -338,3 +338,19 @@ def test_park_reason_table_covers_every_reason(reason):
     assert (qp.parked_changed(parked, answer(**unchanged)), qp.parked_changed(parked, answer(**changed))) == (False, True)
     early = _EARLY.get(reason, {**READY, **CLAIM, "head_sha": C, "mergeable": True})
     assert qp.releases_early(parked, answer(**early)) is (reason in _EARLY)
+
+
+def test_park_record_overrides_omit_and_unknown_reason():
+    assert qp.park_record(answer(claim_sha=DIGEST), "stuck", lambda: 10) == {
+        "reason": "stuck", "head": A, "base": B, "run": [7, 1], "review": [None, "none"],
+        "claim_sha": DIGEST, "since": 10}
+    assert qp.park_record(answer(), "stuck", lambda: 11, code="X", head=C, base=A, run=[9, 2],
+                          review=[None, None], claim_sha=DIGEST) == {
+        "reason": "stuck", "code": "X", "head": C, "base": A, "run": [9, 2],
+        "review": [None, None], "claim_sha": DIGEST, "since": 11}
+    assert qp.park_record({}, "author_hold", lambda: 12, head=C, base=qp._OMIT, run=[None, None],
+                          review=[None, None], claim_sha=qp._OMIT) == {
+        "reason": "author_hold", "head": C, "run": [None, None], "review": [None, None], "since": 12}
+    assert qp.park_record(answer(claim_sha=DIGEST), "stuck", lambda: 13, claim_sha=None)["claim_sha"] is None
+    with pytest.raises(ValueError, match="unknown park reason"):
+        qp.park_record(answer(), "not_a_reason", lambda: 5)
