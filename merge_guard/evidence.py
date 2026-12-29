@@ -236,6 +236,13 @@ FAILED_JOB_CONCLUSIONS = frozenset({"failure", "timed_out"})
 #: An adapter can report a state that it does not know as a completed run with another
 #: conclusion, and that run can still be moving. Only these two are surely an end.
 _SETTLED_RUN_CONCLUSIONS = ("success", "failure")
+#: Conclusions that date a completed run without jobs for the materialization window.
+#: A run that failed to start never ran its jobs, so it is an end there, but it has no
+#: verdict on the head and is not in _SETTLED_RUN_CONCLUSIONS.
+_MATERIALIZATION_END_CONCLUSIONS = ("success", "failure", "startup_failure")
+#: Conclusions that end a run without a verdict on the head, so a newer run that
+#: ended so still supersedes an older settled one.
+_UNJUDGED_CONCLUSIONS = ("cancelled", "timed_out", "action_required", "startup_failure")
 
 
 def _older_than(moment: datetime | None, now: datetime | None, seconds: int) -> bool:
@@ -258,7 +265,7 @@ def _materialization_window_closed(
     rows = _rows_of_run(jobs, run.get("id"))
     if not rows:
         return (run.get("status") == "completed"
-                and run.get("conclusion") in _SETTLED_RUN_CONCLUSIONS
+                and run.get("conclusion") in _MATERIALIZATION_END_CONCLUSIONS
                 and _older_than(_instant(run.get("updated_at")), now, EMPTY_JOBS_WINDOW_SECONDS))
     if any(row.get("status") != "completed" for row in rows):
         return False
@@ -458,18 +465,21 @@ def newer_run_in_flight(
     """The newer run of the head that replaces a selected run with a too weak profile.
 
     A run that did not end comes first, because it can still have the profile. Then a
-    run that was cancelled, timed out or waits for an approval, so that a cancelled full
-    run is not hidden by the weaker success before it. No other run replaces anything.
+    run that was cancelled, timed out, waits for an approval or failed to start, so that
+    a cancelled full run is not hidden by the weaker success before it. No other run
+    replaces anything.
     """
     selected_id = selected.get("id") if isinstance(selected, dict) else None
     if type(selected_id) is not int:
         return None
     newer = [run for run in _runs_of(workflow_runs, head_sha, event, path, pull_request)
              if run["id"] > selected_id]
-    return (select_newest_run([run for run in newer if run.get("status") != "completed"])
-            or select_newest_run([run for run in newer if run.get("status") == "completed"
-                                  and run.get("conclusion") in (
-                                      "cancelled", "timed_out", "action_required")]))
+    moving = [run for run in newer if run.get("status") != "completed"]
+    if moving:
+        return select_newest_run(moving)
+    unjudged = [run for run in newer if run.get("status") == "completed"
+                and run.get("conclusion") in _UNJUDGED_CONCLUSIONS]
+    return max((run for run in unjudged if run["id"] > -1), key=lambda run: run["id"], default=None)
 
 
 def selection_metadata(

@@ -492,14 +492,10 @@ class GitHub:
             cursor = next_cursor
         raise ApiError("closing_issues_incomplete")
 
-    def _closing_page(self, owner: str, name: str, number: int,
-                      cursor: str | None) -> dict[str, Any]:
-        """One page of ``closingIssuesReferences``, as GitHub answers it."""
-        query = ("query($owner:String!,$name:String!,$number:Int!,$after:String){"
-                 "repository(owner:$owner,name:$name){pullRequest(number:$number){"
-                 "closingIssuesReferences(first:50,after:$after){"
-                 "pageInfo{hasNextPage endCursor}"
-                 "nodes{number repository{nameWithOwner}}}}}}")
+    @staticmethod
+    def _graphql(query: str, owner: str, name: str, number: int, cursor: str | None,
+                 *, unreadable: str, unusable: str) -> dict[str, Any]:
+        """Run one pull-request GraphQL query and return its error-free JSON object."""
         command = ["gh", "api", "graphql", "--hostname", "github.com",
                    "-f", f"query={query}", "-f", f"owner={owner}", "-f", f"name={name}",
                    "-F", f"number={number}"]
@@ -509,14 +505,30 @@ class GitHub:
             completed = _gh(command)
         except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
             # ValueError: the cursor of an answer cannot be an argument.
-            raise ApiError("closing_issues_unreadable") from exc
+            raise _failed(unreadable, exc) from exc
         if completed.returncode != 0 or _too_large(completed.stdout):
-            raise ApiError("closing_issues_unreadable")
+            raise _failed(unreadable, completed)
         try:
             payload = _read(completed.stdout)
         except (ValueError, RecursionError) as exc:
-            raise ApiError("closing_issues_unreadable") from exc
-        data = payload.get("data") if isinstance(payload, dict) else None
+            raise ApiError(unreadable) from exc
+        if not isinstance(payload, dict) or payload.get("errors"):
+            # An answer that carries errors is partial at best: never read it.
+            raise ApiError(unusable)
+        return payload
+
+    def _closing_page(self, owner: str, name: str, number: int,
+                      cursor: str | None) -> dict[str, Any]:
+        """One page of ``closingIssuesReferences``, as GitHub answers it."""
+        query = ("query($owner:String!,$name:String!,$number:Int!,$after:String){"
+                 "repository(owner:$owner,name:$name){pullRequest(number:$number){"
+                 "closingIssuesReferences(first:50,after:$after){"
+                 "pageInfo{hasNextPage endCursor}"
+                 "nodes{number repository{nameWithOwner}}}}}}")
+        payload = self._graphql(query, owner, name, number, cursor,
+                                unreadable="closing_issues_unreadable",
+                                unusable="closing_issues_unusable")
+        data = payload.get("data")
         repository = data.get("repository") if isinstance(data, dict) else None
         pull = repository.get("pullRequest") if isinstance(repository, dict) else None
         references = pull.get("closingIssuesReferences") if isinstance(pull, dict) else None
@@ -593,25 +605,9 @@ class GitHub:
                  "reviews(first:" + str(REVIEW_EDIT_PAGE_SIZE) + ",after:$after){"
                  "pageInfo{hasNextPage endCursor}"
                  "nodes{fullDatabaseId body lastEditedAt}}}}}")
-        command = ["gh", "api", "graphql", "--hostname", "github.com",
-                   "-f", f"query={query}", "-f", f"owner={owner}", "-f", f"name={name}",
-                   "-F", f"number={number}"]
-        if cursor is not None:
-            command += ["-f", f"after={cursor}"]
-        try:
-            completed = _gh(command)
-        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
-            # ValueError: the cursor of an answer cannot be an argument.
-            raise _failed("review_edit_state_unusable", exc) from exc
-        if completed.returncode != 0 or _too_large(completed.stdout):
-            raise _failed("review_edit_state_unusable", completed)
-        try:
-            payload = _read(completed.stdout)
-        except (ValueError, RecursionError) as exc:
-            raise ApiError("review_edit_state_unusable") from exc
-        if not isinstance(payload, dict) or payload.get("errors"):
-            # An answer that carries errors is partial at best: never read it.
-            raise ApiError("review_edit_state_unusable")
+        payload = self._graphql(query, owner, name, number, cursor,
+                                unreadable="review_edit_state_unusable",
+                                unusable="review_edit_state_unusable")
         data = payload.get("data")
         repository = data.get("repository") if isinstance(data, dict) else None
         pull = repository.get("pullRequest") if isinstance(repository, dict) else None

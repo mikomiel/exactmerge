@@ -106,6 +106,9 @@ runs:
         gh attestation verify "oci://$IMAGE@$DIGEST" --repo "$GITHUB_REPOSITORY" \
           --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" ||
           refuse "$IMAGE@$DIGEST has no attestation from this tag and commit"
+        anonymous=""
+        errors=""
+        trap '[ -z "$anonymous" ] || rm -rf -- "$anonymous"; [ -z "$errors" ] || rm -f -- "$errors"' EXIT
         anonymous="$(mktemp -d)"
         for platform in linux/amd64 linux/arm64; do
           DOCKER_CONFIG="$anonymous" docker pull --quiet --platform "$platform" "$IMAGE@$DIGEST" ||

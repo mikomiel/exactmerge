@@ -48,14 +48,20 @@ status. The merger checks live open state, refs, approval and checks again.
   mergeability in that last read.
 - **Queue mode runs when the gate publishes.** `merge-guard-merge.yml` is
   triggered by `workflow_run` on `merge-guard review`, and by nothing else
-  except the hourly schedule, so one completed gate run yields one merge
-  attempt. The review workflow is itself triggered by CI and by the review
-  relay, so a finished CI run and a review that arrives after CI both still
-  reach a merge. Listing CI as a second trigger evaluated every head twice: the
-  first run always preceded the gate publication and could not see a later
-  review (#23). A schedule alone leaves an approved pull request blocked until
-  the next scheduled run, which GitHub can start many hours late. That is how
-  advisory-radar#37 happened.
+  except the hourly schedule (`17 * * * *`). Its `merge` job skips any
+  `workflow_run` whose `github.event.workflow_run.event` is `schedule`, so one
+  event-driven completed gate run yields one merge attempt. It does not filter
+  on the review run's conclusion, so an event-driven review run that exits 1
+  after publishing verdicts for other pull requests still triggers a merge
+  attempt. When a scheduled review run repairs a missed event, the merge waits
+  until the next hourly scheduled run of `merge-guard-merge.yml`. The review
+  workflow is itself triggered by CI and by the review relay (plus an hourly
+  fallback schedule at `7 * * * *`), so a finished CI run and a review that
+  arrives after CI both still reach a merge. Listing CI as a second trigger
+  evaluated every head twice: the first run always preceded the gate publication
+  and could not see a later review (#23). A schedule alone leaves an approved
+  pull request blocked until the next scheduled run, which GitHub can start many
+  hours late. That is how advisory-radar#37 happened.
 
 ## Explicit requests
 

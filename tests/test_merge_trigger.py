@@ -57,11 +57,19 @@ def test_the_merge_workflow_has_one_prerequisite_trigger():
 
 
 def test_the_example_teaches_the_same_single_trigger():
+    document = _load(_workflow("examples/merge.yml"))
     triggers = _triggers(_workflow("examples/merge.yml"))
     assert triggers["workflow_run"] == {
         "workflows": ["merge-guard review"],
         "types": ["completed"],
     }
+    assert triggers["schedule"] == [{"cron": "17 * * * *"}]
+    condition = document["jobs"]["merge"]["if"]
+    assert condition == (
+        "github.event_name != 'workflow_run'"
+        " || github.event.workflow_run.event != 'schedule'"
+    )
+    assert "conclusion == 'success'" not in condition
 
 
 def test_no_workflow_uses_pull_request_target():
@@ -97,14 +105,14 @@ def test_review_relay_is_zero_permission_and_covers_all_transitions(path):
 
 
 @pytest.mark.parametrize(
-    "path, ci_workflow",
+    "path, ci_workflow, cron",
     [
-        (".github/workflows/merge-guard-review.yml", "checks"),
-        ("examples/review.yml", "CI"),
+        (".github/workflows/merge-guard-review.yml", "checks", "*/5 * * * *"),
+        ("examples/review.yml", "CI", "7 * * * *"),
     ],
 )
 def test_review_workflow_uses_trusted_workflow_run_and_default_branch_checkout(
-    path, ci_workflow
+    path, ci_workflow, cron
 ):
     document = _load(_workflow(path))
     triggers = _triggers(_workflow(path))
@@ -113,7 +121,7 @@ def test_review_workflow_uses_trusted_workflow_run_and_default_branch_checkout(
         "types": ["completed"],
     }
     assert set(triggers) == {"workflow_run", "schedule"}
-    assert triggers["schedule"] == [{"cron": "*/5 * * * *"}]
+    assert triggers["schedule"] == [{"cron": cron}]
     assert document["permissions"] == {
         "contents": "read",
         "pull-requests": "read",
