@@ -204,6 +204,7 @@ It reads at most 16 pull requests with `inspect_batch_candidate`, or with
 | `consent_stale` | has another head than its [consent](queue-holds.md#consent) |
 | `labels_unknown` | has no consent and a damaged `label_history`, or none when it is from Renovate |
 | `consent_missing` | has no consent, and `major` or `premerge` in `label_history` |
+| `isolated` | has `batch_isolated` `true` (a boolean): it can land only alone, not in a batch |
 | `not_approved` | has no [approval](queue-evidence.md#functions) |
 | `ci_not_green` | has no green CI. A successful run that is not `red` is enough, for example on an older base: the batch gets its own run |
 
@@ -311,6 +312,7 @@ first, with the priority high, and no batch opens. The first row that fits decid
 | The pull request | More conditions |
 | --- | --- |
 | is high or in `serial_due`, and [its CI failed](#failed-ci) | It is no suspect and not parked, and no other high one goes [before it](#the-open) |
+| is high or in `serial_due`, is `isolated`, and is approved with batch-ready CI | It is no suspect and not parked, and no other high one goes [before it](#the-open) |
 | is in `serial_due`, and no other one is ready | It is high, or no high one goes before it |
 | is the first high one of `ready` | Two or more are ready, and it can merge now |
 | is in `serial_due` and in `ready` | Two or more are ready, and it can merge now |
@@ -404,7 +406,8 @@ the base. The first of all has the turn. For an [overtake](#the-overtake) three 
 
 After `ok` `true` the record is saved before anything else happens. The turn ends, with at most one [refresh ahead](#the-refresh-ahead). When the one with the
 turn is not in the batch, `serial_due` gets its number, but an older `serial_due` stays. So it is the first in the
-next batch.
+next batch. For a normal batch from a scan, when a ready `isolated` pull request stands ahead of the first member in
+queue order, `serial_due` gets its number too (keeping any older `serial_due`), so it takes a solo turn next without starving.
 
 The queue checks the answer first: the base and the members, in their order, are those that it asked for, `pr` is
 not in the listing, and each value has the form of the [state](queue-state.md#batch-and-member). A wrong answer, or an

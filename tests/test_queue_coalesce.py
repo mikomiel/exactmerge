@@ -259,3 +259,53 @@ def test_batching_needs_all_three_writes():
     for bad in (("A", [1], BASE), ("example", [], BASE), ("example", (1, 2), BASE), ("example", [1, 1], BASE), ("example", [1, 0], BASE), ("example", [1], "x")):
         with pytest.raises(Unusable, match="operations_input_unusable"):
             CheckedOperations(gate).batch_open(*bad)
+
+
+@pytest.mark.parametrize(("options", "expected_active"), [
+    ({"row": {"serial_due": 1}, "reads": {1: {"batch_isolated": True}}}, 1),
+    ({"numbers": (1, 2), "row": {"serial_due": 1}, "reads": {1: {"batch_isolated": True}}}, 1),
+    ({"numbers": (1, 2), "row": {"serial_due": 1}, "reads": {1: {"batch_isolated": True}, 2: UNREADY}}, 1),
+    ({"high": (2,), "reads": {2: {"batch_isolated": True}}}, 2),
+])
+def test_isolated_due_or_high_takes_solo_turn_without_batch_open(options, expected_active):
+    seen = turn_of(**options)
+    assert (seen.asked, seen.active, seen.batch, seen.decision["reason"]) == ([], expected_active, None, "solo_turn")
+    assert seen.decision["left_out"]["isolated"] == [expected_active]
+
+
+@pytest.mark.parametrize("reads", [
+    {1: {"batch_isolated": True, "review_state": "not_approved"}},
+    {1: {"batch_isolated": True, "ci_state": "red", "ci_run_conclusion": None}},
+    {1: {"batch_isolated": True, "ci_run_conclusion": []}},
+])
+def test_unready_isolated_does_not_preempt_or_set_serial_due(reads):
+    seen = turn_of(row={"serial_due": 1}, reads=reads)
+    assert (seen.asked, seen.batch) == ([[2, 3]], [2, 3])
+    normal = turn_of(reads=reads)
+    assert (normal.asked, normal.batch, "serial_due" in normal.row) == ([[2, 3]], [2, 3], False)
+
+
+def test_isolated_normal_front_gets_serial_due_and_solo_turn_next():
+    seen = turn_of(reads={1: {"batch_isolated": True}})
+    assert (seen.asked, seen.batch, seen.row["serial_due"]) == ([[2, 3]], [2, 3], 1)
+    assert seen.decision["left_out"] == {"isolated": [1]}
+    next_pass = turn_of(numbers=(1, 4, 5), row={"serial_due": seen.row["serial_due"]}, reads={1: {"batch_isolated": True}})
+    assert (next_pass.asked, next_pass.active, next_pass.decision["reason"]) == ([], 1, "solo_turn")
+    # An older debt stays, an isolated PR behind the batch head does not set serial_due, and a ready high PR goes first.
+    kept = turn_of(numbers=(1, 2, 3, 4), row={"serial_due": 4}, reads={1: {"batch_isolated": True}, 4: UNREADY})
+    assert (kept.batch, kept.row["serial_due"]) == ([2, 3], 4)
+    behind = turn_of(reads={2: {"batch_isolated": True}})
+    assert (behind.batch, "serial_due" in behind.row) == ([1, 3], False)
+    yields = turn_of(row={"serial_due": 1}, high=(2,), reads={1: {"batch_isolated": True}})
+    assert (yields.asked, yields.batch, yields.row["serial_due"]) == ([[2, 3]], [2, 3], 1)
+    # With fewer than two batchable PRs and no serial_due, no batch opens and the isolated front runs alone.
+    pair = turn_of(numbers=(1, 2), reads={1: {"batch_isolated": True}})
+    assert (pair.asked, pair.active, pair.decision["reason"]) == ([], 1, "too_few_ready")
+
+
+def test_batch_member_isolated_refusal_remains_fail_closed():
+    dropped = turn_of(refused("BATCH_MEMBER_ISOLATED", 2))
+    assert (dropped.asked, dropped.batch) == ([[1, 2, 3], [1, 3]], [1, 3])
+    assert dropped.decision["left_out"] == {"BATCH_MEMBER_ISOLATED": [2]}
+    alone = turn_of(refused("BATCH_MEMBER_ISOLATED", 1), numbers=(1, 2))
+    assert (alone.asked, alone.active, alone.decision["reason"]) == ([[1, 2]], 1, "gate_refused")

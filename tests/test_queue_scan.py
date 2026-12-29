@@ -82,6 +82,7 @@ def without(key):
     ({**READY, "refresh_first": True}, "refresh_first"),
     *[({**READY, "label_history": history}, "labels_unknown") for history in ("major", {}, [7])],
     *[({**READY, "label_history": ["x", label]}, "consent_missing") for label in ("major", "premerge")],
+    ({**READY, "batch_isolated": True}, "isolated"),
     *[({**READY, "review_state": state}, "not_approved") for state in ("not_approved", "APPROVED", None)], (without("review_state"), "not_approved"),
     *[({**READY, "ci_state": state, "ci_run_conclusion": end}, "ci_not_green") for state, end in (
         ("red", "success"), ("pending", None), ("pending", "failure"), ("unavailable", "startup_failure"), (None, None), ("no_run", "x"))],
@@ -93,6 +94,7 @@ def without(key):
     ({**READY, "mergeable": None}, None), ({**READY, "ci_state": "pending"}, None),
     ({**READY, "renovate_hold": True}, None), ({**READY, "claim_error": True}, None),  # an unknown value, not a damaged one
     ({**READY, "review_state": None, "latest_delegated_review_state": "APPROVED"}, None),
+    *[({**READY, "batch_isolated": flag}, None) for flag in (False, None, 1, "true")],
 ])
 @pytest.mark.parametrize("offered", [True, False], ids=["offered", "absent"])
 def test_one_obstacle_is_enough(read, reason, offered):
@@ -137,6 +139,31 @@ def test_the_owed_one_is_first_and_not_withheld():
     for change in ({"review_state": "changes_requested"}, {"latest_delegated_review_state": "REQUEST_CHANGES"}):
         one = scan({2: {**READY, **change}}, row={"serial_due": 2})
         assert (one.left, one.row["serial_due"]) == ({"changes_requested": [2]}, 2)
+
+
+@pytest.mark.parametrize(("extra", "reason"), [
+    ({"ok": False, "code": "EXAMPLE"}, "unreadable"),
+    ({"pr_state": "closed"}, "not_open"),
+    ({"queue_hold": True}, "held"),
+    ({"renovate_hold": "renovate_major"}, "held"),
+    ({"claim_error": "PR_CLAIM_MISSING"}, "claim_invalid"),
+    ({"mergeable": False}, "conflict"),
+    (CHANGE, "changes_requested"),
+    ({"refresh_first": True}, "refresh_first"),
+    ({"label_history": ["major"]}, "consent_missing"),
+    ({"label_history": "major"}, "labels_unknown"),
+    ({"review_state": "not_approved"}, "isolated"),
+    ({"ci_state": "red", "ci_run_conclusion": "failure"}, "isolated"),
+])
+def test_batch_isolated_precedence(extra, reason):
+    assert scan({1: {**READY, "batch_isolated": True, **extra}}).left == {reason: [1]}
+
+
+def test_batch_isolated_consent_stale_and_serial_due():
+    assert scan({1: {"candidate": {**READY, "batch_isolated": True, "head_sha": OLD, "label_history": ["major"]}}},
+                row={"consented": {"1": [HEAD, "renovate_major"]}}, head_refs={"1": "renovate/x"}).left == {"consent_stale": [1]}
+    owed = scan({2: {**READY, "batch_isolated": True}}, row={"serial_due": 2})
+    assert (owed.left, owed.row["serial_due"]) == ({"isolated": [2]}, 2)
 
 
 @pytest.mark.parametrize("code", sorted(STOP_CODES))
