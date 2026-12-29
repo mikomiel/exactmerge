@@ -20,15 +20,14 @@ from .queue_batch import _halt
 from .queue_coalesce import repair_row
 from .queue_guard import Guard, GuardedOperations, PassYield, check_guard, enter_pass
 from .queue_order import ListingFacts, QueueRules, listing_facts, queue_row
+from .queue_parks import counts_park_wait
 from .queue_prepare import flush_candidate_clears, prepare_row
 from .queue_rerun import rerun_base_row
 from .queue_state import (
-    CONSENT_REASONS,
     HOLD_ID,
     PARK_OWNERS,
     QueueStateError,
     QueueStore,
-    parked_details,
 )
 from .queue_status import QUEUE_HELD, descriptions, publish
 from .queue_turn import RepositoryTurn, TurnRules
@@ -263,14 +262,12 @@ def _run_pass(repositories: Sequence[PassRepository], store: QueueStore, summari
             summary["queue_depth"] = len(described)
             active_slot = row["active"] if row["active"] is not None else row.get("batch")
             summary["head_wait_s"] = round(current - active_slot["wait_since"]) if active_slot is not None else 0
-            owners = {"operator"} if active_slot is not None else {"operator", "queue"}
             consents = row.get("consented", {})
-            # CONSENT_REASONS matches the Renovate label hold reasons; stale consents report a different reason.
             summary["park_wait_s"] = round(max(
                 (current - parked["since"] for key, parked in row["parked"].items()
                  if "since" in parked
-                 and (details := parked_details(parked, consents.get(key)))["owner"] in owners
-                 and details["reason"] not in CONSENT_REASONS), default=0))
+                 and counts_park_wait(parked, consents.get(key), active_slot=active_slot is not None)),
+                default=0))
             _write_decision(turn, row, summary, batches_before.get(turn.name))
             if not stopped:
                 publish(turn, row, described, retain_published=turn.skipped)
