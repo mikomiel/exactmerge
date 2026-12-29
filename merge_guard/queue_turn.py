@@ -140,21 +140,20 @@ class RepositoryTurn:
         """Whether only a pull request that repairs the base branch can get a turn."""
         return self.base_red and self.rules.batching == "coalesce"
 
-    def inspect(self, pull_request: int) -> dict[str, Any]:
-        """The answer of ``inspect``. A read that raised or is unusable has ``ok`` false and its code."""
-        read = usable_read(self._read(self.gate.inspect, pull_request))
+    def record_inspected(self, pull_request: int, read: dict[str, Any]) -> dict[str, Any]:
+        """Record a successful read for tier reporting and return it."""
         if read.get("ok") is True:
             self.inspected[pull_request] = dict(read)
         return read
 
+    def inspect(self, pull_request: int) -> dict[str, Any]:
+        """The answer of ``inspect``. A read that raised or is unusable has ``ok`` false and its code."""
+        return self.record_inspected(pull_request, usable_read(self._read(self.gate.inspect, pull_request)))
+
     def inspect_candidate(self, pull_request: int) -> dict[str, Any]:
         """The read for a batch, or ``inspect`` when the gate does not offer it."""
         read = usable_read(self._read(self.gate.inspect_batch_candidate, pull_request))
-        if read.get("code") == NOT_OFFERED:
-            return self.inspect(pull_request)
-        if read.get("ok") is True:
-            self.inspected[pull_request] = dict(read)
-        return read
+        return self.inspect(pull_request) if read.get("code") == NOT_OFFERED else self.record_inspected(pull_request, read)
 
     def review_attempt(self, pull_request: int, inspected: Mapping[str, Any]) -> dict[str, Any]:
         """What became of the last review of the head in ``inspected``. A failure has ``ok`` false and its code."""

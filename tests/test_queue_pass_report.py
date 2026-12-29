@@ -208,3 +208,13 @@ def test_run_pass_records_io_counts_phases_and_inspected_tiers(tmp_path):
     assert set(io["phase_ms"]) == {"enter", "listing", "rerun", "prepare", "release", "turns", "repair", "clears", "publish"}
     assert io["operation_counts"]["candidates"] == 1 and io["operation_counts"]["inspect"] == n and io["operation_counts"]["queue_status"] == 1
     assert io["call_counts"] == {"forge": 1 + n, "git": n} and s["inspected_tiers"] == {"1": 0, "2": 1, "3": 2}
+    # Second pre-merge read in land() updates the recorded tier when the read changes.
+    seq = iter((READY, {**WAITING, "review_state": "none"}))
+    gate2 = SimpleNamespace(**{
+        **dict.fromkeys(_OPERATIONS, lambda *_: {"ok": True}),
+        "candidates": lambda _: {"ok": True, "pull_requests": [1], "head_refs": {}, "main_head_sha": BASE},
+        "inspect": lambda *_: next(seq),
+        "queue_status": lambda *_: {"ok": True, "published": {}},
+    })
+    [s2] = qp.run_pass([qp.PassRepository("one", gate2, RULES, TR, sleep=lambda _: None)], _store(tmp_path / "b", ["one"]), now=lambda: 100, clock=lambda: 100)
+    assert s2["inspected_tiers"] == {"1": 2}
