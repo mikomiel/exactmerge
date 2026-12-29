@@ -36,6 +36,8 @@ release actions, the classifier and your own code.
 
 | Update to | Policy | Review workflow | Relay | Merge workflow |
 | --- | --- | --- | --- | --- |
+| [0.22.0](#from-0210-to-0220) | optional: `allow_clean_refresh` (off by default) | pin only | - | pin only |
+| [0.21.0](#from-0200-to-0210) | - | pin only | - | pin only |
 | [0.20.0](#from-0190-to-0200) | - | pin only | - | pin only |
 | [0.19.0](#from-0180-to-0190) | - | pin only | - | pin only, but a person merges a pull request from a fork |
 | [0.18.0](#from-0170-to-0180) | - | pin only | - | pin only |
@@ -68,6 +70,49 @@ of your CI jobs.
 
 Each item below says who it concerns, how to check and what to change. Coming from an
 older release, read every section from yours to the new one.
+
+### From 0.21.0 to 0.22.0
+
+The gate decides as before unless you turn on `allow_clean_refresh`.
+
+**New: opt-in `allow_clean_refresh` policy switch.** On GitHub with
+`require_reviewed_head = true` (and `carry_unchanged_diff = false`), it reuses an
+earlier unedited approval from the configured reviewer when git proves the new head
+only merges the base branch ([clean refresh](cli.md#clean-refresh)). It defaults to
+`false`.
+
+- Who: repositories on GitHub that already enforce `require_reviewed_head = true` and
+  want clean base-branch merge refreshes to reuse the earlier approval.
+- Change: nothing is required. Set `allow_clean_refresh = true` in `[review]` only if
+  you want that behavior; `examples/merge-guard.toml` shows the commented default.
+
+**New: multi-turn, preemption, fairness and multi-repository pass support in the queue
+rehearsal library.** The rehearsal adds `run_turns`, preemption, `ticket_streak`
+fairness, write guards, damaged-read handling, multi-repository `--pass-file` /
+`run_pass`, held status publishing and `queue_decision` metrics
+([queue rehearsal](queue-rehearsal.md), [CHANGELOG.md](../CHANGELOG.md)).
+
+- Who: operators testing the queue rehearsal. The gate workflows do not use it yet.
+- Change: none.
+
+### From 0.20.0 to 0.21.0
+
+The gate decides as before. No example workflow, policy file or action input changed.
+
+**New: queue state, evidence, batching and rehearsal commands.** This release adds the
+queue state format and the rehearsal steps for holds, parks, status, election, active
+follow, reruns and batching ([queue rehearsal](queue-rehearsal.md),
+[CHANGELOG.md](../CHANGELOG.md)).
+
+- Who: operators evaluating the queue rehearsal.
+- Change: none.
+
+**Fixes and performance:** explicit merge requests now accept a base branch other than
+`main`, policy files may start with a UTF-8 BOM, `doctor --text` groups `not_checked`
+checks by reason, `release-finalize` enforces per-call time and 128 MiB answer limits,
+the local content scan reads Git history and blobs in one pass (stopping on a short
+object), and Forgejo reads a commit's jobs once per decision. No configuration change is
+needed.
 
 ### From 0.19.0 to 0.20.0
 
