@@ -12,10 +12,12 @@ from __future__ import annotations
 import json
 import re
 import sys
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Protocol
 
+from .forge import IoRecorder, record_io
 from .policy import Unusable, valid_sha
 
 Record = Mapping[str, Any]
@@ -134,6 +136,17 @@ def _sha(label: str, value: Any) -> str:
     return value.lower()
 
 
+def _op_status(declared: Callable[..., Any], answer: Any) -> str:
+    if declared is GateOperations.consent_preserved:
+        return "ok"
+    if isinstance(answer, Mapping):
+        if answer.get("ok") is True:
+            return "ok"
+        if answer.get("ok") is False and isinstance(code := answer.get("code"), str) and code:
+            return "unoffered" if code == NOT_OFFERED else "refused"
+    return "error"
+
+
 class CheckedOperations:
     """One adapter behind the input and answer checks. An adapter exception passes through.
 
@@ -151,6 +164,17 @@ class CheckedOperations:
             raise Unusable(f"operations_incomplete: {', '.join(absent)}")
         if absent:  # never open a batch that this adapter cannot finish
             self._members["batch_open"] = None
+        self._io = IoRecorder()
+        self._operations: list[dict[str, Any]] = []
+        self.phase: str = "direct"
+
+    def io_summary(self) -> dict[str, Any]:
+        """Snapshot of recorded operations and forge/git calls."""
+        ops, counts = [dict(e) for e in self._operations], {}
+        for e in ops:
+            counts[e["operation"]] = counts.get(e["operation"], 0) + 1
+        calls, call_counts = self._io.snapshot()
+        return {"operations": ops, "operation_counts": counts, "calls": calls, "call_counts": call_counts}
 
     def candidates(self, repository: str) -> Record:
         return self._record(GateOperations.candidates, _repository(repository))
@@ -236,8 +260,23 @@ class CheckedOperations:
                             _sha("expected base", expected_base))
 
     def _call(self, declared: Callable[..., Any], *arguments: Any) -> Any:
-        member = self._members[declared.__name__]
-        return member(*arguments) if callable(member) else {"ok": False, "code": NOT_OFFERED}
+        name, phase, member = declared.__name__, self.phase, self._members[declared.__name__]
+        started = time.perf_counter()
+        status = "error"
+        try:
+            if not callable(member):
+                status = "unoffered"
+                return {"ok": False, "code": NOT_OFFERED}
+            with record_io(self._io):
+                answer = member(*arguments)
+            status = _op_status(declared, answer)
+            return answer
+        except OperationRefused as exc:
+            status = "unoffered" if exc.code == NOT_OFFERED else "refused"
+            raise
+        finally:
+            self._operations.append({"operation": name, "phase": phase, "status": status,
+                                     "duration_ms": round((time.perf_counter() - started) * 1000.0, 3)})
 
     def _record(self, declared: Callable[..., Any], *arguments: Any) -> Record:
         """The answer as a new dict. It has a real ``ok``, and a ``code`` when that is false.
