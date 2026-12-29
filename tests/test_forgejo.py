@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import socket
 import urllib.error
 
@@ -132,7 +133,8 @@ def test_the_adapter_reads_only_a_policy_that_names_forgejo():
 
 def test_a_repository_that_names_a_parent_path_is_refused():
     with pytest.raises(mg.Unusable, match="policy_repository_invalid"):
-        forgejo.Forgejo(policy(name="../widgets"), FORGEJO_URL, FORGEJO_TOKEN)
+        forgejo.Forgejo(dataclasses.replace(policy(), repository="../widgets"),
+                        FORGEJO_URL, FORGEJO_TOKEN)
 
 
 def test_redirects_are_not_followed():
