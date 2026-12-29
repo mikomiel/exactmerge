@@ -60,6 +60,10 @@ request is a recovery. As for `queue/high`, the label counts only when its newes
 by the operator, so `queue_label_events` must have the events of both labels. An absent or damaged
 event is no proof. The label does not change the priority in this order.
 
+## Batch linger
+
+`QueueRules.linger_seconds` (default `0`, non-negative integer) configures the optional linger window for `coalesce` (schema and validation; behavior follows separately).
+
 ## Holds
 
 | Reason | Cause |

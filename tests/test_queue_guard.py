@@ -76,7 +76,8 @@ def test_a_hold_that_cannot_be_saved_ends_the_pass_too(tmp_path):
 
 #: Each time from which a wait counts.
 PLACES = [("active", "wait_since"), ("active", "scanned"), ("active", "ci_missing", 1), ("active", "unmergeable", 2),
-          ("active", "progress", 1), ("batch", "wait_since"), ("batch", "progress", 1), ("parked", "2", "since")]
+          ("active", "progress", 1), ("batch", "wait_since"), ("batch", "progress", 1), ("parked", "2", "since"),
+          ("linger_since",)]
 
 
 def state_with(times, **top):
@@ -90,23 +91,23 @@ def state_with(times, **top):
 
 
 @pytest.mark.parametrize(("last", "ceiling", "shifted"), [
-    (700, 5000, [10, 1, 1, 1, 20, 0, 1, 1]),
-    (699, 5000, [311, 302, 302, 302, 321, 301, 302, 302]),
-    (699, 302, [302, 302, 302, 302, 302, 301, 302, 302]),
-    (699, 15, [15, 15, 15, 15, 20, 15, 15, 15]),
-    (2000, 5000, [10, 1, 1, 1, 20, 0, 1, 1]),
-    (0, 5000, [1010, 1001, 1001, 1001, 1020, 1000, 1001, 1001]),
-    (None, 5000, [10, 1, 1, 1, 20, 0, 1, 1]),
+    (700, 5000, [10, 1, 1, 1, 20, 0, 1, 1, 5]),
+    (699, 5000, [311, 302, 302, 302, 321, 301, 302, 302, 306]),
+    (699, 302, [302, 302, 302, 302, 302, 301, 302, 302, 302]),
+    (699, 15, [15, 15, 15, 15, 20, 15, 15, 15, 15]),
+    (2000, 5000, [10, 1, 1, 1, 20, 0, 1, 1, 5]),
+    (0, 5000, [1010, 1001, 1001, 1001, 1020, 1000, 1001, 1001, 1005]),
+    (None, 5000, [10, 1, 1, 1, 20, 0, 1, 1, 5]),
 ], ids=["300 s", "301 s", "not past now", "later than now", "clock went back", "last pass at 0", "no last pass"])
 def test_the_gap_is_no_waiting(caplog, last, ceiling, shifted):
-    state = state_with([10, 1, 1, 1, 20, 0, 1, 1], cursor=4, last_pass=last)
+    state = state_with([10, 1, 1, 1, 20, 0, 1, 1, 5], cursor=4, last_pass=last)
     if last is None:
         del state["last_pass"]
     with caplog.at_level("INFO"):
         assert qg.enter_pass(state, ["a", "b", "c"], lambda: 1000, lambda: ceiling) == ["b", "c", "a"]
     assert state == state_with(shifted, cursor=2, last_pass=1000)
     moved = last is not None and 1000 - last > 300
-    assert caplog.messages == ([f"automerge: pass gap {1000 - last} s; re-based 8 wait timestamps"] if moved else [])
+    assert caplog.messages == ([f"automerge: pass gap {1000 - last} s; re-based 9 wait timestamps"] if moved else [])
 
 
 def test_a_row_with_the_least_fields_has_no_time_to_move():
@@ -125,6 +126,7 @@ EXPECTED_TIMESTAMPS = frozenset({
     ("repositories", "alpha", "batch", "wait_since"),
     ("repositories", "alpha", "batch", "progress", 1),
     ("repositories", "alpha", "parked", "2", "since"),
+    ("repositories", "alpha", "linger_since"),
 })
 
 

@@ -76,6 +76,8 @@ def _wait_clocks(state: dict[str, Any]) -> Iterator[tuple[Any, Any]]:
             yield from ((record[key], place) for key, place in {"ci_missing": 1, "unmergeable": 2, "progress": 1}.items()
                         if key in record)
         yield from ((park, "since") for park in row["parked"].values() if "since" in park)
+        if "linger_since" in row:
+            yield row, "linger_since"
 
 
 def enter_pass(state: dict[str, Any], repositories: Sequence[_Repository], clock: Callable[[], float],

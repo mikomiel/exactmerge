@@ -86,6 +86,14 @@ def test_the_rules_need_an_operator(value):
         qo.QueueRules(value)
 
 
+@pytest.mark.parametrize("value", [-1, True, 1.5, "10", None])
+def test_linger_seconds_default_and_validation(value):
+    assert qo.QueueRules("operator").linger_seconds == 0
+    assert qo.QueueRules("operator", linger_seconds=30).linger_seconds == 30
+    with pytest.raises(ValueError, match="linger_seconds must be a non-negative integer"):
+        qo.QueueRules("operator", linger_seconds=value)
+
+
 def show(tmp_path, capsys, listing, name="listing.json"):
     tmp_path.chmod(0o700)
     if name != "-":

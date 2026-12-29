@@ -161,7 +161,8 @@ _ROW = _object(
      "clear_candidates": _unique(_list(_number)),
      AUTHOR_REVIEW_RERUNS: _by_number(_unique(_list(_sha))),
      "batch": _or_none(_BATCH),
-     "pending_splits": _list(_unique(_list(_number, 1, BATCH_MEMBERS)), most=16)})
+     "pending_splits": _list(_unique(_list(_number, 1, BATCH_MEMBERS)), most=16),
+     "linger_since": _time})
 _STATE = _object(
     {"version": lambda value: type(value) is int and value == VERSION,
      "repositories": lambda value: isinstance(value, dict) and all(map(_ROW, value.values())),

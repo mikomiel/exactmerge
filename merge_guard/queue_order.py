@@ -56,10 +56,13 @@ class QueueRules:
     low_slot_every: int = 5
     ticket_slot_every: int = 3
     recovery_label: str | None = None
+    linger_seconds: int = 0
 
     def __post_init__(self) -> None:
         if not isinstance(self.operator_login, str) or not self.operator_login:
             raise ValueError("operator_login must be a text that is not empty")
+        if type(self.linger_seconds) is not int or self.linger_seconds < 0:
+            raise ValueError("linger_seconds must be a non-negative integer")
 
 
 @dataclass(frozen=True)

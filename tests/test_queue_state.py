@@ -26,7 +26,8 @@ FULL = {"version": 1, "cursor": 0, "last_pass": 5.5, "repositories": {"example":
     "author_review_reruns": {"2": [A]}, "pending_splits": [[1, 2]],
     "batch": {"pr": 9, "branch": "mq/main/staging-1", "base": A, "head": B, "tree": C,
               "members": [MEMBER, {**MEMBER, "pr": 4, "head": B}], "run": [1, None], "wait_since": 0,
-              "rerun_used": False, "progress": ["CI_RUN_MISSING", 1]}}}}
+              "rerun_used": False, "progress": ["CI_RUN_MISSING", 1]},
+    "linger_since": 5}}}
 ROW = ("repositories", "example")
 ACTIVE, PARKED, BATCH = (*ROW, "active"), (*ROW, "parked", "2"), (*ROW, "batch")
 DROP = object()
@@ -71,7 +72,7 @@ BAD = [
     ((*PARKED, "review", 1), "APPROVED"), ((*PARKED, "claim_sha"), "D" * 64),
     ((*BATCH, "branch"), "main"), ((*BATCH, "rerun_used"), 0), ((*BATCH, "members"), []),
     ((*BATCH, "members"), [MEMBER, MEMBER]), ((*BATCH, "members", 0, "review"), 1),
-    ((*BATCH, "progress", 0), "OTHER"),
+    ((*BATCH, "progress", 0), "OTHER"), ((*ROW, "linger_since"), -1), ((*ROW, "linger_since"), True),
 ]
 
 
@@ -89,7 +90,7 @@ SCHEMA_KEYS = {
     "row": (ROW, frozenset({"active", "parked"}), frozenset({
         "published", "consented", "rejected", "suspects", "held", "review_ahead", "serial_due",
         "agent_streak", "normal_streak", "ticket_streak", "main_rerun_checked", "clear_candidates",
-        "author_review_reruns", "batch", "pending_splits",
+        "author_review_reruns", "batch", "pending_splits", "linger_since",
     })),
     "active": (ACTIVE, frozenset({"pr", "head", "base", "run", "wait_since"}), frozenset({
         "started", "scanned", "refreshed", "refreshed_head", "progress",
