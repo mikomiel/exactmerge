@@ -12,7 +12,6 @@ from collections.abc import Callable, Collection, Mapping
 from dataclasses import replace
 from typing import Any
 
-from .operations import NOT_OFFERED
 from .queue_evidence import approved, failed_head
 from .queue_holds import forget_consent, queue_candidate_clear
 from .queue_order import (
@@ -26,6 +25,7 @@ from .queue_order import (
 )
 from .queue_parks import (
     HOLD_PARK_REASONS,
+    classify_review_attempt,
     comment_rereview_due,
     inspection_hold,
     park_record,
@@ -59,23 +59,19 @@ def readiness(inspected: Mapping[str, Any]) -> int:
 
 
 def exhausted_review(turn: RepositoryTurn, pr: int, inspected: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The result for a review that only a person can start again, else None.
+    """The result for an operator-only review failure or stop code that ends waiting, else None.
 
-    A failed read proves nothing about the review, so it is only logged.
+    A failed read that is not a stop code proves nothing, so it is only logged.
     """
-    try:
-        attempt = dict(turn.gate.review_attempt(turn.name, pr, inspected))
-    except Exception as exc:  # noqa: BLE001 - one pull request must not end the pass
-        attempt = {"ok": False, "code": failure_record(pr, exc)["reason"]}
-    if attempt.get("ok") is not True:
-        if attempt.get("code") != NOT_OFFERED:
-            LOGGER.warning("automerge: %s#%s review attempt not read: %s", turn.name, pr, attempt.get("code"))
+    classified = classify_review_attempt(
+        turn.review_attempt(pr, inspected), stop_codes=turn.rules.stop_codes
+    )
+    if classified.kind == "unreadable":
+        LOGGER.warning("automerge: %s#%s review attempt not read: %s", turn.name, pr, classified.warning_code)
         return None
-    if attempt.get("recovery_action") != "operator":
+    if classified.kind != "failed":
         return None
-    keys = ("review_error", "review_error_detail", "recovery_action")
-    return {"pr": pr, "outcome": "retained", "reason": "REVIEW_EXECUTION_FAILED",
-            **{key: attempt[key] for key in keys if attempt.get(key) is not None}}
+    return {"pr": pr, "outcome": "retained", "reason": classified.reason, **classified.evidence}
 
 
 def _park_change_request(turn: RepositoryTurn, row: dict[str, Any], pr: int, inspected: dict[str, Any],

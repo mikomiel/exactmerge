@@ -93,10 +93,12 @@ def checkup(result: dict[str, Any]) -> str:
     unread: dict[tuple[str, tuple[str, ...]], list[dict[str, Any]]] = {}
     for item in result["checks"]:
         if item["state"] == "problem":
-            lines += ["", f"Problem in {item['check']}: {item['code']} ({', '.join(item['names'])})"]
+            names = ", ".join(map(_printable, item["names"]))
+            lines += ["", f"Problem in {item['check']}: {item['code']} ({names})"]
             lines += _texts(item)
         elif item["state"] == "not_checked":
-            about = (f"HTTP {item['http_status']}",) if "http_status" in item else tuple(item.get("names") or ())
+            about = ((f"HTTP {item['http_status']}",) if "http_status" in item
+                     else tuple(map(_printable, item.get("names") or ())))
             unread.setdefault((item["code"], about), []).append(item)
     for (code, about), items in unread.items():
         checks = ", ".join(item["check"] for item in items)

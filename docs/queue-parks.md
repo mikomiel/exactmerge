@@ -39,8 +39,23 @@ Only a result with the `outcome` `retained` parks. The first row that fits wins.
 | a review execution code | `review_execution_failed`; `REVIEW_INCOMPLETE` only with `recovery_action` `operator` |
 | a `CI_` code, with `ci_state` `unavailable` or `no_run` | `evidence_unavailable`; not for `CI_BASE_STALE`, `CI_API_UNAVAILABLE` or `CI_HEAD_STALE` |
 
-The review execution codes are in `REVIEW_EXECUTION_FAILURE_CODES`. Other parts of the queue
-give the other park reasons.
+The review execution codes are in `REVIEW_EXECUTION_FAILURE_CODES`; `review_failure_park`
+applies that rule to pass results in `park_reason`. For `review_attempt` answers,
+`classify_review_attempt` returns a `ReviewClassification` (`kind`, `reason`, `evidence`,
+`park_reason`, `waits`, `stop`, `warning_code`) shared by election, active polling, and overtake:
+
+| `review_attempt` answer | `kind` | `reason` | `park_reason` | `waits` | `stop` |
+| --- | --- | --- | --- | --- | --- |
+| `ok` `true`, `recovery_action` `operator` | `failed` | `REVIEW_EXECUTION_FAILED` | `null` if in `stop_codes`, else `review_execution_failed` | `false` | `reason in stop_codes` |
+| `ok` `true`, `recovery_action` `wait` | `waiting` | `null` | `null` | `true` | `false` |
+| `ok` `true`, any other `recovery_action` | `none` | `null` | `null` | `false` | `false` |
+| `ok` not `true`, `code` `OPERATION_NOT_OFFERED` | `unoffered` | `null` | `null` | `false` | `false` |
+| `ok` not `true`, `code` in `stop_codes` | `failed` | `code` | `null` | `false` | `true` |
+| any other `ok` not `true` | `unreadable` | `null` | `null` | `true` | `false` |
+
+For `failed`, `evidence` copies only non-`null` values of `review_error`,
+`review_error_detail`, and `recovery_action`. For `unreadable`, `warning_code` is the
+non-empty string `code`, or `null`. Other parts of the queue give the other park reasons.
 
 `park_record` makes the record. Give it the `code` for `stuck` (the code that `stuck`
 returned) and for a `conflict` whose result was `PR_NOT_MERGEABLE`. The end of a park uses it.

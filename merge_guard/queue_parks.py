@@ -11,11 +11,12 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections.abc import Callable, Mapping, MutableMapping
+from collections.abc import Callable, Collection, Mapping, MutableMapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .operations import AnswerUnusable, read_answer
+from .operations import NOT_OFFERED, AnswerUnusable, read_answer
 from .queue_evidence import (
     RENOVATE_HOLD_REASONS,
     TERMINAL_FAILURE_CONCLUSIONS,
@@ -57,6 +58,58 @@ STUCK_EXEMPT = frozenset({
     "CI_RUN_IN_PROGRESS", "CI_RUN_QUEUED", "CI_RUN_MISSING", "CI_PROFILE_PENDING", "CI_BASE_STALE",
     "PR_BASE_STALE", "PR_CI_NOT_GREEN", "PR_MERGEABILITY_UNKNOWN", "PASS_DEADLINE", "GATE_LOCK_BUSY"})
 _STALE_BASE = frozenset({"CI_BASE_STALE", "PR_BASE_STALE"})
+_REVIEW_EVIDENCE_KEYS = ("review_error", "review_error_detail", "recovery_action")
+
+
+@dataclass(frozen=True)
+class ReviewClassification:
+    """What one ``review_attempt`` answer means across selection, active polling, and overtake."""
+
+    kind: str
+    reason: str | None = None
+    evidence: dict[str, Any] = field(default_factory=dict)
+    park_reason: str | None = None
+    waits: bool = False
+    stop: bool = False
+    warning_code: str | None = None
+
+
+def review_failure_park(result: Mapping[str, Any]) -> str | None:
+    """The park reason for a review failure code, or ``None`` if it should not park."""
+    reason = result.get("reason")
+    if (isinstance(reason, str) and reason in REVIEW_EXECUTION_FAILURE_CODES
+            and (reason != "REVIEW_INCOMPLETE" or result.get("recovery_action") == "operator")):
+        return "review_execution_failed"
+    return None
+
+
+def _review_evidence(attempt: Mapping[str, Any]) -> dict[str, Any]:
+    return {key: attempt[key] for key in _REVIEW_EVIDENCE_KEYS if attempt.get(key) is not None}
+
+
+def classify_review_attempt(
+    attempt: Mapping[str, Any], *, stop_codes: Collection[str] = ()
+) -> ReviewClassification:
+    """Classify one ``review_attempt`` response into one shared outcome."""
+    if attempt.get("ok") is True:
+        action = attempt.get("recovery_action")
+        if action == "operator":
+            reason = "REVIEW_EXECUTION_FAILED"
+            stop = reason in stop_codes
+            return ReviewClassification(
+                kind="failed", reason=reason, evidence=_review_evidence(attempt),
+                park_reason=None if stop else "review_execution_failed", stop=stop,
+            )
+        if action == "wait":
+            return ReviewClassification(kind="waiting", waits=True)
+        return ReviewClassification(kind="none")
+    raw_code = attempt.get("code")
+    code = raw_code if isinstance(raw_code, str) and raw_code else None
+    if code == NOT_OFFERED:
+        return ReviewClassification(kind="unoffered")
+    if code is not None and code in stop_codes:
+        return ReviewClassification(kind="failed", reason=code, evidence=_review_evidence(attempt), stop=True)
+    return ReviewClassification(kind="unreadable", waits=True, warning_code=code)
 
 
 def run_identity(inspected: Mapping[str, Any]) -> list[int | None]:
@@ -227,9 +280,8 @@ def park_reason(result: Mapping[str, Any], inspected: Mapping[str, Any]) -> str 
     if failed_run(inspected):
         return "ci_failed"
     # The next pass reads the receipt of an incomplete review again, unless a person must act.
-    if (reason in REVIEW_EXECUTION_FAILURE_CODES
-            and (reason != "REVIEW_INCOMPLETE" or result.get("recovery_action") == "operator")):
-        return "review_execution_failed"
+    if (review_park := review_failure_park(result)) is not None:
+        return review_park
     # A stale base, a stale head or a silent CI service passes without a park.
     if (inspected.get("ci_state") in {"unavailable", "no_run"}
             and isinstance(reason, str) and reason.startswith("CI_")
