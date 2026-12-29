@@ -23,10 +23,9 @@ from .queue_evidence import (
     failed_run,
     review_ready,
 )
-from .queue_order import AUTHOR_HOLD, HOLD_LABELS_UNKNOWN, RENOVATE_LABELS_UNKNOWN
+from .queue_order import AUTHOR_HOLD, RENOVATE_LABELS_UNKNOWN
 from .queue_state import (
     DIGEST,
-    PARK_OWNERS,
     QUEUE_CODE,
     SHA,
     QueueStateError,
@@ -46,12 +45,6 @@ CLAIM_ERROR_CODES = frozenset({
     "PR_CLAIM_MISSING", "PR_CLAIM_MALFORMED", "PR_CLAIM_OUTDATED_HEAD", "PR_CLAIM_OVERSIZED"})
 #: The result of a pass that read a hold from the pull request itself.
 QUEUE_HOLD_RESULT = "PR_QUEUE_HOLD"
-#: A hold ends only when the hold itself goes, never through new CI or a new review.
-HOLD_PARK_REASONS = RENOVATE_HOLD_REASONS | {AUTHOR_HOLD, HOLD_LABELS_UNKNOWN}
-#: An operator park needs a person, so proven recovery never releases it early.
-REVIEW_AHEAD_RECOVERABLE_PARKS = frozenset(
-    reason for reason, owner in PARK_OWNERS.items()
-    if owner in {"author", "queue"} and reason not in HOLD_PARK_REASONS)
 STUCK_PASS_LIMIT = 10
 #: Waits with their own deadline, and refusals that say nothing about the pull request.
 STUCK_EXEMPT = frozenset({
@@ -178,66 +171,126 @@ def _stale_success(inspected: Mapping[str, Any]) -> bool:
             and inspected.get("ci_run_conclusion") == "success")
 
 
+@dataclass(frozen=True)
+class _Ctx:
+    parked: Mapping[str, Any]
+    inspected: Mapping[str, Any]
+    same_head: bool
+    regressed: bool
+    run: list[int | None]
+    blocking: Any
+    green: bool
+
+    @property
+    def changed(self) -> bool:
+        return (not self.same_head or self.parked.get("claim_sha") != self.inspected.get("claim_sha")
+                or self.parked["run"] != self.run or self.parked["review"] != review_identity(self.inspected))
+
+
+@dataclass(frozen=True)
+class ParkReasonSpec:
+    owner: str
+    hold_only: bool
+    park_wait: str
+    changed: Callable[[_Ctx], bool] | None
+    early: Callable[[Mapping[str, Any], Mapping[str, Any]], bool] | None
+
+
+def _ctx(parked: Mapping[str, Any], inspected: Mapping[str, Any]) -> _Ctx:
+    same_head = parked["head"] == inspected.get("head_sha")
+    regressed = run_regressed(parked, inspected)
+    run = parked["run"] if regressed else observed_run(inspected, parked["run"])
+    blocking, succeeded = inspected.get("blocking_reason"), inspected.get("ci_run_conclusion") == "success"
+    green = (same_head and not regressed and (
+        inspected.get("ci_state") == "green" or (blocking == "CI_BASE_STALE" and succeeded)
+        or (blocking == "CI_PROFILE_INSUFFICIENT" and inspected.get("ci_review_accepted") is True and succeeded)))
+    return _Ctx(parked, inspected, same_head, regressed, run, blocking, green)
+
+
+def _same(c: _Ctx) -> bool:
+    return c.changed
+
+
+def _evidence(c: _Ctx) -> bool:
+    ins = c.inspected
+    return c.changed or c.parked.get("base") != ins.get("base_sha") or (
+        not c.regressed and (ins.get("ci_state") in {"green", "pending", "red"}
+                             or review_ready(ins) or _stale_success(ins)))
+
+
+def _stalled(c: _Ctx) -> bool:
+    ins = c.inspected
+    return c.changed or (not c.regressed and (
+        ins.get("ci_state") == "green"
+        or (ins.get("ci_state") == "red" and ins.get("ci_run_conclusion") in TERMINAL_FAILURE_CONCLUSIONS)
+        or review_ready(ins) or _stale_success(ins)))
+
+
+def _ready(_p: Mapping[str, Any], _i: Mapping[str, Any]) -> bool:
+    return True
+
+
+_OP = ParkReasonSpec("operator", False, "always", _same, None)
+_HOLD = ParkReasonSpec("operator", True, "always", None, None)
+_STALE = ParkReasonSpec("operator", True, "stale", None, None)
+#: Single table for every park reason's owner, hold class, wait rule, and release predicates.
+PARK_REASON_TABLE: Mapping[str, ParkReasonSpec] = {
+    "changes_requested": ParkReasonSpec(
+        "author", False, "never",
+        lambda c: (c.same_head and comment_rereview_due(c.inspected)) or c.changed,
+        lambda p, i: p["head"] != i.get("head_sha") or p["review"] != review_identity(i)),
+    "conflict": ParkReasonSpec(
+        "author", False, "never",
+        lambda c: c.changed or (c.parked.get("code") == "PR_NOT_MERGEABLE" and c.inspected.get("mergeable") is True),
+        lambda p, i: i.get("mergeable") is True and (
+            p.get("code") == "PR_NOT_MERGEABLE" or p["head"] != i.get("head_sha"))),
+    "ci_failed": ParkReasonSpec("author", False, "never", lambda c: c.green or c.changed, _ready),
+    "claim_unavailable": ParkReasonSpec(
+        "author", False, "never", lambda c: claim_valid(c.inspected) or c.changed, lambda _p, i: claim_valid(i)),
+    "author_hold": ParkReasonSpec("author", True, "never", None, None),
+    "ci_stalled": ParkReasonSpec("queue", False, "idle", _stalled, _ready),
+    "evidence_unavailable": ParkReasonSpec("queue", False, "idle", _evidence, _ready),
+    "mergeability_unknown": ParkReasonSpec(
+        "queue", False, "idle", lambda c: c.changed or c.inspected.get("mergeable") is True,
+        lambda _p, i: i.get("mergeable") is True),
+    "review_execution_failed": _OP, "gate_blocked": _OP, "already_in_base": _OP,
+    "stuck": ParkReasonSpec("operator", False, "always", lambda c: not c.same_head, None),
+    "ci_run_missing": ParkReasonSpec(
+        "operator", False, "always", lambda c: c.changed or c.blocking != "CI_RUN_MISSING", None),
+    "pull_ref_stale": ParkReasonSpec(
+        "operator", False, "always",
+        lambda c: c.changed or c.blocking != "CI_RUN_MISSING" or c.parked.get("base") != c.inspected.get("base_sha"),
+        None),
+    "renovate_ci_failed": ParkReasonSpec(
+        "operator", False, "always", lambda c: not c.same_head or c.parked["run"] != c.run or c.green, None),
+    "renovate_changes_requested": _OP, "renovate_major": _STALE, "renovate_premerge": _STALE,
+    "renovate_labels_unknown": _HOLD, "renovate_consent_missing": _HOLD, "hold_labels_unknown": _HOLD,
+    "batch_orphan_untrusted": _OP,
+}
+HOLD_PARK_REASONS = frozenset(r for r, s in PARK_REASON_TABLE.items() if s.hold_only)
+REVIEW_AHEAD_RECOVERABLE_PARKS = frozenset(
+    r for r, s in PARK_REASON_TABLE.items() if s.owner in {"author", "queue"} and not s.hold_only)
+
+
+def counts_park_wait(parked: Mapping[str, Any], consent: list[str] | None = None, *,
+                     active_slot: bool = False) -> bool:
+    """Whether ``parked`` counts toward ``park_wait_s`` for the current slot state."""
+    mode = PARK_REASON_TABLE[parked["reason"]].park_wait
+    if mode == "always":
+        return True
+    if mode == "idle":
+        return not active_slot
+    return mode == "stale" and parked_details(parked, consent)["reason"] == "renovate_consent_stale"
+
+
 def parked_changed(parked: Mapping[str, Any], inspected: Mapping[str, Any]) -> bool:
     """Whether the evidence of the park moved on, so the pull request can be selected again.
 
     Do not call it for a reason in ``HOLD_PARK_REASONS``. Only the end of the hold ends those.
     """
-    reason = parked["reason"]
-    same_head = parked["head"] == inspected.get("head_sha")
-    # A comment can answer a change request without a new commit.
-    if reason == "changes_requested" and same_head and comment_rereview_due(inspected):
-        return True
-    regressed = run_regressed(parked, inspected)
-    run = parked["run"] if regressed else observed_run(inspected, parked["run"])
-    blocking = inspected.get("blocking_reason")
-    succeeded = inspected.get("ci_run_conclusion") == "success"
-    # A rerun or a corrected forge result can turn the parked head green with the same run
-    # identity. A moved base or a too narrow run can hide that success from ``ci_state``.
-    green = (same_head and not regressed
-             and (inspected.get("ci_state") == "green"
-                  or (blocking == "CI_BASE_STALE" and succeeded)
-                  or (blocking == "CI_PROFILE_INSUFFICIENT"
-                      and inspected.get("ci_review_accepted") is True and succeeded)))
-    # Base, claim and review changes cannot repair a failed run of a bot.
-    if reason == "renovate_ci_failed":
-        return not same_head or parked["run"] != run or green
-    # Any other release would put it first again after each merge, for ten more passes.
-    if reason == "stuck":
-        return not same_head
-    if reason == "claim_unavailable" and claim_valid(inspected):
-        return True
-    if reason == "ci_failed" and green:
-        return True
-    if (not same_head
-            or parked.get("claim_sha") != inspected.get("claim_sha")
-            or parked["run"] != run
-            or parked["review"] != review_identity(inspected)):
-        return True
-    # Each move of the base gives missing evidence one more try.
-    if reason == "evidence_unavailable":
-        return (parked.get("base") != inspected.get("base_sha")
-                or not regressed and (
-                    inspected.get("ci_state") in {"green", "pending", "red"}
-                    or review_ready(inspected)
-                    or _stale_success(inspected)))
-    # A late verdict ends a stall. An older run gives no verdict on the parked one.
-    if reason == "ci_stalled":
-        return not regressed and (inspected.get("ci_state") == "green" or (
-            inspected.get("ci_state") == "red"
-            and inspected.get("ci_run_conclusion") in TERMINAL_FAILURE_CONCLUSIONS) or (
-            review_ready(inspected)) or _stale_success(inspected))
-    if reason == "mergeability_unknown":
-        return inspected.get("mergeable") is True
-    if reason == "ci_run_missing":
-        return blocking != "CI_RUN_MISSING"
-    # A moved base makes the next refresh a real push, which can repair the stale ref.
-    if reason == "pull_ref_stale":
-        return blocking != "CI_RUN_MISSING" or parked.get("base") != inspected.get("base_sha")
-    # Only the forge's own refusal can be withdrawn by the forge. A refresh conflict has no code.
-    if reason == "conflict" and parked.get("code") == "PR_NOT_MERGEABLE":
-        return inspected.get("mergeable") is True
-    return False
+    ctx = _ctx(parked, inspected)
+    pred = PARK_REASON_TABLE[parked["reason"]].changed
+    return ctx.changed if pred is None else pred(ctx)
 
 
 def stuck(active: MutableMapping[str, Any], result: Mapping[str, Any], ci_wait: bool) -> str | None:
@@ -306,10 +359,11 @@ def releases_early(parked: Mapping[str, Any], inspected: Mapping[str, Any]) -> b
     start: the state, the holds, the consent and the CI.
     """
     reason = parked["reason"]
-    if reason not in REVIEW_AHEAD_RECOVERABLE_PARKS:
+    predicate = PARK_REASON_TABLE[reason].early
+    if predicate is None:
         return False
     if reason == "claim_unavailable":
-        return claim_valid(inspected)
+        return predicate(parked, inspected)
     # A standing blocker would only park it again.
     if (inspected.get("pr_state") in {"draft", "closed", "merged"}
             or inspected.get("queue_hold")
@@ -321,17 +375,7 @@ def releases_early(parked: Mapping[str, Any], inspected: Mapping[str, Any]) -> b
             or run_regressed(parked, inspected)
             or not review_ready(inspected)):
         return False
-    if reason in {"ci_failed", "ci_stalled", "evidence_unavailable"}:
-        return True
-    if reason == "changes_requested":
-        return (parked["head"] != inspected.get("head_sha")
-                or parked["review"] != review_identity(inspected))
-    if reason == "mergeability_unknown":
-        return inspected.get("mergeable") is True
-    if reason == "conflict":
-        return inspected.get("mergeable") is True and (
-            parked.get("code") == "PR_NOT_MERGEABLE" or parked["head"] != inspected.get("head_sha"))
-    return False
+    return predicate(parked, inspected)
 
 
 def _view(row: Mapping[str, Any], number: int, inspected: Mapping[str, Any]) -> dict[str, Any]:

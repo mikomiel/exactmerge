@@ -11,6 +11,7 @@ import pytest
 
 from merge_guard import queue_evidence as qe
 from merge_guard import queue_parks as qp
+from merge_guard import queue_state as qs
 
 A, B, C, DIGEST = "a" * 40, "b" * 40, "c" * 40, "d" * 64
 GREEN = {"ci_state": "green"}
@@ -291,3 +292,49 @@ def test_review_failure_park(result, park):
 ])
 def test_classify_review_attempt(attempt, stop_codes, expected):
     assert qp.classify_review_attempt(attempt, stop_codes=stop_codes) == expected
+
+
+_HOLDS = {"author_hold", "hold_labels_unknown", "renovate_major", "renovate_premerge",
+          "renovate_labels_unknown", "renovate_consent_missing"}
+_HEAD = ({}, {"head_sha": C})
+_CHANGED = {
+    "changes_requested": ({}, COMMENTS), "conflict": ({"mergeable": True}, {"head_sha": C}),
+    "ci_failed": (BASE_STALE, GREEN), "claim_unavailable": ({"ok": True}, CLAIM),
+    "author_hold": _HEAD, "ci_stalled": ({"ci_state": "pending"}, GREEN),
+    "evidence_unavailable": ({}, {"ci_state": "pending"}), "mergeability_unknown": ({}, {"mergeable": True}),
+    "review_execution_failed": _HEAD, "gate_blocked": ({}, {"claim_sha": DIGEST}),
+    "stuck": ({**GREEN, "ci_run_id": 8}, {"head_sha": C}),
+    "ci_run_missing": ({"blocking_reason": "CI_RUN_MISSING"}, {}),
+    "pull_ref_stale": ({"blocking_reason": "CI_RUN_MISSING"}, {"blocking_reason": "CI_RUN_MISSING", "base_sha": C}),
+    "already_in_base": (GREEN, {"head_sha": C}), "renovate_ci_failed": ({"claim_sha": DIGEST}, GREEN),
+    "renovate_changes_requested": ({}, {"review_state": "changes_requested"}),
+    "renovate_major": _HEAD, "renovate_premerge": _HEAD, "renovate_labels_unknown": _HEAD,
+    "renovate_consent_missing": _HEAD, "hold_labels_unknown": _HEAD, "batch_orphan_untrusted": ({}, {"ci_run_id": 8}),
+}
+_EARLY = {
+    "changes_requested": {**READY, "head_sha": C}, "conflict": {**READY, "mergeable": True, "head_sha": C},
+    "ci_failed": READY, "claim_unavailable": CLAIM, "ci_stalled": READY, "evidence_unavailable": READY,
+    "mergeability_unknown": {**READY, "mergeable": True},
+}
+
+
+@pytest.mark.parametrize("reason", sorted(qs.PARK_REASONS))
+def test_park_reason_table_covers_every_reason(reason):
+    assert set(qp.PARK_REASON_TABLE) == set(_CHANGED) == qs.PARK_REASONS
+    assert qp.HOLD_PARK_REASONS == _HOLDS
+    assert qp.REVIEW_AHEAD_RECOVERABLE_PARKS == set(_EARLY)
+    spec, parked = qp.PARK_REASON_TABLE[reason], record(reason)
+    assert (spec.owner, spec.hold_only, spec.changed is None, spec.early is not None) == (
+        qs.PARK_OWNERS[reason], reason in _HOLDS, reason in _HOLDS, reason in _EARLY)
+    wait = ("never" if spec.owner == "author" else "idle" if spec.owner == "queue"
+            else "stale" if reason in qs.CONSENT_REASONS else "always")
+    assert spec.park_wait == wait
+    got = (qp.counts_park_wait(parked), qp.counts_park_wait(parked, active_slot=True),
+           qp.counts_park_wait(parked, [C, reason]), qp.counts_park_wait(parked, [A, reason]))
+    exp = {"never": (False, False, False, False), "idle": (True, False, True, True),
+           "stale": (False, False, True, False), "always": (True, True, True, True)}[wait]
+    assert got == exp
+    unchanged, changed = _CHANGED[reason]
+    assert (qp.parked_changed(parked, answer(**unchanged)), qp.parked_changed(parked, answer(**changed))) == (False, True)
+    early = _EARLY.get(reason, {**READY, **CLAIM, "head_sha": C, "mergeable": True})
+    assert qp.releases_early(parked, answer(**early)) is (reason in _EARLY)
