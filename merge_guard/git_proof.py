@@ -23,45 +23,34 @@ GIT_TIMEOUT_SECONDS = 60
 _REAL_HISTORY = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": os.devnull,
                  "GIT_NO_LAZY_FETCH": "1"}
 _GIT_OPTS_WITH_VALUE = frozenset({
-    "-C", "-c", "--git-dir", "--work-tree", "--namespace",
-    "--super-prefix", "--config-env", "--attr-source",
-})
+    "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--attr-source"})
 
 
 def _git_subcommand(args: Sequence[str]) -> str:
     """Return the sanitized git subcommand from ``args``, skipping global options."""
     skip = False
     for arg in args:
-        if skip:
-            skip = False
-            continue
-        if arg == "--":
-            return ""
-        if arg in _GIT_OPTS_WITH_VALUE:
-            skip = True
-            continue
-        if arg.startswith("-"):
-            continue
-        return template_path(arg)
+        if skip or arg in _GIT_OPTS_WITH_VALUE:
+            skip = not skip
+        elif arg == "--":
+            break
+        elif not arg.startswith("-"):
+            return template_path(arg)
     return ""
 
 
 def run_git(args: Sequence[str], *, env: Mapping[str, str]) -> subprocess.CompletedProcess[bytes]:
     """Run ``git`` with *args* and record the call under any active I/O recorder."""
-    subcommand = _git_subcommand(args)
-    started = time.perf_counter()
-    call_status = "error"
+    sub, started, status = _git_subcommand(args), time.perf_counter(), "error"
     try:
-        done = subprocess.run(["git", *args], capture_output=True,
-                              timeout=GIT_TIMEOUT_SECONDS, check=False, env=env)
-        call_status = "ok" if done.returncode == 0 else "error"
+        done = subprocess.run(["git", *args], capture_output=True, timeout=GIT_TIMEOUT_SECONDS, check=False, env=env)
+        status = "ok" if done.returncode == 0 else "error"
         return done
     except subprocess.TimeoutExpired:
-        call_status = "timeout"
+        status = "timeout"
         raise
     finally:
-        record_call("git", subcommand, subcommand, call_status,
-                    (time.perf_counter() - started) * 1000.0)
+        record_call("git", sub, sub, status, (time.perf_counter() - started) * 1000.0)
 
 
 def git(repository: Path, *args: str, **settings: str) -> tuple[int, bytes]:
