@@ -240,3 +240,56 @@ def test_a_valid_claim_ends_the_park_of_a_claim_whatever_else_blocks():
     claim = {"ok": True, "claim_error": None, "claim_sha": DIGEST}
     for blocker in ({}, {"pr_state": "draft"}, {"mergeable": False}):
         assert qp.releases_early(record("claim_unavailable"), answer(**claim, **blocker))
+
+
+@pytest.mark.parametrize(("result", "park"), [
+    ({"reason": "REVIEW_RESULT_INVALID"}, "review_execution_failed"),
+    ({"reason": "REVIEW_INCOMPLETE"}, None),
+    ({"reason": "REVIEW_INCOMPLETE", "recovery_action": "wait"}, None),
+    ({"reason": "REVIEW_INCOMPLETE", "recovery_action": "operator"}, "review_execution_failed"),
+    ({"reason": "OTHER"}, None),
+    ({"reason": ["unhashable"]}, None),
+])
+def test_review_failure_park(result, park):
+    assert qp.review_failure_park(result) == park
+
+
+@pytest.mark.parametrize(("attempt", "stop_codes", "expected"), [
+    ({"ok": True, "recovery_action": "operator", "review_error": "TIMEOUT",
+      "review_error_detail": "300s", "private_flag": True}, (),
+     qp.ReviewClassification(
+         kind="failed", reason="REVIEW_EXECUTION_FAILED", park_reason="review_execution_failed",
+         evidence={"review_error": "TIMEOUT", "review_error_detail": "300s", "recovery_action": "operator"})),
+    ({"ok": True, "recovery_action": "operator"}, ("REVIEW_EXECUTION_FAILED",),
+     qp.ReviewClassification(
+         kind="failed", reason="REVIEW_EXECUTION_FAILED", evidence={"recovery_action": "operator"}, stop=True)),
+    ({"ok": True, "recovery_action": "wait"}, (), qp.ReviewClassification(kind="waiting", waits=True)),
+    ({"ok": True, "recovery_action": "none"}, (), qp.ReviewClassification(kind="none")),
+    ({"ok": True, "recovery_action": None}, (), qp.ReviewClassification(kind="none")),
+    ({"ok": False, "code": "OPERATION_NOT_OFFERED"}, (), qp.ReviewClassification(kind="unoffered")),
+    ({"ok": False, "code": "REVIEW_SUPERVISOR_UNAVAILABLE", "recovery_action": "wait",
+      "review_error": "DOWN", "private_flag": True}, ("REVIEW_SUPERVISOR_UNAVAILABLE",),
+     qp.ReviewClassification(
+         kind="failed", reason="REVIEW_SUPERVISOR_UNAVAILABLE",
+         evidence={"review_error": "DOWN", "recovery_action": "wait"}, stop=True)),
+    ({"ok": False, "code": "INTERNAL_ERROR"}, ("INTERNAL_ERROR",),
+     qp.ReviewClassification(kind="failed", reason="INTERNAL_ERROR", stop=True)),
+    ({"ok": False, "code": "REVIEW_RESULT_INVALID", "review_error": "BAD", "private_flag": True}, (),
+     qp.ReviewClassification(
+         kind="failed", reason="REVIEW_RESULT_INVALID", evidence={"review_error": "BAD"},
+         park_reason="review_execution_failed")),
+    ({"ok": False, "code": "REVIEW_INCOMPLETE"}, (),
+     qp.ReviewClassification(kind="unreadable", waits=True, warning_code="REVIEW_INCOMPLETE")),
+    ({"ok": False, "code": "REVIEW_INCOMPLETE", "recovery_action": "operator"}, (),
+     qp.ReviewClassification(
+         kind="failed", reason="REVIEW_INCOMPLETE", evidence={"recovery_action": "operator"},
+         park_reason="review_execution_failed")),
+    ({"ok": False, "code": "EXAMPLE", "recovery_action": "operator"}, (),
+     qp.ReviewClassification(kind="unreadable", waits=True, warning_code="EXAMPLE")),
+    ({"ok": 1, "code": "EXAMPLE"}, (),
+     qp.ReviewClassification(kind="unreadable", waits=True, warning_code="EXAMPLE")),
+    ({"ok": False, "code": ["unhashable"]}, (), qp.ReviewClassification(kind="unreadable", waits=True)),
+    ({"ok": False, "code": ""}, (), qp.ReviewClassification(kind="unreadable", waits=True)),
+])
+def test_classify_review_attempt(attempt, stop_codes, expected):
+    assert qp.classify_review_attempt(attempt, stop_codes=stop_codes) == expected

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 from types import SimpleNamespace
 
 import pytest
 
 from merge_guard.operations import _OPERATIONS, CheckedOperations, OperationRefused
+from merge_guard.queue_active import active_row
 from merge_guard.queue_evidence import EvidenceRules
 from merge_guard.queue_order import QueueRules, listing_facts
 from merge_guard.queue_prepare import prepare_row
@@ -97,6 +99,43 @@ def test_only_a_label_hold_withdraws_the_consent():
 def test_damaged_queue_state_ends_the_pass_also_from_the_receipt():
     with pytest.raises(QueueStateError):
         run({1: COMMENTS}, attempt=QueueStateError("AUTOMERGE_STATE_FULL"))
+
+
+@pytest.mark.parametrize(("attempt", "park", "reasons", "stopped", "warn"), [
+    ({"ok": False, "code": "REVIEW_SUPERVISOR_UNAVAILABLE", "review_error": "DOWN", "private_flag": True},
+     None, ["REVIEW_SUPERVISOR_UNAVAILABLE"], True, False),
+    ({"ok": False, "code": "REVIEW_RESULT_INVALID"}, "review_execution_failed", ["REVIEW_RESULT_INVALID"], False, False),
+    ({"ok": False, "code": "REVIEW_INCOMPLETE", "recovery_action": "operator"},
+     "review_execution_failed", ["REVIEW_INCOMPLETE"], False, False),
+    ({"ok": False, "code": "REVIEW_INCOMPLETE"}, None, [], False, True),
+    ({"ok": False, "code": "OPERATION_NOT_OFFERED"}, None, [], False, False),
+    ({"ok": 1}, None, [], False, True),
+], ids=["stop", "invalid", "incomplete-operator", "incomplete-wait", "unoffered", "non-bool-ok"])
+def test_review_attempt_classification_in_selection(attempt, park, reasons, stopped, warn, caplog):
+    caplog.set_level(logging.WARNING)
+    one = run({1: COMMENTS}, attempt=attempt)
+    assert one.stopped is stopped and one.turn.summary["authority_integrity_failed"] is stopped
+    assert one.row["parked"].get("1", {}).get("reason") == park and one.reasons == reasons
+    assert (one.numbers == [1]) is (park is None)
+    assert ("review attempt not read" in caplog.text) is warn
+    for result in one.turn.summary["results"]:
+        assert "private_flag" not in result
+
+
+@pytest.mark.parametrize(("attempt", "park", "reasons", "stopped"), [
+    ({"ok": False, "code": "REVIEW_SUPERVISOR_UNAVAILABLE", "review_error": "DOWN", "private_flag": True},
+     None, ["REVIEW_SUPERVISOR_UNAVAILABLE"], True),
+    ({"ok": False, "code": "REVIEW_RESULT_INVALID"}, "review_execution_failed", ["REVIEW_RESULT_INVALID"], False),
+    ({"ok": False, "code": "REVIEW_INCOMPLETE"}, None, [], False),
+], ids=["stop", "invalid", "incomplete-wait"])
+def test_review_attempt_classification_in_active_row(attempt, park, reasons, stopped):
+    active = {"pr": 1, "head": A, "base": B, "run": [7, 1], "wait_since": 1, "started": True}
+    one = run({1: NEW}, row={"active": active}, attempt=attempt, steps=(prepare_row, active_row))
+    assert one.stopped is stopped and one.turn.summary["authority_integrity_failed"] is stopped
+    assert one.row["parked"].get("1", {}).get("reason") == park and one.reasons == reasons
+    assert ((one.row["active"] or {}).get("pr") == 1) is (park is None)
+    for result in one.turn.summary["results"]:
+        assert "private_flag" not in result
 
 
 @pytest.mark.parametrize(("park", "read", "pr", "calls"), [

@@ -16,7 +16,6 @@ import logging
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
-from .operations import NOT_OFFERED
 from .policy import Unusable
 from .queue_batch import (
     CI_WAIT_SECONDS,
@@ -36,7 +35,7 @@ from .queue_order import (
     record_ticket_turn,
     restore_ticket_streak,
 )
-from .queue_parks import CLAIM_ERROR_CODES, park_record
+from .queue_parks import CLAIM_ERROR_CODES, classify_review_attempt, park_record
 from .queue_scan import (
     SCAN_READS,
     Stale,
@@ -483,9 +482,18 @@ def _release_unreviewed(turn: RepositoryTurn, row: dict[str, Any], facts: Listin
             break
     else:
         return False
-    attempt = turn.review_attempt(active["pr"], turn.active_read)
+    classified = classify_review_attempt(
+        turn.review_attempt(active["pr"], turn.active_read), stop_codes=turn.rules.stop_codes
+    )
+    if classified.stop and classified.reason is not None:
+        if turn.batch_decision is not None:
+            turn.batch_decision["reason"] = classified.reason
+        stopped = _halt(turn, active["pr"], classified.reason)
+        if classified.evidence:
+            turn.summary["results"][-1].update(classified.evidence)
+        return stopped
     # A review can run in another process. A question that failed does not show that none runs.
-    if attempt.get("recovery_action") == "wait" or attempt.get("ok") is not True and attempt.get("code") != NOT_OFFERED:
+    if classified.waits:
         return False
     LOGGER.info("automerge: %s#%s released after %ds without a review, #%s can go",
                 turn.name, active["pr"], turn.now() - stall_since(active), pr)
