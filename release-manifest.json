@@ -48,8 +48,8 @@
       "bytes": 5452
     },
     "merge_guard/github.py": {
-      "sha256": "6254f31a9d6ae84babf567e8706999350cacfc97c976d1a94a4dd174d5bae796",
-      "bytes": 30869
+      "sha256": "82d32b6d259f781328661866d42b4fe55786633b7dd8bf071762f9916f5c1b74",
+      "bytes": 30615
     },
     "merge_guard/operations.py": {
       "sha256": "14650ffe3ad65aca99912ff80d03a8b87b71529eec014ce2dac7ceded32de464",
