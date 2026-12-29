@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import Any
 
-from .queue_evidence import RENOVATE_HOLD_REASONS, approved
+from .queue_evidence import RENOVATE_HOLD_REASONS, admit_evidence, approved
 from .queue_order import RENOVATE_HOLD_LABELS, ListingFacts
 from .queue_parks import CLAIM_ERROR_CODES
 from .queue_state import BATCH_MEMBERS, SHA
@@ -58,9 +58,8 @@ def unready_reason(row: Mapping[str, Any], pr: int, read: Mapping[str, Any], *, 
     if not approved(read):
         return "not_approved"
     # A successful run that is too narrow, or on an older base, is enough: the batch gets its own run.
-    if read.get("ci_state") != "green" and (
-            read.get("ci_run_conclusion") != "success" or read.get("ci_state") == "red"):
-        return "ci_not_green"
+    if not (adm := admit_evidence(read)).batch_ci_ready:
+        return adm.batch_ci_reason
     return None
 
 

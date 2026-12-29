@@ -64,7 +64,7 @@ A run has failed when its conclusion is `failure`, `cancelled`, `timed_out`,
 | `batch_ci_failed` | Failed conclusion, blocking reason not `PR_REVIEW_CHANGES_REQUESTED`, and `ci_state` in `red`/`unavailable` or stale base |
 | `admit_evidence` | Returns frozen `EvidenceAdmission` with named verdicts and reason codes for every admission question (`ci_accepted`, `review_ready`, `review_before_refresh`, `reviewable_ahead`, `batch_ci_ready`, `refresh`, `full_run_due`, `mark_needed`, `mark_due`, `narrowed_only`, `lands_next`, `mergeable_now`, `failed_run`, `failed_head`, `park_ci_green`, `batch_ci_failed`, `evidence_unknown`) |
 
-`CLAIM_ERROR_CODES` lists the claim errors checked by `admit_evidence`.
+`CLAIM_ERROR_CODES` lives here and is re-exported by [queue parks](queue-parks.md).
 
 `mark_needed` is false for a current green run of the full profile. It is also false for a
 green or pending run when `ci_merge_profile` is the narrowed profile.

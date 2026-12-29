@@ -27,7 +27,7 @@ from .queue_batch import (
     _scan,
     _suspects,
 )
-from .queue_evidence import TERMINAL_FAILURE_CONCLUSIONS, mark_needed, refresh_eligible
+from .queue_evidence import admit_evidence, batch_ci_failed, refresh_eligible
 from .queue_holds import queue_candidate_clear
 from .queue_order import (
     PRIORITY_HIGH,
@@ -78,9 +78,7 @@ def _record(turn: RepositoryTurn, answer: Mapping[str, Any], group: list[int], b
 
 def _failed(read: Mapping[str, Any]) -> bool:
     """Whether the CI run failed, also on an old base. Only the election can rerun or park it."""
-    end, blocker = read.get("ci_run_conclusion"), read.get("blocking_reason")
-    return (isinstance(end, str) and end in TERMINAL_FAILURE_CONCLUSIONS and blocker != "PR_REVIEW_CHANGES_REQUESTED"
-            and (read.get("ci_state") in ("red", "unavailable") or blocker in ("CI_BASE_STALE", "PR_BASE_STALE")))
+    return batch_ci_failed(read)
 
 
 def _stops_at(turn: RepositoryTurn, pr: int, read: Mapping[str, Any]) -> bool:
@@ -136,7 +134,7 @@ def _give_turn(turn: RepositoryTurn, numbers: list[int], pr: int) -> None:
 def _lands_now(turn: RepositoryTurn, read: Mapping[str, Any]) -> bool:
     """Whether the read permits a merge without a new CI run. Only ``inspect`` gives ``merge_eligible``."""
     try:
-        return read.get("merge_eligible") is True and not mark_needed(read, turn.rules.evidence)
+        return read.get("merge_eligible") is True and not admit_evidence(read, turn.rules.evidence).mark_needed
     except TypeError:  # a damaged value proves nothing
         return False
 
@@ -346,10 +344,8 @@ def run_split(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, nu
 
 def needs_full_run(turn: RepositoryTurn, row: Mapping[str, Any], read: Mapping[str, Any]) -> bool:
     """Whether the active one is a suspect with only the narrowed run, which does not show the fault of its batch."""
-    rules = turn.rules.evidence
     return (row["active"]["pr"] in _suspects(row) and turn.rules.batching == "coalesce" and not turn.recovery_only
-            and read.get("ci_merge_profile") == rules.narrowed_profile
-            and read.get("ci_accepted_profile") != rules.full_profile)
+            and admit_evidence(read, turn.rules.evidence).narrowed_only)
 
 
 def before_mark(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int],

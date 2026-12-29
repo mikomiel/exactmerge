@@ -18,11 +18,10 @@ from .queue_active import consent_missing
 from .queue_evidence import (
     RENOVATE_HOLD_REASONS,
     EvidenceRules,
+    admit_evidence,
     approved,
-    evidence_unknown,
     failed_head,
     narrowed_run_accepted,
-    refresh_eligible,
 )
 from .queue_order import (
     ListingFacts,
@@ -98,22 +97,8 @@ def review_target(rules: EvidenceRules, row: Mapping[str, Any], facts: ListingFa
         return None, "parked"
     if rejected:
         return (inspected["agent_comment_review_base"], None) if comments_due else (None, "changes_requested")
-    # A refresh comes first: the head does not contain a base that a review can use.
-    if inspected.get("refresh_first") is True:
-        return None, "refresh_first"
-    if blocker in {"PR_BASE_STALE", "PR_BASE_UNVERIFIED"}:
-        return None, blocker
-    # A run in progress is the better reason. Else the review waits for the full run of the marked head.
-    if (rules.marks_candidates and not green and not narrowed
-            and blocker not in {"CI_RUN_QUEUED", "CI_RUN_IN_PROGRESS"}
-            and inspected.get("merge_candidate") is not True
-            and inspected.get("ci_required_profile") == rules.full_profile):
-        return None, evidence_unknown(inspected) or "needs_full_run"
-    if not green and not narrowed and not refresh_eligible(inspected):
-        return None, evidence_unknown(inspected) or str(blocker or "ci_not_green")
-    # Only a green run is on the base of now. Any other one ran on the recorded base.
-    base = inspected.get("base_sha" if green else "recorded_base_sha")
-    return (base, None) if isinstance(base, str) and SHA.fullmatch(base) else (None, "base_unknown")
+    admission = admit_evidence(inspected, rules)
+    return admission.review_ahead_base, admission.review_ahead_reason
 
 
 def main(argv: list[str] | None = None) -> int:

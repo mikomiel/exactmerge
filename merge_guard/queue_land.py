@@ -14,10 +14,9 @@ from typing import Any
 from .queue_coalesce import needs_full_run
 from .queue_evidence import (
     RENOVATE_HOLD_REASONS,
+    admit_evidence,
     approved,
     evidence_unknown,
-    lands_next,
-    mark_needed,
 )
 from .queue_parks import inspection_hold
 from .queue_turn import RepositoryTurn, failure_record, usable_read
@@ -67,7 +66,7 @@ def mark_refreshed(turn: RepositoryTurn, pr: int, result: dict[str, Any], stage:
     rules = turn.rules.evidence
     inspected = turn.inspect(pr)
     for _ in range(REFRESHED_RUN_POLLS):
-        if not (inspected.get("ok") and approved(inspected) and mark_needed(inspected, rules)
+        if not (inspected.get("ok") and approved(inspected) and admit_evidence(inspected, rules).mark_needed
                 and inspected.get("ci_reason") == "CI_RUN_MISSING"):
             break
         turn.sleep(REFRESHED_RUN_POLL_SECONDS)
@@ -78,7 +77,7 @@ def mark_refreshed(turn: RepositoryTurn, pr: int, result: dict[str, Any], stage:
     if not (inspected.get("ok") and approved(inspected)):
         LOGGER.info("automerge: %s#%s refreshed and not marked: no approved read of the refreshed head", turn.name, pr)
         return False
-    if not mark_needed(inspected, rules):
+    if not admit_evidence(inspected, rules).mark_needed:
         return False
     if inspected.get("ci_reason") == "CI_RUN_MISSING" or inspected.get("ci_state") == "unavailable":
         LOGGER.info("automerge: %s#%s refreshed and not marked: %s", turn.name, pr,
@@ -115,8 +114,9 @@ def land(turn: RepositoryTurn, row: Mapping[str, Any], stage: Stage) -> Attempt:
     refuse_damaged_hold(current)
     if current.get("review_state") != "approved":
         return retained(str(current.get("blocking_reason") or "PR_REVIEW_NOT_APPROVED"))
-    if mark_needed(current, turn.rules.evidence):
-        if not lands_next(current):
+    adm = admit_evidence(current, turn.rules.evidence)
+    if adm.mark_needed:
+        if not adm.lands_next:
             return retained(str(current.get("blocking_reason") or "PR_CI_NOT_GREEN"))
         return STAGED if stage(current) else set_mark(turn, pr, current)
     if needs_full_run(turn, row, current):
