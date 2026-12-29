@@ -144,7 +144,9 @@ def load_policy(data: Any) -> Policy:
         allow_clean_refresh = review.get("allow_clean_refresh", False)
     except (KeyError, TypeError, AttributeError) as exc:
         raise Unusable(f"policy_missing_field: {exc}") from exc
-    if not isinstance(repository, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
+    if (not isinstance(repository, str)
+            or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository)
+            or any(part in {".", ".."} for part in repository.split("/"))):
         raise Unusable("policy_repository_invalid")
     if not all(isinstance(x, str) and x for x in (base_branch, reviewer_login, reviewer_type, gate,
                                                   review_workflow, merge_workflow)):

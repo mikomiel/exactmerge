@@ -165,6 +165,9 @@ def test_the_github_adapter_reads_the_closing_references(monkeypatch):
 @pytest.mark.parametrize(
     "payload",
     [
+        [],
+        "text",
+        None,
         {},
         {"data": None},
         {"data": {"repository": None}},
@@ -177,8 +180,25 @@ def test_the_github_adapter_reads_the_closing_references(monkeypatch):
 )
 def test_the_github_adapter_refuses_an_unusable_list(monkeypatch, payload):
     monkeypatch.setattr(github_adapter.subprocess, "run", _graphql(payload))
-    with pytest.raises(runner.ApiError):
+    with pytest.raises(runner.ApiError) as exc:
         github_adapter.GitHub(policy(), apply=False).closing_issues(7)
+    assert str(exc.value) == "closing_issues_unusable"
+
+
+def test_the_github_adapter_refuses_partial_data_with_errors(monkeypatch):
+    payload = {
+        "data": {"repository": {"pullRequest": {"closingIssuesReferences": {
+            "pageInfo": {"hasNextPage": False, "endCursor": None},
+            "nodes": [{"number": 7, "repository": {"nameWithOwner": "o/r"}}]}}}},
+        "errors": [{"message": "partial failure"}],
+    }
+    monkeypatch.setattr(github_adapter.subprocess, "run", _graphql(payload))
+    api = github_adapter.GitHub(policy(), apply=False)
+    with pytest.raises(runner.ApiError) as exc:
+        api.closing_issues(7)
+    assert str(exc.value) == "closing_issues_unusable"
+    closed, refused, unread = runner.close_referenced_issues(api, 7)
+    assert (closed, refused, unread) == ([], [], True)
 
 
 def _pages(pages, captured=None):
@@ -223,16 +243,21 @@ def test_the_github_adapter_refuses_an_endless_list(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "stdout",
-    ["not json", "[" * 200000 + "]" * 200000, "{\"data\": {}}"],
+    ("stdout", "code"),
+    [
+        ("not json", "closing_issues_unreadable"),
+        ("[" * 200000 + "]" * 200000, "closing_issues_unreadable"),
+        ('{"data": {}}', "closing_issues_unusable"),
+    ],
 )
-def test_the_github_adapter_refuses_a_bad_answer(monkeypatch, stdout):
+def test_the_github_adapter_refuses_a_bad_answer(monkeypatch, stdout, code):
     def fake_run(command, **kwargs):
         return subprocess.CompletedProcess(args=command, returncode=0, stdout=stdout, stderr="")
 
     monkeypatch.setattr(github_adapter.subprocess, "run", fake_run)
-    with pytest.raises(runner.ApiError):
+    with pytest.raises(runner.ApiError) as exc:
         github_adapter.GitHub(policy(), apply=False).closing_issues(7)
+    assert str(exc.value) == code
 
 
 def test_the_github_adapter_refuses_a_timeout(monkeypatch):
@@ -240,8 +265,9 @@ def test_the_github_adapter_refuses_a_timeout(monkeypatch):
         raise subprocess.TimeoutExpired(cmd="gh", timeout=30)
 
     monkeypatch.setattr(github_adapter.subprocess, "run", fake_run)
-    with pytest.raises(runner.ApiError):
+    with pytest.raises(runner.ApiError) as exc:
         github_adapter.GitHub(policy(), apply=False).closing_issues(7)
+    assert str(exc.value) == "closing_issues_unreadable"
 
 
 def test_the_github_adapter_refuses_a_failed_read(monkeypatch):
@@ -249,8 +275,9 @@ def test_the_github_adapter_refuses_a_failed_read(monkeypatch):
         return subprocess.CompletedProcess(args=command, returncode=1, stdout="", stderr="boom")
 
     monkeypatch.setattr(github_adapter.subprocess, "run", fake_run)
-    with pytest.raises(runner.ApiError):
+    with pytest.raises(runner.ApiError) as exc:
         github_adapter.GitHub(policy(), apply=False).closing_issues(7)
+    assert str(exc.value) == "closing_issues_unreadable"
 
 
 def test_the_github_adapter_refuses_to_close_without_apply():
