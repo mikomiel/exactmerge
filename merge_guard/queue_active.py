@@ -82,13 +82,11 @@ def consent_missing(inspected: Mapping[str, Any]) -> bool:
             or not RENOVATE_HOLD_LABELS.keys().isdisjoint(history))
 
 
-def _admit_ignoring_damaged_hold(
-    inspected: Mapping[str, Any], rules: EvidenceRules = EvidenceRules(),
-) -> EvidenceAdmission:
+def _admit_ignoring_damaged_hold(inspected: Mapping[str, Any]) -> EvidenceAdmission:
     """Evaluate CI admission fields that ignore holds without crashing on a damaged ``renovate_hold``."""
     if isinstance(inspected.get("renovate_hold"), (list, dict)):
         inspected = {**inspected, "renovate_hold": None}
-    return admit_evidence(inspected, rules)
+    return admit_evidence(inspected)
 
 
 def review_missing(inspected: Mapping[str, Any]) -> bool:

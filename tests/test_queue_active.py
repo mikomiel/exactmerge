@@ -746,7 +746,7 @@ def test_an_error_of_the_state_in_a_mark_or_a_merge_ends_the_pass():
 def test_damaged_renovate_hold_preserves_review_stop_and_stale_no_rerun():
     stopped = follow(
         {**UNREVIEWED, "renovate_hold": []},
-        attempt=OperationRefused("REVIEW_SUPERVISOR_UNAVAILABLE"),
+        attempt={"ok": False, "code": "REVIEW_SUPERVISOR_UNAVAILABLE"},
         stops=["REVIEW_SUPERVISOR_UNAVAILABLE"],
     )
     assert stopped.outcome == "stops" and stopped.reasons == ["REVIEW_SUPERVISOR_UNAVAILABLE"]

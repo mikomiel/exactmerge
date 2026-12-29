@@ -60,8 +60,8 @@
       "bytes": 46796
     },
     "merge_guard/queue_active.py": {
-      "sha256": "6dfbc1c7f12281ebceeef5db2a23287a3972cacb33aa534203ed030333a980e7",
-      "bytes": 26569
+      "sha256": "92162f3b5d273db1d9d18fdb0a8e90c19d99af2779ede922f9a96ffb13f6641f",
+      "bytes": 26515
     },
     "merge_guard/queue_batch.py": {
       "sha256": "72c02479b6167319cacfe10471ab1684702ccc5c37ca8f83e8d7ccf96d73a9db",
