@@ -55,6 +55,8 @@ def unready_reason(row: Mapping[str, Any], pr: int, read: Mapping[str, Any], *, 
             return "labels_unknown"
         if not RENOVATE_HOLD_LABELS.keys().isdisjoint(history):
             return "consent_missing"
+    if read.get("batch_isolated") is True:
+        return "isolated"
     if not approved(read):
         return "not_approved"
     # A successful run that is too narrow, or on an older base, is enough: the batch gets its own run.
