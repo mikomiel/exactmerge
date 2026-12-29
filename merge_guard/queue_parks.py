@@ -45,6 +45,9 @@ CLAIM_ERROR_CODES = frozenset({
     "PR_CLAIM_MISSING", "PR_CLAIM_MALFORMED", "PR_CLAIM_OUTDATED_HEAD", "PR_CLAIM_OVERSIZED"})
 #: The result of a pass that read a hold from the pull request itself.
 QUEUE_HOLD_RESULT = "PR_QUEUE_HOLD"
+#: Pass as ``base`` or ``claim_sha`` to ``park_record`` to omit that key.
+_OMIT: Any = object()
+_UNSET: Any = object()
 STUCK_PASS_LIMIT = 10
 #: Waits with their own deadline, and refusals that say nothing about the pull request.
 STUCK_EXEMPT = frozenset({
@@ -119,16 +122,26 @@ def review_identity(inspected: Mapping[str, Any]) -> list[Any]:
 
 
 def park_record(inspected: Mapping[str, Any], reason: str, now: Callable[[], float], *,
-                code: str | None = None) -> dict[str, Any]:
+                code: str | None = None, head: Any = _UNSET, base: Any = _UNSET,
+                run: Any = _UNSET, review: Any = _UNSET, claim_sha: Any = _UNSET) -> dict[str, Any]:
     """The evidence at the time of the park. A later answer is compared with it.
 
     Give the ``code`` of the result for ``stuck``, and for a ``conflict`` that the forge
     reported (``PR_NOT_MERGEABLE``): only that conflict can end without a new head.
+    Pass ``_OMIT`` for ``base`` or ``claim_sha`` to leave that key out of the record.
     """
-    record = {"reason": reason, "head": str(inspected.get("head_sha") or ""),
-              "base": str(inspected.get("base_sha") or ""), "run": run_identity(inspected),
-              "review": review_identity(inspected), "claim_sha": inspected.get("claim_sha"),
-              "since": now()}
+    if reason not in PARK_REASON_TABLE:
+        raise ValueError(f"unknown park reason: {reason!r}")
+    record: dict[str, Any] = {
+        "reason": reason,
+        "head": str(inspected.get("head_sha") or "") if head is _UNSET else head,
+        "run": run_identity(inspected) if run is _UNSET else run,
+        "review": review_identity(inspected) if review is _UNSET else review,
+        "since": now()}
+    if base is not _OMIT:
+        record["base"] = str(inspected.get("base_sha") or "") if base is _UNSET else base
+    if claim_sha is not _OMIT:
+        record["claim_sha"] = inspected.get("claim_sha") if claim_sha is _UNSET else claim_sha
     return record if code is None else {**record, "code": code}
 
 

@@ -61,8 +61,10 @@ non-empty string `code`, or `null`. Other parts of the queue give the other park
 park_wait, changed, early)` and derives `HOLD_PARK_REASONS` and
 `REVIEW_AHEAD_RECOVERABLE_PARKS`. `counts_park_wait` reads `park_wait`: `never`, `idle` (no
 active or batch slot), `stale` (`parked_details` is `renovate_consent_stale`), or `always`.
-`park_record` makes the record. Give it the `code` for `stuck` (the code that `stuck`
-returned) and for a `conflict` whose result was `PR_NOT_MERGEABLE`. The end of a park uses it.
+`park_record` rejects unknown reasons (`ValueError`), accepts overrides (`head`, `base`,
+`run`, `review`, `claim_sha`), and omits `base` or `claim_sha` on `_OMIT`. Give it `code` for
+`stuck` (the code that `stuck` returned) and for a `conflict` whose result was
+`PR_NOT_MERGEABLE`. The end of a park uses it.
 
 ## End of a park
 
