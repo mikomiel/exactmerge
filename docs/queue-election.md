@@ -62,8 +62,8 @@ The pull request is parked as `changes_requested`, one from Renovate as
 `renovate_changes_requested`. When new agent comments ask for another review, one that is not
 from Renovate waits with no new park and keeps the park that it has. The queue starts no
 review itself. Then [`review_attempt`](executor-operations.md#what-each-operation-does)
-decides: with `recovery_action` `operator` it is parked as `review_execution_failed`. A refused answer and
-a failed call count as no review, whatever their code, and are only logged. An absent
+decides: with `recovery_action` `operator` it is parked as `review_execution_failed`. A configured stop code
+halts the pass instead. Any other refused answer or failed call counts as no review, whatever its code, and is only logged. An absent
 operation also counts as no review, and logs nothing. If the parked pull request is active
 (when `select_candidate` runs with `kept_pr`), `active` is cleared before its mark clear is flushed.
 

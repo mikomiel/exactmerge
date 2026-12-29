@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import time
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Any
@@ -23,6 +23,7 @@ from .queue_order import ListingFacts, QueueRules, listing_facts, queue_row
 from .queue_parks import counts_park_wait
 from .queue_prepare import flush_candidate_clears, prepare_row
 from .queue_rerun import rerun_base_row
+from .queue_select import readiness
 from .queue_state import (
     HOLD_ID,
     PARK_OWNERS,
@@ -89,8 +90,20 @@ def _list_repositories(ordered: Sequence[PassRepository], gates: dict[str, GateO
     return found
 
 
+def _phase(phase_ms: dict[str, float], checked: Mapping[str, CheckedOperations],
+           mark: list[tuple[str, float]], name: str | None) -> None:
+    t = time.perf_counter()
+    if mark:
+        prev, started = mark.pop()
+        phase_ms[prev] = round(phase_ms.get(prev, 0.0) + (t - started) * 1000.0, 3)
+    if name is not None:
+        for gate in checked.values():
+            gate.phase = name
+        mark.append((name, t))
+
+
 def _publish_hold(repositories: Sequence[PassRepository], store: QueueStore, hold_id: str | None,
-                  now: Callable[[], float]) -> None:
+                  now: Callable[[], float], checked: dict[str, CheckedOperations] | None = None) -> None:
     """Publish ``QUEUE_HELD`` once per hold id after a waiting yield. Errors are logged per repository."""
     hold = hold_id if isinstance(hold_id, str) and HOLD_ID.fullmatch(hold_id) else "-"
     try:
@@ -99,7 +112,12 @@ def _publish_hold(repositories: Sequence[PassRepository], store: QueueStore, hol
                 if state["repositories"].get(repo.name, {}).get("held") == hold:
                     continue
                 try:
-                    gate: GateOperations = CheckedOperations(repo.gate, batching=repo.turn_rules.batching != "off")
+                    gate = checked.get(repo.name) if checked is not None else None
+                    if gate is None:
+                        gate = CheckedOperations(repo.gate, batching=repo.turn_rules.batching != "off")
+                        if checked is not None:
+                            checked[repo.name] = gate
+                    gate.phase = "hold"
                     listed = gate.candidates(repo.name)
                     if not isinstance(listed, dict) or listed.get("ok") is not True:
                         code = listed.get("code") if isinstance(listed, dict) else None
@@ -201,24 +219,32 @@ def _write_decision(turn: RepositoryTurn, row: dict[str, Any], summary: dict[str
 
 
 def _run_pass(repositories: Sequence[PassRepository], store: QueueStore, summaries: dict[str, dict[str, Any]],
-              now: Callable[[], float], clock: Callable[[], float], guard: Guard | None) -> None:
+              now: Callable[[], float], clock: Callable[[], float], guard: Guard | None,
+              checked: dict[str, CheckedOperations], phase: Callable[[str | None], None],
+              listed_repos: dict[str, Any]) -> None:
     with store.locked() as state:
         save = partial(store.save, state)
+        phase("enter")
         if guard is not None:
             check_guard(guard, state, save)
         step_guard = None if guard is None else partial(check_guard, guard, state, save, clock)
         gates: dict[str, GateOperations] = {}
         for repo in repositories:
-            gate: GateOperations = CheckedOperations(repo.gate, batching=repo.turn_rules.batching != "off")
+            gate = CheckedOperations(repo.gate, batching=repo.turn_rules.batching != "off")
+            gate.phase = "enter"
+            checked[repo.name] = gate
             gates[repo.name] = gate if step_guard is None else GuardedOperations(gate, step_guard)
         ordered = enter_pass(state, repositories, clock, now)
-        listed_repos = _list_repositories(ordered, gates, state, summaries, now)
+        phase("listing")
+        listed_repos.update(_list_repositories(ordered, gates, state, summaries, now))
         if listed_repos:
             save()
+        phase("rerun")
         if not _stopped(summaries):
             for repo in ordered:
                 if (e := listed_repos.get(repo.name)) is not None and rerun_base_row(e[0], e[1], e[2], e[3], open_prs=e[4], save=save):
                     break
+        phase("prepare")
         for repo in ordered:
             if _stopped(summaries):
                 break
@@ -233,6 +259,7 @@ def _run_pass(repositories: Sequence[PassRepository], store: QueueStore, summari
                 continue
             if prepare_row(e[0], e[1], e[2], e[3], open_prs=e[4], save=save):
                 break
+        phase("release")
         _release_held_repositories(ordered, listed_repos, summaries, save, step_guard)
         batches_before = {name: e[1]["batch"]["pr"] if isinstance(e[1].get("batch"), dict) else None
                           for name, e in listed_repos.items()}
@@ -243,19 +270,24 @@ def _run_pass(repositories: Sequence[PassRepository], store: QueueStore, summari
                 continue
             if step_guard is not None:
                 step_guard()
+            phase("turns")
             if run_turns(e[0], e[1], e[2], e[3], e[4], save, step_guard):
                 break
+            phase("repair")
             if repair_row(e[0], e[1], e[2], e[3], open_prs=e[4], save=save):
                 save()
                 break
+            phase(None)
         prepared = [e for e in listed_repos.values() if e[0].queued is not None]
         for turn, *_ in prepared:
             if turn.batch_decision is not None:
                 turn.summary["batch_decision"] = turn.batch_decision
         stopped = _stopped(summaries)
+        phase("clears")
         if not stopped:
             for turn, row, *_, open_prs in prepared:
                 flush_candidate_clears(turn, row, open_prs=open_prs, save=save)
+        phase("publish")
         for turn, row, *_ in prepared:
             summary, current = turn.summary, now()
             described = descriptions(row, turn.queued or [], turn.active_reason)
@@ -284,16 +316,29 @@ def run_pass(repositories: Sequence[PassRepository], store: QueueStore, *, now: 
     if len(summaries) != len(repositories):
         raise ValueError("repository names must be unique")
     waiting_set = None if waiting_reasons is None else frozenset(waiting_reasons)
+    checked, phase_ms, listed_repos = {}, {}, {}
+    phase = partial(_phase, phase_ms, checked, [])
     try:
-        _run_pass(repositories, store, summaries, now, clock, guard)
+        _run_pass(repositories, store, summaries, now, clock, guard, checked, phase, listed_repos)
     except PassYield as hold:
+        phase(None)
         if waiting_set is None:
             raise
         waiting = hold.reason in waiting_set
         if waiting:
-            _publish_hold(repositories, store, hold_id, now)
+            phase("hold")
+            _publish_hold(repositories, store, hold_id, now, checked)
         for summary in summaries.values():
             summary.update(ok=waiting, skipped=True, hold={"reason": hold.reason, "detail": hold.detail})
             if not waiting:
                 summary["error"] = hold.reason
+    finally:
+        phase(None)
+    for r in repositories:
+        io_data = (checked[r.name].io_summary() if r.name in checked
+                   else {"operations": [], "operation_counts": {}, "calls": [], "call_counts": {"forge": 0, "git": 0}})
+        summaries[r.name]["io"] = {"phase_ms": dict(phase_ms), **io_data}
+        entry = listed_repos.get(r.name)
+        summaries[r.name]["inspected_tiers"] = (
+            {str(pr): readiness(rd) for pr, rd in sorted(entry[0].inspected.items())} if entry else {})
     return [summaries[repo.name] for repo in repositories]

@@ -100,7 +100,8 @@ def land(turn: RepositoryTurn, row: Mapping[str, Any], stage: Stage) -> Attempt:
     Without a consent a head that moved since the first read can merge: it is approved too.
     """
     pr = row["active"]["pr"]
-    consent, current = row.get("consented", {}).get(str(pr)), usable_read(turn.gate.inspect(turn.name, pr))
+    consent, current = row.get("consented", {}).get(str(pr)), turn.record_inspected(
+        pr, usable_read(turn.gate.inspect(turn.name, pr)))
 
     def retained(reason: str, *, refused: bool = False, **more: str) -> Attempt:
         return {"pr": pr, "outcome": "retained", "reason": reason, **more}, False, refused

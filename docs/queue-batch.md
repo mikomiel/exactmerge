@@ -390,7 +390,7 @@ when all of these are true:
   When the active one has the priority high, the ready one is high too, or one more read of it shows that it can [merge now](#the-turn-alone).
   The queue tries the ready ones in order. A stop code of such a read halts.
 - [`review_attempt`](executor-operations.md#what-each-operation-does) does not show that a review runs. An absent operation counts as no
-  review. After `recovery_action` `wait`, a refusal or an error, the pull request keeps the turn.
+  review. A configured stop code halts the pass. After `recovery_action` `wait` or any other refusal or error, the pull request keeps the turn.
 
 The release is no park. The active record ends, and the one that was found gets the priority high in `turn.priorities` and moves to the front of `numbers` for a caller that runs another election on the same turn. That priority boost is in memory only and is not saved in the state row. With `--marks-candidates`, the mark of a merge candidate waits in `clear_candidates`. `serial_due` stays. The [rehearsal](queue-rehearsal.md#the-steps) runs `run_turns` and re-elects within the same run using that in-memory priority boost, while a later separate run reads the listing priorities again and can re-elect the released pull request.
 
