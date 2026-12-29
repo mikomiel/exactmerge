@@ -12,6 +12,7 @@ from test_queue_state import FULL, posix
 
 from merge_guard import queue_guard as qg
 from merge_guard import queue_rehearsal as qr
+from merge_guard import queue_state as qs
 from merge_guard.operations import _OPERATIONS, _OPTIONAL, CheckedOperations
 from merge_guard.queue_order import QueueRules, listing_facts
 from merge_guard.queue_state import QueueStateError, QueueStore
@@ -112,6 +113,151 @@ def test_a_row_with_the_least_fields_has_no_time_to_move():
     bare = {"cursor": 0, "last_pass": 0, "repositories": {"example": {"active": None, "parked": {"2": {}}}}}
     assert qg.enter_pass(bare, [], lambda: 1000, lambda: 1000) == []
     assert bare == {"cursor": 0, "last_pass": 1000, "repositories": {"example": {"active": None, "parked": {"2": {}}}}}
+
+
+EXPECTED_TIMESTAMPS = frozenset({
+    ("last_pass",),
+    ("repositories", "alpha", "active", "wait_since"),
+    ("repositories", "alpha", "active", "scanned"),
+    ("repositories", "alpha", "active", "progress", 1),
+    ("repositories", "alpha", "active", "ci_missing", 1),
+    ("repositories", "alpha", "active", "unmergeable", 2),
+    ("repositories", "alpha", "batch", "wait_since"),
+    ("repositories", "alpha", "batch", "progress", 1),
+    ("repositories", "alpha", "parked", "2", "since"),
+})
+
+
+def _maximal_alpha_state():
+    return {
+        "version": FULL["version"],
+        "cursor": FULL["cursor"],
+        "last_pass": FULL["last_pass"],
+        "repositories": {"alpha": copy.deepcopy(FULL["repositories"]["example"])},
+    }
+
+
+def _leaf_at(state, path):
+    container = state
+    for step in path[:-1]:
+        container = container[step]
+    return container, path[-1]
+
+
+def _scalar_leaves(state):
+    leaves = []
+
+    def walk(node, path):
+        items = node.items() if isinstance(node, dict) else enumerate(node)
+        for key, value in items:
+            leaf = (*path, key)
+            if isinstance(value, (dict, list)):
+                yield from walk(value, leaf)
+            else:
+                def get(target, _path=leaf):
+                    container, slot = _leaf_at(target, _path)
+                    return container[slot]
+
+                def set_(target, new_value, _path=leaf):
+                    container, slot = _leaf_at(target, _path)
+                    container[slot] = new_value
+
+                yield leaf, get, set_
+
+    leaves.extend(walk(state, ()))
+    return leaves
+
+
+def _discover_timestamp_paths(state):
+    discovered = []
+    for path, get, set_ in _scalar_leaves(state):
+        original = get(state)
+        try:
+            set_(state, 1234.5)
+            try:
+                qs.validate(state, ["alpha"])
+            except QueueStateError:
+                continue
+            rejected_all = True
+            for bad in (-1.0, float("nan"), float("inf"), True, "not-a-time"):
+                set_(state, bad)
+                try:
+                    qs.validate(state, ["alpha"])
+                except QueueStateError as exc:
+                    assert str(exc) == "AUTOMERGE_STATE_INVALID"
+                else:
+                    rejected_all = False
+                    break
+            if rejected_all:
+                discovered.append((path, get, set_))
+        finally:
+            set_(state, original)
+    return discovered
+
+
+def _assert_wait_clocks_rebased(state, discovered_timestamps, *, started, gap, now):
+    before = {path: get(state) for path, get, _ in discovered_timestamps}
+    qg.enter_pass(state, ["alpha"], lambda: started, lambda: now)
+    qs.validate(state, ["alpha"])
+    for path, get, _ in discovered_timestamps:
+        if path == ("last_pass",):
+            assert get(state) == started
+        else:
+            old = before[path]
+            expected = min(old + gap, max(old, now))
+            assert get(state) == expected, f"wait clock {path} did not rebase: {get(state)} != {expected}"
+
+
+def test_every_validator_timestamp_is_discovered_and_rebased_across_a_gap():
+    state = _maximal_alpha_state()
+    assert qs.validate(state, ["alpha"]) is state
+
+    discovered = _discover_timestamp_paths(state)
+    discovered_paths = {path for path, _, _ in discovered}
+    assert discovered_paths == EXPECTED_TIMESTAMPS
+    assert {
+        ("cursor",),
+        ("repositories", "alpha", "active", "pr"),
+        ("repositories", "alpha", "batch", "pr"),
+        ("repositories", "alpha", "ticket_streak"),
+    }.isdisjoint(discovered_paths)
+
+    gap = qg.PASS_GAP_SECONDS + 100.0
+    state["last_pass"] = 100.0
+    before = {path: get(state) for path, get, _ in discovered}
+    _assert_wait_clocks_rebased(state, discovered, started=100.0 + gap, gap=gap, now=5000.0)
+    for path, get, _ in discovered:
+        if path != ("last_pass",):
+            assert get(state) == before[path] + gap
+
+    capped = _maximal_alpha_state()
+    capped["last_pass"] = 100.0
+    capped_ceiling = 405.0
+    capped["repositories"]["alpha"]["active"]["ci_missing"][1] = 600.0
+    _assert_wait_clocks_rebased(capped, discovered, started=100.0 + gap, gap=gap, now=capped_ceiling)
+    assert capped["repositories"]["alpha"]["active"]["wait_since"] == capped_ceiling
+    assert capped["repositories"]["alpha"]["active"]["ci_missing"][1] == 600.0
+
+
+def test_wait_clock_check_catches_a_dropped_clock(monkeypatch):
+    base = _maximal_alpha_state()
+    discovered = _discover_timestamp_paths(base)
+    original = qg._wait_clocks
+    gap = qg.PASS_GAP_SECONDS + 100.0
+    count = len(list(original(copy.deepcopy(base))))
+    assert count == len(EXPECTED_TIMESTAMPS) - 1
+
+    for drop_index in range(count):
+        def drop_one(target, _index=drop_index):
+            clocks = list(original(target))
+            del clocks[_index]
+            yield from clocks
+
+        monkeypatch.setattr(qg, "_wait_clocks", drop_one)
+        state = _maximal_alpha_state()
+        state["last_pass"] = 100.0
+        with pytest.raises(AssertionError, match="did not rebase"):
+            _assert_wait_clocks_rebased(state, discovered, started=100.0 + gap, gap=gap, now=5000.0)
 
 
 READ = {"ok": True, "pr_state": "open", "head_sha": "b" * 40, "base_sha": "c" * 40, "ci_state": "green", "ci_run_conclusion": "success",
