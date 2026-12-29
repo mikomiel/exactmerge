@@ -182,7 +182,15 @@ class GitHub:
     def _git_token(self) -> str | None:
         token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
         if token is None:
-            completed = _gh(["gh", "auth", "token", "--hostname", "github.com"])
+            started, status = time.perf_counter(), "error"
+            try:
+                completed = _gh(["gh", "auth", "token", "--hostname", "github.com"])
+                status = "ok" if completed.returncode == 0 else "error"
+            except subprocess.TimeoutExpired:
+                status = "timeout"
+                raise
+            finally:
+                record_call("forge", "AUTH", "auth/token", status, (time.perf_counter() - started) * 1000.0)
             if completed.returncode != 0:
                 return None
             token = completed.stdout.rstrip("\r\n")

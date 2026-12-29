@@ -8,7 +8,7 @@ import pytest
 
 from merge_guard import forge, forgejo, git_proof, github
 from merge_guard import policy as mg
-from merge_guard.operations import CheckedOperations
+from merge_guard.operations import NOT_OFFERED, CheckedOperations, OperationRefused
 from merge_guard.policy import Unusable
 
 HEAD, BASE, OLD = "a" * 40, "b" * 40, "c" * 40
@@ -267,10 +267,13 @@ def test_adapter_and_git_call_counts(monkeypatch):
     def fake_git(cmd, **_):
         if "timeout" in cmd:
             raise subprocess.TimeoutExpired(cmd, 60)
+        if cmd[:3] == ["gh", "auth", "token"]:
+            return cp(cmd, 0, "tok\n", "")
         return cp(cmd, 1 if "fail" in cmd else 0, b"" if "fail" in cmd else b"false\n", b"")
 
     monkeypatch.setattr(subprocess, "run", fake_git)
-    monkeypatch.setenv("GH_TOKEN", "tok")
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     monkeypatch.setattr(git_proof, "is_clean_refresh", lambda *_a, **_k: True)
     rec = forge.IoRecorder()
     with forge.record_io(rec):
@@ -280,25 +283,30 @@ def test_adapter_and_git_call_counts(monkeypatch):
         with pytest.raises(subprocess.TimeoutExpired):
             git_proof.git(Path("."), "diff-tree", "timeout")
         assert gh.prove_clean_refresh(OLD, BASE, BASE, HEAD) is True
-    assert _io_tuples(rec) == [("git", c, c, s) for c, s in (
-        ("rev-parse", "ok"), ("merge-tree", "ok"), ("merge-base", "error"),
-        ("diff-tree", "timeout"), ("init", "ok"), ("fetch", "ok"))]
+    assert _io_tuples(rec) == [
+        ("forge", "AUTH", "auth/token", "ok") if c == "auth" else ("git", c, c, s) for c, s in (
+            ("rev-parse", "ok"), ("merge-tree", "ok"), ("merge-base", "error"),
+            ("diff-tree", "timeout"), ("auth", "ok"), ("init", "ok"), ("fetch", "ok"))]
 
 
 def test_checked_operations_io_summary():
     c, r = CheckedOperations(Gate(
         inspect=lambda *_: forge.record_call("forge", "GET", "p", "2xx", 1.0) or forge.record_call("git", "rev-parse", "rev-parse", "ok", 0.5) or {"ok": True},
         consent_preserved=lambda *_: False, refresh=lambda *_: {"ok": False, "code": "NO"},
+        rerun_lost=lambda *_: (_ for _ in ()).throw(OperationRefused(NOT_OFFERED)),
         merge=lambda *_: (_ for _ in ()).throw(OSError("boom")))), "example"
     c.phase = "turns"
     c.inspect(r, 1)
     assert not c.consent_preserved(r, 1, OLD, HEAD, BASE)
     c.refresh(r, 1, HEAD, BASE)
-    c.rerun_lost(r, 1)
+    with pytest.raises(OperationRefused):
+        c.rerun_lost(r, 1)
+    c.rerun_lost_main(r)
     with pytest.raises(OSError, match="boom"):
         c.merge(r, 1, HEAD, BASE)
     s = c.io_summary()
-    ops = (("inspect", "ok"), ("consent_preserved", "ok"), ("refresh", "refused"), ("rerun_lost", "unoffered"), ("merge", "error"))
+    ops = (("inspect", "ok"), ("consent_preserved", "ok"), ("refresh", "refused"),
+           ("rerun_lost", "unoffered"), ("rerun_lost_main", "unoffered"), ("merge", "error"))
     assert [(o["operation"], o["phase"], o["status"]) for o in s["operations"]] == [(op, "turns", st) for op, st in ops]
     assert s["operation_counts"] == {op: 1 for op, _ in ops} and s["call_counts"] == {"forge": 1, "git": 1} and forge.status_class(302) == "other"
     s["operations"][0]["status"] = "x"

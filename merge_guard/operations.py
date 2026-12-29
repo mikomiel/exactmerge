@@ -271,8 +271,8 @@ class CheckedOperations:
                 answer = member(*arguments)
             status = _op_status(declared, answer)
             return answer
-        except OperationRefused:
-            status = "refused"
+        except OperationRefused as exc:
+            status = "unoffered" if exc.code == NOT_OFFERED else "refused"
             raise
         finally:
             self._operations.append({"operation": name, "phase": phase, "status": status,
