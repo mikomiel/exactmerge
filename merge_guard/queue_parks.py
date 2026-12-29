@@ -18,10 +18,10 @@ from typing import Any
 
 from .operations import NOT_OFFERED, AnswerUnusable, read_answer
 from .queue_evidence import (
+    CLAIM_ERROR_CODES,
     RENOVATE_HOLD_REASONS,
-    TERMINAL_FAILURE_CONCLUSIONS,
+    admit_evidence,
     failed_run,
-    review_ready,
 )
 from .queue_order import AUTHOR_HOLD, RENOVATE_LABELS_UNKNOWN
 from .queue_state import (
@@ -41,8 +41,6 @@ REVIEW_EXECUTION_FAILURE_CODES = frozenset({
     "REVIEW_SNAPSHOT_UNSUPPORTED", "REVIEW_NATIVE_IDENTITY_UNVERIFIED", "REVIEW_RECEIPT_INVALID",
     "REVIEW_RECEIPT_WRITE_FAILED", "CURRENT_REVIEW_FINDINGS_TOO_LARGE", "REVIEW_DIFF_TOO_LARGE",
     "REVIEW_COMMENT_REREVIEWS_EXHAUSTED", "REVIEW_PRIVATE_FILTER_UNAVAILABLE"})
-CLAIM_ERROR_CODES = frozenset({
-    "PR_CLAIM_MISSING", "PR_CLAIM_MALFORMED", "PR_CLAIM_OUTDATED_HEAD", "PR_CLAIM_OVERSIZED"})
 #: The result of a pass that read a hold from the pull request itself.
 QUEUE_HOLD_RESULT = "PR_QUEUE_HOLD"
 #: Pass as ``base`` or ``claim_sha`` to ``park_record`` to omit that key.
@@ -53,7 +51,6 @@ STUCK_PASS_LIMIT = 10
 STUCK_EXEMPT = frozenset({
     "CI_RUN_IN_PROGRESS", "CI_RUN_QUEUED", "CI_RUN_MISSING", "CI_PROFILE_PENDING", "CI_BASE_STALE",
     "PR_BASE_STALE", "PR_CI_NOT_GREEN", "PR_MERGEABILITY_UNKNOWN", "PASS_DEADLINE", "GATE_LOCK_BUSY"})
-_STALE_BASE = frozenset({"CI_BASE_STALE", "PR_BASE_STALE"})
 _REVIEW_EVIDENCE_KEYS = ("review_error", "review_error_detail", "recovery_action")
 
 
@@ -178,12 +175,6 @@ def claim_valid(inspected: Mapping[str, Any]) -> bool:
             and isinstance(claim_sha, str) and DIGEST.fullmatch(claim_sha) is not None)
 
 
-def _stale_success(inspected: Mapping[str, Any]) -> bool:
-    """A successful run on a stale base. Only two park reasons read it."""
-    return (inspected.get("blocking_reason") in _STALE_BASE
-            and inspected.get("ci_run_conclusion") == "success")
-
-
 @dataclass(frozen=True)
 class _Ctx:
     parked: Mapping[str, Any]
@@ -192,7 +183,6 @@ class _Ctx:
     regressed: bool
     run: list[int | None]
     blocking: Any
-    green: bool
 
     @property
     def changed(self) -> bool:
@@ -213,11 +203,7 @@ def _ctx(parked: Mapping[str, Any], inspected: Mapping[str, Any]) -> _Ctx:
     same_head = parked["head"] == inspected.get("head_sha")
     regressed = run_regressed(parked, inspected)
     run = parked["run"] if regressed else observed_run(inspected, parked["run"])
-    blocking, succeeded = inspected.get("blocking_reason"), inspected.get("ci_run_conclusion") == "success"
-    green = (same_head and not regressed and (
-        inspected.get("ci_state") == "green" or (blocking == "CI_BASE_STALE" and succeeded)
-        or (blocking == "CI_PROFILE_INSUFFICIENT" and inspected.get("ci_review_accepted") is True and succeeded)))
-    return _Ctx(parked, inspected, same_head, regressed, run, blocking, green)
+    return _Ctx(parked, inspected, same_head, regressed, run, inspected.get("blocking_reason"))
 
 
 def _same(c: _Ctx) -> bool:
@@ -226,17 +212,26 @@ def _same(c: _Ctx) -> bool:
 
 def _evidence(c: _Ctx) -> bool:
     ins = c.inspected
-    return c.changed or c.parked.get("base") != ins.get("base_sha") or (
-        not c.regressed and (ins.get("ci_state") in {"green", "pending", "red"}
-                             or review_ready(ins) or _stale_success(ins)))
+    if c.changed or c.parked.get("base") != ins.get("base_sha"):
+        return True
+    if c.regressed:
+        return False
+    if ins.get("ci_state") in {"green", "pending", "red"}:
+        return True
+    adm = admit_evidence(ins)
+    return adm.review_ready or adm.refresh
 
 
 def _stalled(c: _Ctx) -> bool:
+    if c.changed:
+        return True
+    if c.regressed:
+        return False
     ins = c.inspected
-    return c.changed or (not c.regressed and (
-        ins.get("ci_state") == "green"
-        or (ins.get("ci_state") == "red" and ins.get("ci_run_conclusion") in TERMINAL_FAILURE_CONCLUSIONS)
-        or review_ready(ins) or _stale_success(ins)))
+    if ins.get("ci_state") == "green":
+        return True
+    adm = admit_evidence(ins)
+    return (ins.get("ci_state") == "red" and adm.failed_run) or adm.review_ready or adm.refresh
 
 
 def _ready(_p: Mapping[str, Any], _i: Mapping[str, Any]) -> bool:
@@ -257,7 +252,9 @@ PARK_REASON_TABLE: Mapping[str, ParkReasonSpec] = {
         lambda c: c.changed or (c.parked.get("code") == "PR_NOT_MERGEABLE" and c.inspected.get("mergeable") is True),
         lambda p, i: i.get("mergeable") is True and (
             p.get("code") == "PR_NOT_MERGEABLE" or p["head"] != i.get("head_sha"))),
-    "ci_failed": ParkReasonSpec("author", False, "never", lambda c: c.green or c.changed, _ready),
+    "ci_failed": ParkReasonSpec(
+        "author", False, "never",
+        lambda c: c.changed or (c.same_head and not c.regressed and admit_evidence(c.inspected).park_ci_green), _ready),
     "claim_unavailable": ParkReasonSpec(
         "author", False, "never", lambda c: claim_valid(c.inspected) or c.changed, lambda _p, i: claim_valid(i)),
     "author_hold": ParkReasonSpec("author", True, "never", None, None),
@@ -275,7 +272,9 @@ PARK_REASON_TABLE: Mapping[str, ParkReasonSpec] = {
         lambda c: c.changed or c.blocking != "CI_RUN_MISSING" or c.parked.get("base") != c.inspected.get("base_sha"),
         None),
     "renovate_ci_failed": ParkReasonSpec(
-        "operator", False, "always", lambda c: not c.same_head or c.parked["run"] != c.run or c.green, None),
+        "operator", False, "always",
+        lambda c: not c.same_head or c.parked["run"] != c.run or (
+            not c.regressed and admit_evidence(c.inspected).park_ci_green), None),
     "renovate_changes_requested": _OP, "renovate_major": _STALE, "renovate_premerge": _STALE,
     "renovate_labels_unknown": _HOLD, "renovate_consent_missing": _HOLD, "hold_labels_unknown": _HOLD,
     "batch_orphan_untrusted": _OP,
@@ -386,7 +385,7 @@ def releases_early(parked: Mapping[str, Any], inspected: Mapping[str, Any]) -> b
             or review_identity(inspected)[1] != "none"
             or inspected.get("mergeable") is False
             or run_regressed(parked, inspected)
-            or not review_ready(inspected)):
+            or not admit_evidence(inspected).review_ready):
         return False
     return predicate(parked, inspected)
 

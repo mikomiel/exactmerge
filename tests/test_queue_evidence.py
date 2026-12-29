@@ -200,10 +200,10 @@ def test_terminal_failure_conclusions_pin():
 
 
 @pytest.mark.parametrize(("blocker", "accepted", "expected"), [
-    # Disagreement: PR_BASE_STALE refreshes and satisfies _stale_success, not review_before_refresh or ci_failed.
+    # Disagreement: PR_BASE_STALE refreshes and satisfies admit_evidence.refresh, not review_before_refresh or ci_failed.
     ("CI_BASE_STALE", True, (True, True, True, True, True, True, True)),
     ("PR_BASE_STALE", True, (True, True, False, True, False, True, True)),
-    # Hidden blocker suppresses refresh/review_before_refresh/_stale_success/ci_failed; review_ready still frees 2 parks.
+    # Hidden blocker suppresses refresh/review_before_refresh/admit_evidence.refresh/ci_failed; review_ready still frees 2 parks.
     ("PR_REVIEW_NOT_APPROVED", True, (False, False, False, False, False, True, True)),
     ("PR_CLAIM_MISSING", True, (False, False, False, False, False, True, True)),
     ("CI_BASE_STALE", False, (True, True, False, True, True, True, True)),
@@ -217,7 +217,7 @@ def test_stale_base_admission_pins(blocker, accepted, expected):
         qe.refresh_eligible(inspected, red_renovate=False),
         qe.refresh_eligible(inspected, red_renovate=True),
         qe.review_before_refresh(inspected),
-        qp._stale_success(inspected),
+        qe.admit_evidence(inspected).refresh,
         qp.parked_changed(_park("ci_failed"), inspected),
         qp.parked_changed(_park("evidence_unavailable"), inspected),
         qp.parked_changed(_park("ci_stalled"), inspected),

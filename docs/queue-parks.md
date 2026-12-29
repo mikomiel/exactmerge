@@ -77,10 +77,8 @@ These words are used below:
 - **Changed**: another head, claim, run or review than in the record. A read without a run
   ID, or without the attempt of the same run, is not another run.
 - **Regressed**: the same head with an older run ID. It is not another run and not green.
-- **Green**: the parked head, not regressed, with `ci_state` `green`, or with a successful
-  run that reads `CI_BASE_STALE`, or with a successful run that a review accepts and that
-  reads `CI_PROFILE_INSUFFICIENT`.
-- **Stale success**: a successful run with `CI_BASE_STALE` or `PR_BASE_STALE`.
+- **Green**: the parked head, not regressed, with `queue_evidence.admit_evidence(...).park_ci_green` (`ci_state` `green`, or a successful run that reads `CI_BASE_STALE`, or a successful run that a review accepts and that reads `CI_PROFILE_INSUFFICIENT`).
+- **Stale success**: `queue_evidence.admit_evidence(...).refresh` (a successful run with `CI_BASE_STALE` or `PR_BASE_STALE`). `CLAIM_ERROR_CODES` is re-exported from `queue_evidence`.
 
 | Park reason | The park ends when |
 | --- | --- |
