@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import re
+import unicodedata
 from collections.abc import Callable, Iterator
 from datetime import datetime
 from functools import cached_property, partial
@@ -136,7 +137,7 @@ def _valid_workflow_name(name: str) -> bool:
         and "\\" not in name
         and name not in (".", "..", ".yml", ".yaml")
         and name.endswith((".yml", ".yaml"))
-        and not any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in name)
+        and not any(ch.isspace() or unicodedata.category(ch) == "Cc" for ch in name)
     )
 
 

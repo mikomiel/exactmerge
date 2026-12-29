@@ -686,6 +686,8 @@ def test_valid_workflow_names_have_no_policy_problem(found, name):
     "review\n.yml",
     "review\x00.yml",
     "review\x7f.yml",
+    "review\x80.yml",
+    "review\x9f.yml",
 ])
 @pytest.mark.parametrize("field", ["review_workflow", "merge_workflow"])
 def test_invalid_workflow_name_is_reported_and_skipped_by_api_checks(found, field, name):
@@ -799,3 +801,36 @@ def test_reviewer_type_is_not_restricted_by_policy_check(found, reviewer_type):
     policy = _policy_with(review_lines=[f"reviewer_type = {json.dumps(reviewer_type)}"])
     changes = {"user/1": {"id": 1, "login": "reviewer[bot]", "type": reviewer_type}}
     assert found(changes, policy=policy) == []
+
+
+def test_the_text_escapes_control_characters_in_problem_names(doctor):
+    policy = _policy_with(
+        review_lines=[f"review_workflow = {json.dumps('review' + chr(27) + '[31m.yml')}"],
+        ordinary=["README.md\n", "./a\x1b[32mb.md"],
+    )
+    code, out, err = doctor(None, "--text", policy=policy)
+    assert (code, err) == (cli.EXIT_OK, "")
+    assert "\x1b" not in out
+    assert "Problem in policy: setup_workflow_name_invalid (review\\x1b[31m.yml)" in out
+    assert "Problem in policy: setup_ordinary_path_unmatchable (README.md\\n, ./a\\x1b[32mb.md)" in out
+
+
+def test_the_text_escapes_control_characters_in_not_checked_names():
+    result = {
+        "problems": 0,
+        "not_checked": 1,
+        "checks": [
+            {
+                "check": "pins",
+                "state": "not_checked",
+                "code": "setup_pin_not_found",
+                "names": ["review\n.yml", "merge\x1b[31m.yml"],
+                "needs": None,
+                "cause": "Pin missing",
+                "next_action": "Add pin",
+            }
+        ],
+    }
+    text = cli.checkup(result)
+    assert "\x1b" not in text
+    assert "Not checked, pins: setup_pin_not_found (review\\n.yml, merge\\x1b[31m.yml)" in text
