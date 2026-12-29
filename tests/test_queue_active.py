@@ -741,3 +741,16 @@ def test_an_error_of_the_state_in_a_mark_or_a_merge_ends_the_pass():
     for reads, options in (([{}], {"merge": broken}), ([NOT_MARKED], {"marked": broken}), ([OLD, NEW_HEAD], {"marked": broken, "refresh": MOVED})):
         one = follow(*reads, **options)
         assert one.raised is broken and one.active["pr"] == 1
+
+
+def test_damaged_renovate_hold_preserves_review_stop_and_stale_no_rerun():
+    stopped = follow(
+        {**UNREVIEWED, "renovate_hold": []},
+        attempt={"ok": False, "code": "REVIEW_SUPERVISOR_UNAVAILABLE"},
+        stops=["REVIEW_SUPERVISOR_UNAVAILABLE"],
+    )
+    assert stopped.outcome == "stops" and stopped.reasons == ["REVIEW_SUPERVISOR_UNAVAILABLE"]
+    assert stopped.calls == ["inspect", "review"]
+    stale = follow({**RED, "blocking_reason": STALE, "renovate_hold": []}, ref=BOT, rerun=STARTED)
+    assert stale.outcome == "waits" and stale.reasons == ["CANDIDATE_ERROR:TypeError"]
+    assert stale.calls == ["inspect"]
