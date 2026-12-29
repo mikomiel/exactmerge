@@ -57,6 +57,10 @@ For `failed`, `evidence` copies only non-`null` values of `review_error`,
 `review_error_detail`, and `recovery_action`. For `unreadable`, `warning_code` is the
 non-empty string `code`, or `null`. Other parts of the queue give the other park reasons.
 
+`PARK_REASON_TABLE` maps each reason in `PARK_REASONS` to `ParkReasonSpec(owner, hold_only,
+park_wait, changed, early)` and derives `HOLD_PARK_REASONS` and
+`REVIEW_AHEAD_RECOVERABLE_PARKS`. `counts_park_wait` reads `park_wait`: `never`, `idle` (no
+active or batch slot), `stale` (`parked_details` is `renovate_consent_stale`), or `always`.
 `park_record` makes the record. Give it the `code` for `stuck` (the code that `stuck`
 returned) and for a `conflict` whose result was `PR_NOT_MERGEABLE`. The end of a park uses it.
 
