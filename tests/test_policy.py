@@ -370,6 +370,22 @@ def test_policy_requires_a_reviewer_id():
                         "review": {"reviewer_login": "x[bot]", "required_checks": ["c"]}})
 
 
+@pytest.mark.parametrize("name", [
+    "../repo", "owner/..", "./.", "./repo", "owner/.", "../..", "./..", "../.",
+])
+def test_policy_refuses_dot_segments_in_repository_name(name):
+    with pytest.raises(mg.Unusable) as refused:
+        make_policy(repository={"name": name})
+    assert str(refused.value) == "policy_repository_invalid"
+
+
+@pytest.mark.parametrize("name", [
+    "owner.name/repo.py", ".github/repo", "owner/repo..v2",
+])
+def test_policy_accepts_dotted_repository_names(name):
+    assert make_policy(repository={"name": name}).repository == name
+
+
 def test_policy_refuses_a_string_ordinary_list():
     with pytest.raises(mg.Unusable):
         make_policy(paths={"ordinary": "docs/**"})
