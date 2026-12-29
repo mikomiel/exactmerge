@@ -36,7 +36,7 @@ Only a result with the `outcome` `retained` parks. The first row that fits wins.
 | `PR_NOT_MERGEABLE`, `PR_REFRESH_CONFLICT` | `conflict` |
 | `PR_ALREADY_IN_BASE` | `already_in_base` |
 | any other, with a failed run | `ci_failed` |
-| a review execution code | `review_execution_failed`; `REVIEW_INCOMPLETE` only with `recovery_action` `operator` |
+| a review execution code | `review_execution_failed`; never with `recovery_action` `wait`, and `REVIEW_INCOMPLETE` only with `recovery_action` `operator` |
 | a `CI_` code, with `ci_state` `unavailable` or `no_run` | `evidence_unavailable`; not for `CI_BASE_STALE`, `CI_API_UNAVAILABLE` or `CI_HEAD_STALE` |
 
 The review execution codes are in `REVIEW_EXECUTION_FAILURE_CODES`. `review_failure_park`
@@ -51,6 +51,7 @@ a `ReviewClassification` (`kind`, `reason`, `evidence`, `park_reason`, `waits`, 
 | `ok` `true`, any other `recovery_action` | `none` | `null` | `null` | `false` | `false` |
 | `ok` not `true`, `code` `OPERATION_NOT_OFFERED` | `unoffered` | `null` | `null` | `false` | `false` |
 | `ok` not `true`, `code` in `stop_codes` | `failed` | `code` | `null` | `false` | `true` |
+| `ok` not `true`, non-stop `code` in `REVIEW_EXECUTION_FAILURE_CODES`, `recovery_action` `wait` | `waiting` | `null` | `null` | `true` | `false` |
 | `ok` not `true`, `code` in `REVIEW_EXECUTION_FAILURE_CODES` (`REVIEW_INCOMPLETE` only with `recovery_action` `operator`) | `failed` | `code` | `review_execution_failed` | `false` | `false` |
 | any other `ok` not `true` | `unreadable` | `null` | `null` | `true` | `false` |
 

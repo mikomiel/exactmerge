@@ -258,6 +258,7 @@ def test_only_the_wait_for_a_review_can_end_so(reason):
     ({"ok": True, "recovery_action": None}, None), ({"ok": True, "recovery_action": "none"}, None), ({"ok": True, "recovery_action": "wait"}, 1),
     ({"ok": False, "code": "OPERATION_NOT_OFFERED"}, None),
     ({"ok": False, "code": "REVIEW_INCOMPLETE"}, 1),
+    ({"ok": False, "code": "REVIEW_RESULT_INVALID", "recovery_action": "wait"}, 1),
     ([{"ok": True, "recovery_action": "wait"}, {"ok": False, "code": "REVIEW_INCOMPLETE", "recovery_action": "operator"}], None),
     ([{"ok": True, "recovery_action": "wait"}, {"ok": False, "code": "REVIEW_EXECUTION_FAILED"}], None),
     (refused("X"), 1), (OSError("lost"), 1), (QueueStateError("X"), 1), ({"ok": 1}, 1)], ids=str)

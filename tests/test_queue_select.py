@@ -105,12 +105,13 @@ def test_damaged_queue_state_ends_the_pass_also_from_the_receipt():
     ({"ok": False, "code": "REVIEW_SUPERVISOR_UNAVAILABLE", "review_error": "DOWN", "private_flag": True},
      None, ["REVIEW_SUPERVISOR_UNAVAILABLE"], True, False),
     ({"ok": False, "code": "REVIEW_RESULT_INVALID"}, "review_execution_failed", ["REVIEW_RESULT_INVALID"], False, False),
+    ({"ok": False, "code": "REVIEW_RESULT_INVALID", "recovery_action": "wait"}, None, [], False, False),
     ({"ok": False, "code": "REVIEW_INCOMPLETE", "recovery_action": "operator"},
      "review_execution_failed", ["REVIEW_INCOMPLETE"], False, False),
     ({"ok": False, "code": "REVIEW_INCOMPLETE"}, None, [], False, True),
     ({"ok": False, "code": "OPERATION_NOT_OFFERED"}, None, [], False, False),
     ({"ok": 1}, None, [], False, True),
-], ids=["stop", "invalid", "incomplete-operator", "incomplete-wait", "unoffered", "non-bool-ok"])
+], ids=["stop", "invalid", "invalid-wait", "incomplete-operator", "incomplete-wait", "unoffered", "non-bool-ok"])
 def test_review_attempt_classification_in_selection(attempt, park, reasons, stopped, warn, caplog):
     caplog.set_level(logging.WARNING)
     one = run({1: COMMENTS}, attempt=attempt)
@@ -126,8 +127,9 @@ def test_review_attempt_classification_in_selection(attempt, park, reasons, stop
     ({"ok": False, "code": "REVIEW_SUPERVISOR_UNAVAILABLE", "review_error": "DOWN", "private_flag": True},
      None, ["REVIEW_SUPERVISOR_UNAVAILABLE"], True),
     ({"ok": False, "code": "REVIEW_RESULT_INVALID"}, "review_execution_failed", ["REVIEW_RESULT_INVALID"], False),
+    ({"ok": False, "code": "REVIEW_RESULT_INVALID", "recovery_action": "wait"}, None, [], False),
     ({"ok": False, "code": "REVIEW_INCOMPLETE"}, None, [], False),
-], ids=["stop", "invalid", "incomplete-wait"])
+], ids=["stop", "invalid", "invalid-wait", "incomplete-wait"])
 def test_review_attempt_classification_in_active_row(attempt, park, reasons, stopped):
     active = {"pr": 1, "head": A, "base": B, "run": [7, 1], "wait_since": 1, "started": True}
     one = run({1: NEW}, row={"active": active}, attempt=attempt, steps=(prepare_row, active_row))
