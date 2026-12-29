@@ -47,14 +47,19 @@ approves the run.
 ## What lands
 
 A pull request lands only after an independent review approves the exact head and CI is
-green on that same head. A new commit needs a new review and a new run. The branch must
-be up to date with `main`.
+green on that same head. A new commit needs a new CI run, and it needs a new review
+unless a proven clean base-branch merge qualifies for clean refresh below. The branch
+must be up to date with `main`.
 
 This repository runs the gate on itself. `merge-guard review` publishes a `review`
 status for each head, and `merge-guard merge` lands one eligible pull request per run
 after re-reading the head, the required checks and the approval at that exact head. The
 reviewer identity is the one named in `.github/merge-guard.toml`; a login rename does
-not substitute for it, and an approval from before the latest commit does not count.
+not substitute for it. Because `.github/merge-guard.toml` sets
+`allow_clean_refresh = true`, an earlier unedited `Reviewed-Head` approval from that
+reviewer can be reused only when git proves the new head only merges `main`
+([`approved_clean_refresh`](cli.md#clean-refresh)); fresh green checks on the new head
+are still required. Otherwise an approval from before the latest commit does not count.
 The review is started from the maintainer's side. An AI reviewer app or the maintainer
 reviews it. The maintainer, or an agent session that works for the maintainer, reads the
 change.
