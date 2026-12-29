@@ -9,15 +9,40 @@ from types import SimpleNamespace
 import pytest
 
 from merge_guard import operations
+from merge_guard import queue_active as qa
 from merge_guard import queue_evidence as qe
+from merge_guard import queue_order as qo
+from merge_guard import queue_parks as qp
+from merge_guard import queue_review as qr
+from merge_guard import queue_turn as qt
 
 SHA = "a" * 40
+BASE_SHA = "b" * 40
+HEAD_SHA = "c" * 40
 MARKS = qe.EvidenceRules(marks_candidates=True)
 STALE = {"blocking_reason": "CI_BASE_STALE", "ci_run_conclusion": "success"}
 GREEN = {"ci_state": "green"}
 NARROW = {"blocking_reason": "CI_PROFILE_INSUFFICIENT", "ci_run_conclusion": "success"}
 ACCEPTED = {"ci_review_accepted": True, "ci_run_conclusion": "success", "recorded_base_sha": SHA}
 FULL = {**GREEN, "ci_accepted_profile": "checks/c1"}
+OPEN_PR = {
+    "pr_state": "open", "head_sha": HEAD_SHA, "base_sha": BASE_SHA, "recorded_base_sha": SHA,
+    "review_state": "not_approved", "mergeable": True,
+}
+STALE_HEAD = {
+    **OPEN_PR, "ci_run_id": 10, "ci_run_attempt": 1, "ci_state": "unavailable",
+    "ci_reason": "CI_BASE_STALE", "ci_run_conclusion": "success", "ci_review_accepted": True,
+}
+NARROW_HEAD = {
+    **OPEN_PR, "ci_state": "pending", "ci_run_conclusion": "success", "ci_review_accepted": True,
+    "ci_accepted_profile": "checks/c2", "ci_required_profile": "checks/c1",
+}
+REVIEW_NARROW = {**OPEN_PR, "ci_state": "pending", "ci_review_accepted": True, "ci_run_conclusion": "success"}
+READY = {"pr_state": "open", "ci_state": "green", "review_state": "approved", "mergeable": True}
+COALESCE_TURN = qt.RepositoryTurn(
+    "repo", SimpleNamespace(), lambda: 0.0, qt.TurnRules(evidence=MARKS, batching="coalesce"))
+ROW = {"active": {"pr": 1}, "parked": {}, "consented": {}, "pending_splits": [[1]]}
+FACTS = qo.listing_facts({}, [1], qo.QueueRules("op"))
 
 
 @pytest.mark.parametrize(("function", "inspected", "expected"), [
@@ -158,3 +183,139 @@ def test_another_wrong_type_is_compared_and_not_refused(tmp_path, capsys):
 def test_a_missing_file_is_refused(tmp_path, capsys):
     assert qe.main(["--inspected", str(tmp_path / "absent")]) == 2
     assert json.loads(capsys.readouterr().out) == {"error": "queue_inspection_unusable"}
+
+
+def _park(reason: str) -> dict[str, object]:
+    return {
+        "reason": reason, "head": HEAD_SHA, "base": BASE_SHA,
+        "run": [10, 1], "review": [None, "none"], "claim_sha": None,
+    }
+
+
+def test_terminal_failure_conclusions_pin():
+    assert qe.TERMINAL_FAILURE_CONCLUSIONS == frozenset(
+        {"failure", "cancelled", "timed_out", "action_required", "startup_failure", "start_failure"})
+
+
+@pytest.mark.parametrize(("blocker", "accepted", "expected"), [
+    # Disagreement: PR_BASE_STALE refreshes and satisfies _stale_success, not review_before_refresh or ci_failed.
+    ("CI_BASE_STALE", True, (True, True, True, True, True, True, True)),
+    ("PR_BASE_STALE", True, (True, True, False, True, False, True, True)),
+    # Hidden blocker suppresses refresh/review_before_refresh/_stale_success/ci_failed; review_ready still frees 2 parks.
+    ("PR_REVIEW_NOT_APPROVED", True, (False, False, False, False, False, True, True)),
+    ("PR_CLAIM_MISSING", True, (False, False, False, False, False, True, True)),
+    ("CI_BASE_STALE", False, (True, True, False, True, True, True, True)),
+    ("PR_BASE_STALE", False, (True, True, False, True, False, True, True)),
+    ("PR_REVIEW_NOT_APPROVED", False, (False, False, False, False, False, False, False)),
+    ("PR_CLAIM_MISSING", False, (False, False, False, False, False, False, False)),
+])
+def test_stale_base_admission_pins(blocker, accepted, expected):
+    inspected = {**STALE_HEAD, "blocking_reason": blocker, "ci_review_accepted": accepted}
+    got = (
+        qe.refresh_eligible(inspected, red_renovate=False),
+        qe.refresh_eligible(inspected, red_renovate=True),
+        qe.review_before_refresh(inspected),
+        qp._stale_success(inspected),
+        qp.parked_changed(_park("ci_failed"), inspected),
+        qp.parked_changed(_park("evidence_unavailable"), inspected),
+        qp.parked_changed(_park("ci_stalled"), inspected),
+    )
+    assert got == expected
+
+
+@pytest.mark.parametrize("conclusion", sorted(qe.TERMINAL_FAILURE_CONCLUSIONS))
+@pytest.mark.parametrize(("blocker", "expected_red"), [
+    ("CI_BASE_STALE", True),
+    ("PR_BASE_STALE", True),
+    ("PR_REVIEW_NOT_APPROVED", False),
+])
+def test_stale_base_red_renovate_failure_pins(conclusion, blocker, expected_red):
+    inspected = {**STALE_HEAD, "blocking_reason": blocker, "ci_run_conclusion": conclusion}
+    assert qe.refresh_eligible(inspected, red_renovate=False) is False
+    assert qe.refresh_eligible(inspected, red_renovate=True) is expected_red
+
+
+@pytest.mark.parametrize(("extra", "expected"), [
+    ({"blocking_reason": "CI_PROFILE_INSUFFICIENT"}, (True, True, False, False, (SHA, None))),
+    ({"blocking_reason": "PR_REVIEW_NOT_APPROVED"}, (False, True, False, False, (SHA, None))),
+    ({"blocking_reason": "PR_CLAIM_MISSING"}, (False, True, False, False, (SHA, None))),
+    ({"blocking_reason": "CI_PROFILE_INSUFFICIENT", "review_state": "approved"},
+     (True, True, True, False, (None, "approved"))),
+    ({"blocking_reason": "PR_REVIEW_NOT_APPROVED", "review_state": "approved"},
+     (False, True, False, False, (None, "approved"))),
+    ({"blocking_reason": "PR_CLAIM_MISSING", "review_state": "approved"},
+     (False, True, False, False, (None, "approved"))),
+    ({"blocking_reason": "CI_PROFILE_INSUFFICIENT", "ci_merge_profile": "checks/c2"},
+     (True, False, False, True, (SHA, None))),
+    ({"blocking_reason": "PR_CLAIM_MISSING", "ci_merge_profile": "checks/c2"},
+     (False, False, False, True, (SHA, None))),
+    ({"blocking_reason": "CI_PROFILE_INSUFFICIENT", "ci_review_accepted": False},
+     (True, True, True, False, (None, "needs_full_run"))),
+    ({"blocking_reason": "PR_REVIEW_NOT_APPROVED", "ci_review_accepted": False},
+     (False, True, False, False, (None, "needs_full_run"))),
+])
+def test_narrowed_full_run_admission_pins(extra, expected):
+    inspected = {**NARROW_HEAD, **extra}
+    got = (
+        qe.lands_next(inspected),
+        qe.mark_needed(inspected, MARKS),
+        qe.mark_due(inspected, MARKS),
+        qa.needs_full_run(COALESCE_TURN, ROW, inspected),
+        qr.review_target(MARKS, ROW, FACTS, 1, inspected),
+    )
+    assert got == expected
+
+
+@pytest.mark.parametrize(("inspected", "expected"), [
+    ({**OPEN_PR, "ci_state": "green"}, (True, False, (BASE_SHA, None))),
+    (REVIEW_NARROW, (True, False, (SHA, None))),
+    ({**REVIEW_NARROW, "blocking_reason": "CI_BASE_STALE"}, (True, True, (SHA, None))),
+    ({**REVIEW_NARROW, "blocking_reason": "CI_BASE_STALE", "recorded_base_sha": None},
+     (False, False, (None, "base_unknown"))),
+    ({**REVIEW_NARROW, "blocking_reason": "CI_BASE_STALE", "recorded_base_sha": "A" * 40},
+     (False, False, (None, "base_unknown"))),
+    ({**REVIEW_NARROW, "blocking_reason": "CI_BASE_STALE", "recorded_base_sha": BASE_SHA},
+     (True, False, (BASE_SHA, None))),
+    ({**REVIEW_NARROW, "blocking_reason": "CI_BASE_STALE", "refresh_first": True},
+     (True, False, (None, "refresh_first"))),
+    # Disagreement: review_target ignores failed_head when narrowed_run_accepted is True.
+    ({**REVIEW_NARROW, "ci_reason": "CI_BASE_STALE", "ci_run_conclusion": "failure",
+      "blocking_reason": "CI_BASE_STALE"}, (False, False, (SHA, None))),
+    ({**OPEN_PR, "ci_state": "red", "ci_run_conclusion": "failure", "blocking_reason": "PR_CI_NOT_GREEN"},
+     (False, False, (None, "PR_CI_NOT_GREEN"))),
+    ({**REVIEW_NARROW, "blocking_reason": "PR_BASE_STALE"}, (False, False, (None, "PR_BASE_STALE"))),
+    ({**OPEN_PR, "ci_state": "green", "blocking_reason": "PR_BASE_UNVERIFIED"},
+     (False, False, (None, "PR_BASE_UNVERIFIED"))),
+    ({**OPEN_PR, "ci_state": "unavailable", "blocking_reason": "CI_EVIDENCE_UNKNOWN",
+      "ci_evidence_answer": "unknown", "ci_evidence_reason": "MISSING_JOB"},
+     (False, False, (None, "ci_evidence_unknown:MISSING_JOB"))),
+    ({**OPEN_PR, "ci_state": "green", "ci_evidence_answer": "unknown", "ci_evidence_reason": "MISSING_JOB"},
+     (True, False, (BASE_SHA, None))),
+])
+def test_reviewable_admission_pins(inspected, expected):
+    got = (
+        qe.review_ready(inspected),
+        qe.review_before_refresh(inspected),
+        qr.review_target(MARKS, ROW, FACTS, 1, inspected),
+    )
+    assert got == expected
+
+
+@pytest.mark.parametrize(("inspected", "expected_unmarked", "expected_marked"), [
+    (READY, True, False),
+    ({**READY, "ci_accepted_profile": "checks/c1"}, True, True),
+    ({**READY, "ci_merge_profile": "checks/c2"}, True, True),
+    ({**READY, "ci_state": "unavailable", "blocking_reason": "CI_PROFILE_INSUFFICIENT",
+      "ci_run_conclusion": "success", "ci_merge_profile": "checks/c2"}, True, False),
+    ({**READY, "ci_state": "pending", "blocking_reason": "CI_PROFILE_INSUFFICIENT",
+      "ci_run_conclusion": "success", "ci_merge_profile": "checks/c2"}, False, False),
+    ({**READY, "ci_accepted_profile": "checks/c1", "blocking_reason": "CI_BASE_STALE",
+      "ci_run_conclusion": "success"}, False, False),
+    ({**READY, "ci_accepted_profile": "checks/c1", "review_state": "not_approved"}, False, False),
+    ({**READY, "ci_accepted_profile": "checks/c1", "mergeable": False}, False, False),
+    ({**READY, "ci_accepted_profile": "checks/c1", "mergeable": None}, False, False),
+    ({**READY, "ci_accepted_profile": "checks/c1", "mergeable": True}, True, True),
+])
+def test_ready_to_merge_now_pins(inspected, expected_unmarked, expected_marked):
+    assert qa._ready_to_merge_now(inspected, qe.EvidenceRules(marks_candidates=False)) is expected_unmarked
+    assert qa._ready_to_merge_now(inspected, MARKS) is expected_marked
