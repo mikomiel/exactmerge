@@ -25,6 +25,9 @@ TERMINAL_FAILURE_CONCLUSIONS = frozenset(
     {"failure", "cancelled", "timed_out", "action_required", "startup_failure", "start_failure"})
 #: A ``renovate_hold`` that keeps a Renovate pull request out of the next landing.
 RENOVATE_HOLD_REASONS = CONSENT_REASONS | {RENOVATE_LABELS_UNKNOWN, "renovate_consent_missing"}
+CLAIM_ERROR_CODES = frozenset({
+    "PR_CLAIM_MISSING", "PR_CLAIM_MALFORMED", "PR_CLAIM_OUTDATED_HEAD", "PR_CLAIM_OVERSIZED"})
+_STALE_BASE = frozenset({"CI_BASE_STALE", "PR_BASE_STALE"})
 
 
 @dataclass(frozen=True)
@@ -46,9 +49,17 @@ def refresh_eligible(inspected: Mapping[str, Any], *, red_renovate: bool = False
     The run must have succeeded. With ``red_renovate`` a failed run counts too.
     """
     conclusion = inspected.get("ci_run_conclusion")
-    return (inspected.get("blocking_reason") in {"CI_BASE_STALE", "PR_BASE_STALE"}
+    return (inspected.get("blocking_reason") in _STALE_BASE
             and (conclusion == "success"
                  or red_renovate and conclusion in TERMINAL_FAILURE_CONCLUSIONS))
+
+
+def batch_ci_failed(inspected: Mapping[str, Any]) -> bool:
+    """Whether the CI run failed, also on an old base. Only the election can rerun or park it."""
+    end, blocker = inspected.get("ci_run_conclusion"), inspected.get("blocking_reason")
+    return (isinstance(end, str) and end in TERMINAL_FAILURE_CONCLUSIONS
+            and blocker != "PR_REVIEW_CHANGES_REQUESTED"
+            and (inspected.get("ci_state") in {"red", "unavailable"} or blocker in _STALE_BASE))
 
 
 def failed_run(inspected: Mapping[str, Any]) -> bool:
@@ -163,16 +174,155 @@ def review_before_refresh(inspected: Mapping[str, Any]) -> bool:
             and recorded != inspected.get("base_sha"))
 
 
+@dataclass(frozen=True)
+class EvidenceAdmission:
+    """Named answers and negative reason codes for all evidence admission questions."""
+
+    ci_accepted: bool
+    review_ready: bool
+    review_ready_reason: str | None
+    review_before_refresh: bool
+    review_before_refresh_reason: str | None
+    reviewable_ahead: bool
+    review_ahead_base: str | None
+    review_ahead_reason: str | None
+    batch_ci_ready: bool
+    batch_ci_reason: str | None
+    refresh: bool
+    refresh_reason: str | None
+    refresh_red_renovate: bool
+    full_run_due: bool
+    mark_needed: bool
+    mark_due: bool
+    mark_due_red_renovate: bool
+    mark_reason: str | None
+    narrowed_only: bool
+    lands_next: bool
+    mergeable_now: bool
+    mergeable_now_reason: str | None
+    failed_run: bool
+    failed_head: bool
+    park_ci_green: bool
+    batch_ci_failed: bool
+    evidence_unknown: str | None
+
+
+def admit_evidence(inspected: Mapping[str, Any], rules: EvidenceRules = EvidenceRules()) -> EvidenceAdmission:
+    """Evaluate all CI and review evidence admission questions over one ``inspect`` answer."""
+    ci_state, blocker = inspected.get("ci_state"), inspected.get("blocking_reason")
+    conclusion = inspected.get("ci_run_conclusion")
+    base_sha, recorded = inspected.get("base_sha"), inspected.get("recorded_base_sha")
+    green, succeeded = ci_state == "green", conclusion == "success"
+    is_approved, narrowed, unknown = approved(inspected), narrowed_run_accepted(inspected), evidence_unknown(inspected)
+    refresh, refresh_red = refresh_eligible(inspected), refresh_eligible(inspected, red_renovate=True)
+    failed, head_failed, batch_failed = failed_run(inspected), failed_head(inspected), batch_ci_failed(inspected)
+    mergeable, mergeable_def = inspected.get("mergeable"), inspected.get("mergeable", True)
+    renovate_held = inspected.get("renovate_hold") in RENOVATE_HOLD_REASONS
+    held = bool(inspected.get("queue_hold")) or renovate_held
+    lands, full_due, needed = lands_next(inspected), full_run_due(inspected), mark_needed(inspected, rules)
+    due, due_red = not refresh and lands and full_due and needed, not refresh_red and lands and full_due and needed
+    base_ok = isinstance(base_sha, str) and SHA.fullmatch(base_sha) is not None
+    rec_ok = isinstance(recorded, str) and SHA.fullmatch(recorded) is not None
+    refresh_reason = (None if refresh
+                      else "failed" if blocker in _STALE_BASE and conclusion in TERMINAL_FAILURE_CONCLUSIONS
+                      else str(blocker or "ci_not_green"))
+    mark_reason = (None if due else "refresh" if refresh else "held" if held
+                   else "not_mergeable" if mergeable is False
+                   else "changes_requested" if blocker == "PR_REVIEW_CHANGES_REQUESTED"
+                   else "ci_not_green" if not lands
+                   else "not_approved" if not full_due else "disabled" if not rules.marks_candidates
+                   else "marked" if inspected.get("merge_candidate") is True
+                   else "green" if (green and inspected.get("ci_accepted_profile") == rules.full_profile)
+                   else "narrowed")
+    if head_failed:
+        ready, ready_reason = False, "failed"
+    elif blocker in {"PR_BASE_STALE", "PR_BASE_UNVERIFIED"}:
+        ready, ready_reason = False, blocker
+    elif green:
+        ready, ready_reason = base_ok, None if base_ok else "base_unknown"
+    elif not (narrowed and succeeded):
+        ready, ready_reason = False, "ci_not_green"
+    else:
+        ready, ready_reason = rec_ok, None if rec_ok else "base_unknown"
+    rbr_reason = ("ci_not_green" if blocker != "CI_BASE_STALE" or not succeeded
+                  else "approved" if is_approved
+                  else "refresh_first" if inspected.get("refresh_first") is True
+                  else "not_mergeable" if mergeable_def is None or mergeable_def is False
+                  else "ci_not_green" if not narrowed
+                  else "base_unknown" if not rec_ok or recorded == base_sha else None)
+    if inspected.get("refresh_first") is True:
+        ahead_base, ahead_reason = None, "refresh_first"
+    elif blocker in {"PR_BASE_STALE", "PR_BASE_UNVERIFIED"}:
+        ahead_base, ahead_reason = None, blocker
+    elif (rules.marks_candidates and not green and not narrowed
+          and blocker not in {"CI_RUN_QUEUED", "CI_RUN_IN_PROGRESS"}
+          and inspected.get("merge_candidate") is not True
+          and inspected.get("ci_required_profile") == rules.full_profile):
+        ahead_base, ahead_reason = None, unknown or "needs_full_run"
+    elif not green and not narrowed and not refresh:
+        ahead_base, ahead_reason = None, unknown or str(blocker or "ci_not_green")
+    else:
+        target = base_sha if green else recorded
+        ahead_base, ahead_reason = (target, None) if (base_ok if green else rec_ok) else (None, "base_unknown")
+    batch_ready = green or (succeeded and ci_state != "red")
+    if renovate_held:
+        merge_now, merge_reason = False, "held"
+    elif due:
+        merge_now, merge_reason = False, "needs_full_run"
+    elif "merge_eligible" in inspected:
+        merge_now = inspected.get("merge_eligible") is True
+        merge_reason = None if merge_now else str(blocker or "ci_not_green")
+    elif inspected.get("pr_state", "open") != "open":
+        merge_now, merge_reason = False, "not_open"
+    elif inspected.get("queue_hold"):
+        merge_now, merge_reason = False, "held"
+    elif not ((green and not blocker) or (
+            blocker == "CI_PROFILE_INSUFFICIENT" and ci_state not in {"pending", "red"} and not failed)):
+        merge_now, merge_reason = False, str(blocker or "ci_not_green")
+    elif inspected.get("review_state") != "approved":
+        merge_now, merge_reason = False, "not_approved"
+    elif inspected.get("claim_error") in CLAIM_ERROR_CODES:
+        merge_now, merge_reason = False, "claim_invalid"
+    elif mergeable_def is None:
+        merge_now, merge_reason = False, "PR_MERGEABILITY_UNKNOWN"
+    elif mergeable_def is False:
+        merge_now, merge_reason = False, "not_mergeable"
+    else:
+        merge_now, merge_reason = True, None
+    park_green = (green or (blocker == "CI_BASE_STALE" and succeeded)
+                  or (blocker == "CI_PROFILE_INSUFFICIENT" and inspected.get("ci_review_accepted") is True and succeeded))
+    narrowed_only = (inspected.get("ci_merge_profile") == rules.narrowed_profile
+                     and inspected.get("ci_accepted_profile") != rules.full_profile)
+    return EvidenceAdmission(
+        ci_accepted=green or (narrowed and succeeded),
+        review_ready=ready, review_ready_reason=ready_reason,
+        review_before_refresh=rbr_reason is None, review_before_refresh_reason=rbr_reason,
+        reviewable_ahead=ahead_reason is None, review_ahead_base=ahead_base, review_ahead_reason=ahead_reason,
+        batch_ci_ready=batch_ready, batch_ci_reason=None if batch_ready else "ci_not_green",
+        refresh=refresh, refresh_reason=refresh_reason, refresh_red_renovate=refresh_red,
+        full_run_due=full_due, mark_needed=needed, mark_due=due, mark_due_red_renovate=due_red,
+        mark_reason=mark_reason, narrowed_only=narrowed_only,
+        lands_next=lands, mergeable_now=merge_now, mergeable_now_reason=merge_reason,
+        failed_run=failed, failed_head=head_failed, park_ci_green=park_green,
+        batch_ci_failed=batch_failed, evidence_unknown=unknown)
+
+
 def _results(inspected: Mapping[str, Any], rules: EvidenceRules) -> dict[str, Any]:
-    plain = (failed_run, failed_head, lands_next, approved, full_run_due, evidence_unknown,
-             narrowed_run_accepted, review_ready)
+    adm = admit_evidence(inspected, rules)
     return {
-        **{function.__name__: function(inspected) for function in plain},
-        "refresh_eligible": refresh_eligible(inspected),
-        "refresh_eligible_red_renovate": refresh_eligible(inspected, red_renovate=True),
-        "mark_needed": mark_needed(inspected, rules),
-        "mark_due": mark_due(inspected, rules),
-        "mark_due_red_renovate": mark_due(inspected, rules, red_renovate=True),
+        "refresh_eligible": adm.refresh,
+        "refresh_eligible_red_renovate": adm.refresh_red_renovate,
+        "failed_run": adm.failed_run,
+        "failed_head": adm.failed_head,
+        "lands_next": adm.lands_next,
+        "approved": approved(inspected),
+        "full_run_due": adm.full_run_due,
+        "evidence_unknown": adm.evidence_unknown,
+        "mark_needed": adm.mark_needed,
+        "mark_due": adm.mark_due,
+        "mark_due_red_renovate": adm.mark_due_red_renovate,
+        "narrowed_run_accepted": narrowed_run_accepted(inspected),
+        "review_ready": adm.review_ready,
     }
 
 

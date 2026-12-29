@@ -21,9 +21,13 @@ or an object where a text is expected can raise `TypeError`.
 | `ci_run_conclusion` | text or `null` | the conclusion of the CI run |
 | `ci_accepted_profile` | text or `null` | the profile that the run of the head satisfied |
 | `ci_merge_profile` | text | the profile that a merge of this change needs |
+| `ci_required_profile` | text or `null` | the profile that the CI verdict requires for this change |
 | `ci_review_accepted` | boolean | a review accepts the CI of this head |
 | `ci_evidence_answer`, `ci_evidence_reason` | text | the state of that answer and why; `unknown` means not decided |
+| `claim_error` | text or `null` | why the claim is not valid (`CLAIM_ERROR_CODES`) |
 | `merge_candidate` | boolean | the candidate mark is set |
+| `merge_eligible` | boolean | whether the gate reports the pull request as eligible to merge now |
+| `pr_state` | text | the state of the pull request (`open`, `draft`, `closed` or `merged`) |
 | `review_state` | text | `approved` for an approval of this head on this base, `changes_requested` for a requested change |
 | `latest_delegated_review_state` | text | `APPROVED` for a delegated approval of this head, on any base, `REQUEST_CHANGES` for a delegated requested change |
 | `refresh_first` | boolean | a refresh of the branch comes before its review. Only `true` counts |
@@ -57,6 +61,10 @@ A run has failed when its conclusion is `failure`, `cancelled`, `timed_out`,
 | `narrowed_run_accepted` | A review accepts the CI, and `ci_state` is not `green` |
 | `review_ready` | No failed head, and `blocking_reason` is not `PR_BASE_STALE` or `PR_BASE_UNVERIFIED`. Then either green CI with a `base_sha`, or CI that is not green but that a review accepts, with a successful run and a `recorded_base_sha` |
 | `review_before_refresh` | A head without approval has a successful run that reads `CI_BASE_STALE`, and a review accepts that CI. `refresh_first` is not `true`, `mergeable` is absent or a value that is not `null` or `false`, and `recorded_base_sha` is a SHA other than `base_sha`. |
+| `batch_ci_failed` | Failed conclusion, blocking reason not `PR_REVIEW_CHANGES_REQUESTED`, and `ci_state` in `red`/`unavailable` or stale base |
+| `admit_evidence` | Returns frozen `EvidenceAdmission` with named verdicts and reason codes for every admission question (`ci_accepted`, `review_ready`, `review_before_refresh`, `reviewable_ahead`, `batch_ci_ready`, `refresh`, `full_run_due`, `mark_needed`, `mark_due`, `narrowed_only`, `lands_next`, `mergeable_now`, `failed_run`, `failed_head`, `park_ci_green`, `batch_ci_failed`, `evidence_unknown`) |
+
+`CLAIM_ERROR_CODES` lists the claim errors checked by `admit_evidence`.
 
 `mark_needed` is false for a current green run of the full profile. It is also false for a
 green or pending run when `ci_merge_profile` is the narrowed profile.
