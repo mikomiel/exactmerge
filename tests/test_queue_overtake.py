@@ -70,9 +70,10 @@ def turn_of(*answers, read=WAITS, reads=None, row=None, since=NOW - 1, numbers=(
     def review_attempt(_, pr, inspected):
         assert (pr, inspected["head_sha"]) == (1, HEAD)
         events.append(("review", pr))
-        if isinstance(attempt, Exception):
-            raise attempt
-        return attempt
+        answer = attempt[min(events.count(("review", pr)), len(attempt)) - 1] if isinstance(attempt, list) else attempt
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
     gate = SimpleNamespace(**{**dict.fromkeys(_OPERATIONS, pytest.fail), "batch_open": batch_open, "batch_merge": pytest.fail, "batch_abort": pytest.fail,
                               "inspect": inspect("inspect"), "inspect_batch_candidate": inspect("scan"),
@@ -255,11 +256,29 @@ def test_only_the_wait_for_a_review_can_end_so(reason):
 
 @pytest.mark.parametrize(("attempt", "active"), [
     ({"ok": True, "recovery_action": None}, None), ({"ok": True, "recovery_action": "none"}, None), ({"ok": True, "recovery_action": "wait"}, 1),
-    (refused("X"), 1), (OSError("lost"), 1), (QueueStateError("X"), 1), ({"ok": 1}, 1)], ids=str)
+    ([{"ok": True, "recovery_action": "wait"}, {"ok": True, "recovery_action": "operator"}], None),
+    ({"ok": False, "code": "OPERATION_NOT_OFFERED"}, None),
+    ([{"ok": True, "recovery_action": "wait"}, {"ok": False, "code": "REVIEW_INCOMPLETE", "recovery_action": "operator"}], 1),
+    ([{"ok": True, "recovery_action": "wait"}, {"ok": False, "code": "REVIEW_RESULT_INVALID"}], 1),
+    (refused("REVIEW_RESULT_INVALID"), 1), (refused("X"), 1), (OSError("lost"), 1), (QueueStateError("X"), 1), ({"ok": 1}, 1)], ids=str)
 def test_no_release_while_a_review_can_run(attempt, active):
     seen = turn_of(numbers=(1, 2), since=LATE, attempt=attempt)
     assert (seen.active, seen.calls[-1]) == (active, ("review", 1))
     assert (seen.raised, seen.turn.ended) == (attempt if isinstance(attempt, QueueStateError) else None, False)
+
+
+def test_a_review_attempt_stop_code_ends_the_turn_without_releasing():
+    attempt = [
+        {"ok": True, "recovery_action": "wait"},
+        {"ok": False, "code": "REVIEW_SUPERVISOR_UNAVAILABLE", "review_error": "DOWN", "private_flag": True},
+    ]
+    seen = turn_of(numbers=(1, 2), since=LATE, attempt=attempt)
+    assert (seen.stopped, seen.turn.ended, seen.active) == (True, True, 1)
+    assert (seen.turn.batch_halted, seen.decision) == ("REVIEW_SUPERVISOR_UNAVAILABLE", "REVIEW_SUPERVISOR_UNAVAILABLE")
+    assert seen.turn.summary["authority_integrity_failed"] is True
+    assert seen.results == [(1, "REVIEW_SUPERVISOR_UNAVAILABLE")]
+    assert seen.turn.summary["results"][-1]["review_error"] == "DOWN"
+    assert "private_flag" not in seen.turn.summary["results"][-1]
 
 
 @pytest.mark.parametrize(("options", "reason", "due"), [

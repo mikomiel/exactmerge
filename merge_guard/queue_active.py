@@ -486,7 +486,8 @@ def active_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, n
         if exhausted is None:
             turn.active_reason = "waiting_review"
             return False  # it only waits for a review: no refresh, mark or merge may follow
-        found = exhausted, "review_execution_failed", False
+        park = None if exhausted.get("reason") in turn.rules.stop_codes else "review_execution_failed"
+        found = exhausted, park, False
     else:
         # A red head can be refreshed only when it is a branch of Renovate and no refresh made it.
         renovate = pr in facts.renovate
