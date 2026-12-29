@@ -279,14 +279,19 @@ def test_adapter_and_git_call_counts(monkeypatch):
         return cp(cmd, 1 if "fail" in cmd else 0, b"" if "fail" in cmd else b"false\n", b"")
 
     monkeypatch.setattr(subprocess, "run", fake_git)
+    monkeypatch.setenv("GH_TOKEN", "tok")
+    monkeypatch.setattr(git_proof, "is_clean_refresh", lambda *_a, **_k: True)
     rec = IoRecorder()
     with record_io(rec):
         assert git_proof.git(Path("."), "rev-parse", "--is-shallow-repository") == (0, b"false\n")
+        assert git_proof.git(Path("."), f"--attr-source={HEAD}", "merge-tree", "--write-tree", BASE, HEAD) == (0, b"false\n")
         assert git_proof.git(Path("."), "merge-base", "fail") == (1, b"")
         with pytest.raises(subprocess.TimeoutExpired):
             git_proof.git(Path("."), "diff-tree", "timeout")
-    assert _io_tuples(rec) == [("git", "rev-parse", "rev-parse", "ok"), ("git", "merge-base", "merge-base", "error"),
-                               ("git", "diff-tree", "diff-tree", "timeout")]
+        assert gh.prove_clean_refresh(OLD, BASE, BASE, HEAD) is True
+    assert _io_tuples(rec) == [("git", "rev-parse", "rev-parse", "ok"), ("git", "merge-tree", "merge-tree", "ok"),
+                               ("git", "merge-base", "merge-base", "error"), ("git", "diff-tree", "diff-tree", "timeout"),
+                               ("git", "init", "init", "ok"), ("git", "fetch", "fetch", "ok")]
 
 
 def test_checked_operations_io_summary():

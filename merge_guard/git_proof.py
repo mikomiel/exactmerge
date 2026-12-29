@@ -11,9 +11,10 @@ from __future__ import annotations
 import os
 import subprocess
 import time
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from .forge import record_call
+from .forge import record_call, template_path
 from .policy import valid_sha
 
 GIT_TIMEOUT_SECONDS = 60
@@ -21,26 +22,53 @@ GIT_TIMEOUT_SECONDS = 60
 #: change the history that git shows. A partial clone would fetch a missing object.
 _REAL_HISTORY = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": os.devnull,
                  "GIT_NO_LAZY_FETCH": "1"}
+_GIT_OPTS_WITH_VALUE = frozenset({
+    "-C", "-c", "--git-dir", "--work-tree", "--namespace",
+    "--super-prefix", "--config-env", "--attr-source",
+})
 
 
-def git(repository: Path, *args: str, **settings: str) -> tuple[int, bytes]:
-    """Run git. A GIT_* variable of the caller could name another repository."""
-    inherited = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-    subcommand = args[0] if args else ""
+def _git_subcommand(args: Sequence[str]) -> str:
+    """Return the sanitized git subcommand from ``args``, skipping global options."""
+    skip = False
+    for arg in args:
+        if skip:
+            skip = False
+            continue
+        if arg == "--":
+            return ""
+        if arg in _GIT_OPTS_WITH_VALUE:
+            skip = True
+            continue
+        if arg.startswith("-"):
+            continue
+        return template_path(arg)
+    return ""
+
+
+def run_git(args: Sequence[str], *, env: Mapping[str, str]) -> subprocess.CompletedProcess[bytes]:
+    """Run ``git`` with *args* and record the call under any active I/O recorder."""
+    subcommand = _git_subcommand(args)
     started = time.perf_counter()
     call_status = "error"
     try:
-        done = subprocess.run(["git", "-C", str(repository), *args], capture_output=True,
-                              timeout=GIT_TIMEOUT_SECONDS, check=False,
-                              env={**inherited, **settings})
+        done = subprocess.run(["git", *args], capture_output=True,
+                              timeout=GIT_TIMEOUT_SECONDS, check=False, env=env)
         call_status = "ok" if done.returncode == 0 else "error"
-        return done.returncode, done.stdout
+        return done
     except subprocess.TimeoutExpired:
         call_status = "timeout"
         raise
     finally:
         record_call("git", subcommand, subcommand, call_status,
                     (time.perf_counter() - started) * 1000.0)
+
+
+def git(repository: Path, *args: str, **settings: str) -> tuple[int, bytes]:
+    """Run git. A GIT_* variable of the caller could name another repository."""
+    inherited = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    done = run_git(("-C", str(repository), *args), env={**inherited, **settings})
+    return done.returncode, done.stdout
 
 
 def _contains(clone: Path, newer: str, older: str) -> bool:

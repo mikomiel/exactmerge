@@ -221,11 +221,10 @@ class GitHub:
             with tempfile.TemporaryDirectory(prefix="merge-guard-proof-") as tmpdir:
                 root = Path(tmpdir)
                 repo = root / "repo.git"
-                init = subprocess.run(
-                    ["git", "-c", f"core.hooksPath={os.devnull}",
+                init = git_proof.run_git(
+                    ["-c", f"core.hooksPath={os.devnull}",
                      "init", "--bare", "--object-format=sha1", str(repo)],
-                    capture_output=True, timeout=git_proof.GIT_TIMEOUT_SECONDS,
-                    check=False, env=init_env,
+                    env=init_env,
                 )
                 if init.returncode != 0:
                     return False
@@ -246,8 +245,8 @@ class GitHub:
                     "GIT_ASKPASS": str(askpass),
                     "MERGE_GUARD_GIT_TOKEN": token,
                 }
-                fetch = subprocess.run(
-                    ["git", "-C", str(repo),
+                fetch = git_proof.run_git(
+                    ["-C", str(repo),
                      "-c", "http.followRedirects=false",
                      "-c", f"core.hooksPath={os.devnull}",
                      "-c", "fetch.fsckObjects=true",
@@ -257,8 +256,7 @@ class GitHub:
                      "--no-write-fetch-head",
                      "--no-auto-maintenance",
                      url, *refspecs],
-                    capture_output=True, timeout=git_proof.GIT_TIMEOUT_SECONDS,
-                    check=False, env=fetch_env,
+                    env=fetch_env,
                 )
                 if fetch.returncode != 0:
                     return False
