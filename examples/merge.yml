@@ -29,6 +29,9 @@ concurrency:
 
 jobs:
   merge:
+    # Skip scheduled review runs; the hourly merge schedule handles repair.
+    # Keep running when a review run exits 1 after publishing other PR verdicts.
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.event != 'schedule'
     outputs:
       merged: ${{ steps.gate.outputs.merged }}
     runs-on: ubuntu-24.04
