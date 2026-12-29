@@ -388,6 +388,7 @@ the exit code as a gate: read `problems` and `not_checked`.**
 
 | Check | What must be true | Permissions of the token |
 | --- | --- | --- |
+| `policy` | `review_workflow` and `merge_workflow` are bare `.yml` or `.yaml` file names (no `/`, `\`, whitespace, or control characters, and not `.yml` or `.yaml` alone), `gate_context` is not listed in `required_checks`, and each entry in `ordinary` has no leading or trailing whitespace, `\`, null byte, or empty, `.`, or `..` segment before any trailing `/**` | none: reads the policy file only |
 | `reviewer` | `reviewer_id`, `reviewer_login` and `reviewer_type` are one account | none: the data is public |
 | `repository` | `name` in `[repository]` is exactly the name on GitHub, with its letter case | `Metadata: read` |
 | `squash_merge` | The repository allows squash merging, and so does each active ruleset for the base branch | `Contents: write`: GitHub shows the merge settings of the repository to no token with less |
@@ -408,7 +409,7 @@ the exit code as a gate: read `problems` and `not_checked`.**
   example with `uses: ./`; `needs` is then `null`. GitHub also answers 404 when the token
   lacks the permission in `needs`. A setting that the answer does not hold is
   `not_checked` too, with `setup_answer_unusable`.
-- `names` holds the settings that the problem is about: the missing checks, the workflow
+- `names` holds the settings that the problem is about: the policy values, the missing checks, the workflow
   file with its state or events, the base branch, the numbers of the rulesets, or the
   account, repository name, default branch or pins that GitHub has.
 - Branch protection and active rulesets both count.
@@ -420,6 +421,9 @@ the exit code as a gate: read `problems` and `not_checked`.**
   administrators ("Do not allow bypassing the above settings").
   The bypass list of a ruleset of an organization or an enterprise needs a token that can
   change that ruleset.
+- `workflows` and `pins` skip workflow names that `policy` reports as
+  `setup_workflow_name_invalid`, so they do not make a failing request or report
+  `setup_workflow_missing` for them.
 - `workflows` reads the newest 100 runs of each file. No check reads the triggers or the
   `permissions` of a workflow.
 - A run is finished when its `status` is `completed`. A run in progress hides no result.
