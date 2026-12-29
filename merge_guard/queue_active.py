@@ -14,14 +14,9 @@ from typing import Any
 
 from .queue_coalesce import before_mark, needs_full_run
 from .queue_evidence import (
-    RENOVATE_HOLD_REASONS,
     TERMINAL_FAILURE_CONCLUSIONS,
     EvidenceRules,
-    failed_run,
-    mark_due,
-    narrowed_run_accepted,
-    refresh_eligible,
-    review_before_refresh,
+    admit_evidence,
 )
 from .queue_holds import forget_consent, observe_hold
 from .queue_land import (
@@ -86,14 +81,12 @@ def consent_missing(inspected: Mapping[str, Any]) -> bool:
             or not RENOVATE_HOLD_LABELS.keys().isdisjoint(history))
 
 
-def _ci_accepted(inspected: Mapping[str, Any]) -> bool:
-    return (inspected.get("ci_state") == "green"
-            or narrowed_run_accepted(inspected) and inspected.get("ci_run_conclusion") == "success")
-
-
 def review_missing(inspected: Mapping[str, Any]) -> bool:
     """Whether the pull request is ready for a review and has no approval on this base."""
-    return ((_ci_accepted(inspected) and not refresh_eligible(inspected) or review_before_refresh(inspected))
+    if isinstance(inspected.get("renovate_hold"), (list, dict)):
+        return False
+    adm = admit_evidence(inspected)
+    return ((adm.ci_accepted and not adm.refresh or adm.review_before_refresh)
             and inspected.get("blocking_reason") not in {"PR_REVIEW_CHANGES_REQUESTED", "PR_NOT_MERGEABLE"}
             and inspected.get("claim_error") not in CLAIM_ERROR_CODES
             and inspected.get("review_state") != "approved")
@@ -107,7 +100,13 @@ def _still_active(inspected: Mapping[str, Any], result: Mapping[str, Any], *, li
         return "refreshing"
     if refused:
         return "merging"
-    return "waiting_review" if _ci_accepted(inspected) and inspected.get("review_state") != "approved" else "-"
+    return (
+        "waiting_review"
+        if not isinstance(inspected.get("renovate_hold"), (list, dict))
+        and admit_evidence(inspected).ci_accepted
+        and inspected.get("review_state") != "approved"
+        else "-"
+    )
 
 
 def _base_moved(inspected: Mapping[str, Any]) -> bool:
@@ -138,9 +137,12 @@ def verdict(active: Mapping[str, Any], inspected: Mapping[str, Any], now: Callab
         return retained(blocking, "changes_requested")
     if blocking == "PR_NOT_MERGEABLE":  # before CI: a conflict can hide a green run
         return retained(blocking, "conflict")
-    if refresh_eligible(inspected, red_renovate=red_renovate):
+    if isinstance(inspected.get("renovate_hold"), (list, dict)):
         return None
-    if refresh_eligible(inspected, red_renovate=True):  # it failed on an older base: no wait repairs that
+    adm = admit_evidence(inspected)
+    if adm.refresh_red_renovate if red_renovate else adm.refresh:
+        return None
+    if adm.refresh_red_renovate:  # it failed on an older base: no wait repairs that
         return retained(str(blocking), "ci_failed")
     failed = inspected.get("ci_run_conclusion") in TERMINAL_FAILURE_CONCLUSIONS
     if inspected.get("ci_state") != "pending" and (failed or (
@@ -166,15 +168,15 @@ def before_write(active: Mapping[str, Any], inspected: Mapping[str, Any], rules:
     """
     blocking = inspected.get("blocking_reason")
     mergeable, claim = inspected.get("mergeable", True), inspected.get("claim_error")
-    review_first = review_before_refresh(inspected)
     refuse_damaged_hold(inspected)
-    if refresh_eligible(inspected, red_renovate=red_renovate) and not review_first:
+    adm = admit_evidence(inspected, rules)
+    if (adm.refresh_red_renovate if red_renovate else adm.refresh) and not adm.review_before_refresh:
         return REFRESH
-    if mark_due(inspected, rules):
+    if adm.mark_due:
         return MARK
     result = {"pr": active["pr"], "outcome": "retained", "reason": "REVIEW_BUDGET_EXHAUSTED"}  # the queue starts no review
-    if (inspected.get("ci_state") != "green" and not review_first
-            and (blocking != "CI_PROFILE_INSUFFICIENT" or failed_run(inspected))):
+    if (inspected.get("ci_state") != "green" and not adm.review_before_refresh
+            and (blocking != "CI_PROFILE_INSUFFICIENT" or adm.failed_run)):
         result["reason"] = str(blocking or "PR_CI_NOT_GREEN")
     elif mergeable is False or mergeable is None:
         result["reason"] = "PR_MERGEABILITY_UNKNOWN" if mergeable is None else "PR_NOT_MERGEABLE"
@@ -249,7 +251,7 @@ def _attempt(turn: RepositoryTurn, row: dict[str, Any], inspected: Mapping[str, 
     if step != REFRESH:
         return step, False, False
     result = _refresh(turn, row, inspected, renovate=renovate)
-    marked = (result["outcome"] == "refreshed" and refresh_eligible(inspected)
+    marked = (result["outcome"] == "refreshed" and admit_evidence(inspected).refresh
               and mark_refreshed(turn, pr, result, stage))
     return result, marked, False
 
@@ -263,8 +265,10 @@ def _judged(turn: RepositoryTurn, row: dict[str, Any], inspected: Mapping[str, A
         park, result["code"] = consent[1], consent[1].upper()
     if result.get("reason") in turn.rules.stop_codes:
         return result, park, False  # it ends the turn, so nothing is asked for
-    if park == "ci_failed" and refresh_eligible(inspected, red_renovate=red_renovate):
-        return result, None, False  # its refresh did not happen: the next turn tries again
+    if park == "ci_failed" and not isinstance(inspected.get("renovate_hold"), (list, dict)):
+        adm = admit_evidence(inspected)
+        if adm.refresh_red_renovate if red_renovate else adm.refresh:
+            return result, None, False  # its refresh did not happen: the next turn tries again
     if park == "ci_failed" and (rerun := rerun_lost(turn, active["pr"])) is not None:
         if rerun["reason"] not in turn.rules.stop_codes:  # a stop code is no started rerun: the wait stands
             active.update(wait_since=turn.now(), started=False)
@@ -382,28 +386,9 @@ def _park(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, number
 
 def _ready_to_merge_now(inspected: Mapping[str, Any], rules: EvidenceRules) -> bool:
     """Whether the active pull request can merge on this pass with no further wait."""
-    hold = inspected.get("renovate_hold")
-    if isinstance(hold, (list, dict)) or isinstance(hold, str) and hold in RENOVATE_HOLD_REASONS:
+    if isinstance(inspected.get("renovate_hold"), (list, dict)):
         return False
-    if mark_due(inspected, rules):
-        return False
-    if "merge_eligible" in inspected:
-        return inspected.get("merge_eligible") is True
-    blocking = inspected.get("blocking_reason")
-    ci_ready = (
-        inspected.get("ci_state") == "green" and not blocking
-        or blocking == "CI_PROFILE_INSUFFICIENT"
-        and inspected.get("ci_state") not in {"pending", "red"}
-        and not failed_run(inspected)
-    )
-    return (
-        inspected.get("pr_state", "open") == "open"
-        and not inspected.get("queue_hold")
-        and ci_ready
-        and inspected.get("review_state") == "approved"
-        and inspected.get("claim_error") not in CLAIM_ERROR_CODES
-        and (mergeable := inspected.get("mergeable", True)) is not False and mergeable is not None
-    )
+    return admit_evidence(inspected, rules).mergeable_now
 
 
 def _has_preempting_high(
