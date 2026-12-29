@@ -19,7 +19,7 @@ from .operations import NOT_OFFERED
 from .queue_evidence import TERMINAL_FAILURE_CONCLUSIONS
 from .queue_holds import forget_consent
 from .queue_order import ListingFacts
-from .queue_parks import observed_run
+from .queue_parks import observed_run, park_record
 from .queue_scan import Stale, scan_ready, unready_reason
 from .queue_state import SHA, note_progress, stall_since
 from .queue_turn import STOP_CODES, RepositoryTurn
@@ -189,9 +189,9 @@ def _solo_red(turn: RepositoryTurn, row: dict[str, Any], member: Mapping[str, An
         reds = reds + 1 if head == member["head"] else 1
         row.setdefault("suspects", {})[str(pr)] = [member["head"], batch["pr"], batch["run"][0], reds]
         if reds >= SOLO_RED_LIMIT:  # only a new head ends ``stuck``: its own narrow run is no proof
-            row["parked"][str(pr)] = {
-                "reason": "stuck", "code": code, "head": member["head"], "base": member["base"],
-                "run": list(batch["run"]), "review": [None, None], "claim_sha": member["claim"], "since": turn.now()}
+            row["parked"][str(pr)] = park_record(
+                {}, "stuck", turn.now, code=code, head=member["head"], base=member["base"],
+                run=list(batch["run"]), review=[None, None], claim_sha=member["claim"])
     if reds < SOLO_RED_LIMIT:
         return "suspect_red", {"pr": pr, "reds": reds, "code": code}
     return "batch_parked", {"pr": pr, "reason": "stuck", "code": code}

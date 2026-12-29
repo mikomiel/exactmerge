@@ -42,6 +42,7 @@ from .queue_order import (
     restore_ticket_streak,
 )
 from .queue_parks import (
+    _OMIT,
     CLAIM_ERROR_CODES,
     inspection_hold,
     observed_run,
@@ -339,9 +340,9 @@ def _unread(turn: RepositoryTurn, row: dict[str, Any], numbers: list[int], inspe
     stop = turn.record({"pr": active["pr"], "outcome": "retained",
                         "reason": "INSPECT_STALLED" if stalled else code})
     if stalled:
-        _release(turn, row, numbers, {
-            "reason": "evidence_unavailable", "head": active["head"], "base": active["base"],
-            "run": active["run"], "review": [None, None], "since": turn.now()})
+        _release(turn, row, numbers, park_record(
+            {}, "evidence_unavailable", turn.now, head=active["head"], base=active["base"],
+            run=active["run"], review=[None, None], claim_sha=_OMIT))
         save()
     return stop
 
@@ -365,9 +366,8 @@ def _park(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, number
         if pr in facts.renovate:
             park = "renovate_changes_requested"
     code = result["code"] if park == "stuck" else reason if reason == "PR_NOT_MERGEABLE" else None
-    record = park_record(inspected, park, turn.now, code=code)
-    if not nothing_to_land:  # that park keeps the run of the read, also when it shows none
-        record |= {key: active[key] for key in ("head", "base", "run")}
+    keep = {} if nothing_to_land else {key: active[key] for key in ("head", "base", "run")}
+    record = park_record(inspected, park, turn.now, code=code, **keep)
     if reason == "PR_RENOVATE_HOLD" and park in CONSENT_REASONS:  # its label withdraws the consent
         observe_hold(turn, row, pr, record, inspected)
         _give_slots_back(turn, row)  # the second read can find the hold in the pass of the election
