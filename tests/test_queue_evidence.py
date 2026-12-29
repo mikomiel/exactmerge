@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+from dataclasses import FrozenInstanceError
 from types import SimpleNamespace
 
 import pytest
@@ -11,6 +12,7 @@ import pytest
 from merge_guard import operations
 from merge_guard import queue_active as qa
 from merge_guard import queue_evidence as qe
+from merge_guard import queue_land as ql
 from merge_guard import queue_order as qo
 from merge_guard import queue_parks as qp
 from merge_guard import queue_review as qr
@@ -319,3 +321,69 @@ def test_reviewable_admission_pins(inspected, expected):
 def test_ready_to_merge_now_pins(inspected, expected_unmarked, expected_marked):
     assert qa._ready_to_merge_now(inspected, qe.EvidenceRules(marks_candidates=False)) is expected_unmarked
     assert qa._ready_to_merge_now(inspected, MARKS) is expected_marked
+
+
+@pytest.mark.parametrize(("inspected", "rules", "checks"), [
+    ({**OPEN_PR, "ci_state": "green", "review_state": "approved"}, qe.EvidenceRules(), {
+        "ci_accepted": True, "review_ready": True, "review_ready_reason": None,
+        "review_before_refresh": False, "review_before_refresh_reason": "ci_not_green",
+        "reviewable_ahead": True, "review_ahead_base": BASE_SHA, "review_ahead_reason": None,
+        "batch_ci_ready": True, "batch_ci_reason": None, "refresh": False, "mark_reason": "disabled",
+        "lands_next": True, "mergeable_now": True, "mergeable_now_reason": None, "park_ci_green": True}),
+    ({**REVIEW_NARROW, "blocking_reason": "CI_BASE_STALE", "refresh_first": True}, MARKS, {
+        "review_ready": True, "review_before_refresh": False, "review_before_refresh_reason": "refresh_first",
+        "reviewable_ahead": False, "review_ahead_base": None, "review_ahead_reason": "refresh_first",
+        "refresh": True, "refresh_reason": None, "mark_due": False, "mark_reason": "refresh"}),
+    ({**REVIEW_NARROW, "blocking_reason": "CI_BASE_STALE"}, MARKS, {
+        "review_before_refresh": True, "review_before_refresh_reason": None,
+        "reviewable_ahead": True, "review_ahead_base": SHA, "review_ahead_reason": None}),
+    ({**NARROW_HEAD, "blocking_reason": "PR_REVIEW_NOT_APPROVED", "ci_review_accepted": False,
+      "ci_merge_profile": "checks/c2"}, MARKS, {
+        "reviewable_ahead": False, "review_ahead_reason": "needs_full_run",
+        "narrowed_only": True, "batch_ci_ready": True, "mergeable_now_reason": "PR_REVIEW_NOT_APPROVED"}),
+    ({**OPEN_PR, "ci_state": "red", "ci_run_conclusion": "failure", "blocking_reason": "CI_BASE_STALE"}, MARKS, {
+        "failed_run": True, "failed_head": True, "batch_ci_failed": True, "refresh": False,
+        "refresh_reason": "failed", "refresh_red_renovate": True, "batch_ci_ready": False,
+        "batch_ci_reason": "ci_not_green", "review_ready": False, "review_ready_reason": "failed"}),
+    ({**READY, "queue_hold": True}, MARKS, {
+        "lands_next": False, "mark_reason": "held", "mergeable_now": False, "mergeable_now_reason": "held"}),
+    ({**READY, "ci_accepted_profile": "checks/c1", "merge_eligible": False, "claim_error": "PR_CLAIM_MISSING"}, MARKS, {
+        "mark_reason": "green", "mergeable_now": False, "mergeable_now_reason": "ci_not_green"}),
+    ({**READY, "ci_accepted_profile": "checks/c1", "claim_error": "PR_CLAIM_MISSING"}, MARKS, {
+        "mergeable_now": False, "mergeable_now_reason": "claim_invalid"}),
+    ({**READY, "ci_accepted_profile": "checks/c1", "pr_state": "draft"}, MARKS, {
+        "mergeable_now": False, "mergeable_now_reason": "not_open"}),
+    ({**READY, "ci_accepted_profile": "checks/c1", "mergeable": None}, MARKS, {
+        "mergeable_now": False, "mergeable_now_reason": "PR_MERGEABILITY_UNKNOWN"}),
+    ({**READY, "ci_accepted_profile": "checks/c1", "review_state": "not_approved"}, MARKS, {
+        "mergeable_now": False, "mergeable_now_reason": "not_approved"}),
+    ({**READY, "ci_accepted_profile": "checks/c1", "merge_candidate": True}, MARKS, {
+        "mark_needed": False, "mark_reason": "marked", "mergeable_now": True}),
+])
+def test_admit_evidence_questions_and_reasons(inspected, rules, checks):
+    adm = qe.admit_evidence(inspected, rules)
+    for field, value in checks.items():
+        assert getattr(adm, field) == value
+    with pytest.raises(FrozenInstanceError):
+        adm.ci_accepted = False  # type: ignore[misc]
+
+
+def test_admit_evidence_type_errors_and_fresh_land_read():
+    assert qe.admit_evidence({"ci_state": [], "merge_candidate": False}, qe.EvidenceRules(False)).mark_needed is False
+    with pytest.raises(TypeError):
+        qe.admit_evidence({"ci_state": [], "merge_candidate": False}, MARKS)
+    for bad in ({"blocking_reason": []}, {"renovate_hold": {}}):
+        with pytest.raises(TypeError):
+            qe.admit_evidence(bad)
+    assert qe.batch_ci_failed({"renovate_hold": {}}) is False
+    calls = []
+    fresh = {"ok": True, **READY, "head_sha": HEAD_SHA, "base_sha": BASE_SHA,
+             "blocking_reason": "CI_PROFILE_INSUFFICIENT", "ci_state": "pending", "ci_run_conclusion": "success"}
+    gate = SimpleNamespace(
+        inspect=lambda repo, pr: calls.append(("inspect", pr)) or fresh,
+        mark_candidate=lambda repo, pr, on: calls.append(("mark", pr, on)) or {"ok": True, "changed": True},
+        merge=lambda *a: calls.append(("merge", a)) or {"ok": True})
+    turn = qt.RepositoryTurn("repo", gate, lambda: 0.0, qt.TurnRules(evidence=MARKS))
+    result, marked, refused = ql.land(turn, {"active": {"pr": 1}}, lambda _r: False)
+    assert (result["reason"], marked, refused) == (ql.CANDIDATE_MARKED, True, False)
+    assert [c[0] for c in calls] == ["inspect", "mark"]
