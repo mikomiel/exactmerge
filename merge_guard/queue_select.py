@@ -59,9 +59,9 @@ def readiness(inspected: Mapping[str, Any]) -> int:
 
 
 def exhausted_review(turn: RepositoryTurn, pr: int, inspected: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The result for a review failure or stop code that ends waiting, else None.
+    """The result for an operator-only review failure or stop code that ends waiting, else None.
 
-    A failed read that is neither a stop nor a review failure proves nothing, so it is only logged.
+    A failed read that is not a stop code proves nothing, so it is only logged.
     """
     classified = classify_review_attempt(
         turn.review_attempt(pr, inspected), stop_codes=turn.rules.stop_codes

@@ -76,10 +76,9 @@ class ReviewClassification:
 
 def review_failure_park(result: Mapping[str, Any]) -> str | None:
     """The park reason for a review failure code, or ``None`` if it should not park."""
-    reason, action = result.get("reason"), result.get("recovery_action")
+    reason = result.get("reason")
     if (isinstance(reason, str) and reason in REVIEW_EXECUTION_FAILURE_CODES
-            and action != "wait"
-            and (reason != "REVIEW_INCOMPLETE" or action == "operator")):
+            and (reason != "REVIEW_INCOMPLETE" or result.get("recovery_action") == "operator")):
         return "review_execution_failed"
     return None
 
@@ -92,8 +91,8 @@ def classify_review_attempt(
     attempt: Mapping[str, Any], *, stop_codes: Collection[str] = ()
 ) -> ReviewClassification:
     """Classify one ``review_attempt`` response into one shared outcome."""
-    action = attempt.get("recovery_action")
     if attempt.get("ok") is True:
+        action = attempt.get("recovery_action")
         if action == "operator":
             reason = "REVIEW_EXECUTION_FAILED"
             stop = reason in stop_codes
@@ -110,13 +109,6 @@ def classify_review_attempt(
         return ReviewClassification(kind="unoffered")
     if code is not None and code in stop_codes:
         return ReviewClassification(kind="failed", reason=code, evidence=_review_evidence(attempt), stop=True)
-    if code is not None and code in REVIEW_EXECUTION_FAILURE_CODES and action == "wait":
-        return ReviewClassification(kind="waiting", waits=True)
-    if code is not None and review_failure_park({"reason": code, "recovery_action": action}) is not None:
-        return ReviewClassification(
-            kind="failed", reason=code, evidence=_review_evidence(attempt),
-            park_reason="review_execution_failed",
-        )
     return ReviewClassification(kind="unreadable", waits=True, warning_code=code)
 
 

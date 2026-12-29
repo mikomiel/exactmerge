@@ -244,7 +244,6 @@ def test_a_valid_claim_ends_the_park_of_a_claim_whatever_else_blocks():
 
 @pytest.mark.parametrize(("result", "park"), [
     ({"reason": "REVIEW_RESULT_INVALID"}, "review_execution_failed"),
-    ({"reason": "REVIEW_RESULT_INVALID", "recovery_action": "wait"}, None),
     ({"reason": "REVIEW_INCOMPLETE"}, None),
     ({"reason": "REVIEW_INCOMPLETE", "recovery_action": "wait"}, None),
     ({"reason": "REVIEW_INCOMPLETE", "recovery_action": "operator"}, "review_execution_failed"),
@@ -276,19 +275,13 @@ def test_review_failure_park(result, park):
     ({"ok": False, "code": "INTERNAL_ERROR"}, ("INTERNAL_ERROR",),
      qp.ReviewClassification(kind="failed", reason="INTERNAL_ERROR", stop=True)),
     ({"ok": False, "code": "REVIEW_RESULT_INVALID", "review_error": "BAD", "private_flag": True}, (),
-     qp.ReviewClassification(
-         kind="failed", reason="REVIEW_RESULT_INVALID", evidence={"review_error": "BAD"},
-         park_reason="review_execution_failed")),
+     qp.ReviewClassification(kind="unreadable", waits=True, warning_code="REVIEW_RESULT_INVALID")),
     ({"ok": False, "code": "REVIEW_RESULT_INVALID", "recovery_action": "wait"}, (),
-     qp.ReviewClassification(kind="waiting", waits=True)),
-    ({"ok": False, "code": "REVIEW_INCOMPLETE", "recovery_action": "wait"}, (),
-     qp.ReviewClassification(kind="waiting", waits=True)),
+     qp.ReviewClassification(kind="unreadable", waits=True, warning_code="REVIEW_RESULT_INVALID")),
     ({"ok": False, "code": "REVIEW_INCOMPLETE"}, (),
      qp.ReviewClassification(kind="unreadable", waits=True, warning_code="REVIEW_INCOMPLETE")),
     ({"ok": False, "code": "REVIEW_INCOMPLETE", "recovery_action": "operator"}, (),
-     qp.ReviewClassification(
-         kind="failed", reason="REVIEW_INCOMPLETE", evidence={"recovery_action": "operator"},
-         park_reason="review_execution_failed")),
+     qp.ReviewClassification(kind="unreadable", waits=True, warning_code="REVIEW_INCOMPLETE")),
     ({"ok": False, "code": "EXAMPLE", "recovery_action": "operator"}, (),
      qp.ReviewClassification(kind="unreadable", waits=True, warning_code="EXAMPLE")),
     ({"ok": 1, "code": "EXAMPLE"}, (),

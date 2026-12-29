@@ -256,12 +256,11 @@ def test_only_the_wait_for_a_review_can_end_so(reason):
 
 @pytest.mark.parametrize(("attempt", "active"), [
     ({"ok": True, "recovery_action": None}, None), ({"ok": True, "recovery_action": "none"}, None), ({"ok": True, "recovery_action": "wait"}, 1),
+    ([{"ok": True, "recovery_action": "wait"}, {"ok": True, "recovery_action": "operator"}], None),
     ({"ok": False, "code": "OPERATION_NOT_OFFERED"}, None),
-    ({"ok": False, "code": "REVIEW_INCOMPLETE"}, 1),
-    ({"ok": False, "code": "REVIEW_RESULT_INVALID", "recovery_action": "wait"}, 1),
-    ([{"ok": True, "recovery_action": "wait"}, {"ok": False, "code": "REVIEW_INCOMPLETE", "recovery_action": "operator"}], None),
-    ([{"ok": True, "recovery_action": "wait"}, {"ok": False, "code": "REVIEW_EXECUTION_FAILED"}], None),
-    (refused("X"), 1), (OSError("lost"), 1), (QueueStateError("X"), 1), ({"ok": 1}, 1)], ids=str)
+    ([{"ok": True, "recovery_action": "wait"}, {"ok": False, "code": "REVIEW_INCOMPLETE", "recovery_action": "operator"}], 1),
+    ([{"ok": True, "recovery_action": "wait"}, {"ok": False, "code": "REVIEW_RESULT_INVALID"}], 1),
+    (refused("REVIEW_RESULT_INVALID"), 1), (refused("X"), 1), (OSError("lost"), 1), (QueueStateError("X"), 1), ({"ok": 1}, 1)], ids=str)
 def test_no_release_while_a_review_can_run(attempt, active):
     seen = turn_of(numbers=(1, 2), since=LATE, attempt=attempt)
     assert (seen.active, seen.calls[-1]) == (active, ("review", 1))
