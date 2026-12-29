@@ -84,6 +84,86 @@ def test_each_optional_field_can_be_absent(path):
     qs.validate(changed(path, DROP), {"example"})
 
 
+SCHEMA_KEYS = {
+    "state": ((), frozenset({"version", "repositories", "cursor"}), frozenset({"last_pass"})),
+    "row": (ROW, frozenset({"active", "parked"}), frozenset({
+        "published", "consented", "rejected", "suspects", "held", "review_ahead", "serial_due",
+        "agent_streak", "normal_streak", "ticket_streak", "main_rerun_checked", "clear_candidates",
+        "author_review_reruns", "batch", "pending_splits",
+    })),
+    "active": (ACTIVE, frozenset({"pr", "head", "base", "run", "wait_since"}), frozenset({
+        "started", "scanned", "refreshed", "refreshed_head", "progress",
+        "ci_missing", "unmergeable", "retained",
+    })),
+    "parked": (PARKED, frozenset({"reason", "head", "run", "review"}), frozenset({
+        "base", "since", "claim_sha", "code",
+    })),
+    "batch": (BATCH, frozenset({
+        "pr", "branch", "base", "head", "tree", "members", "run", "wait_since", "rerun_used",
+    }), frozenset({"progress"})),
+    "member": ((*BATCH, "members", 0), frozenset({"pr", "head", "base", "claim", "review"}), frozenset()),
+}
+
+
+def _at_path(state, path):
+    target = state
+    for step in path:
+        target = target[step]
+    return target
+
+
+@pytest.mark.parametrize("level", SCHEMA_KEYS)
+def test_schema_keys_are_pinned_at_every_level(level):
+    path, required, optional = SCHEMA_KEYS[level]
+    obj = _at_path(FULL, path)
+    assert set(obj) == required | optional
+    assert qs.validate(FULL, {"example"}) is FULL
+
+    stripped = copy.deepcopy(FULL)
+    target = _at_path(stripped, path)
+    for key in optional:
+        del target[key]
+    assert set(target) == required
+    assert qs.validate(stripped, {"example"}) is stripped
+
+    for key in sorted(required):
+        refused(changed((*path, key), DROP))
+
+    refused(changed((*path, "unknown_key"), 1))
+
+
+def test_park_reasons_owners_and_enum_sets_are_pinned():
+    expected_owners = {
+        "changes_requested": "author",
+        "conflict": "author",
+        "ci_failed": "author",
+        "claim_unavailable": "author",
+        "author_hold": "author",
+        "ci_stalled": "queue",
+        "evidence_unavailable": "queue",
+        "mergeability_unknown": "queue",
+        "review_execution_failed": "operator",
+        "gate_blocked": "operator",
+        "stuck": "operator",
+        "ci_run_missing": "operator",
+        "pull_ref_stale": "operator",
+        "already_in_base": "operator",
+        "renovate_ci_failed": "operator",
+        "renovate_changes_requested": "operator",
+        "renovate_major": "operator",
+        "renovate_premerge": "operator",
+        "renovate_labels_unknown": "operator",
+        "renovate_consent_missing": "operator",
+        "hold_labels_unknown": "operator",
+        "batch_orphan_untrusted": "operator",
+    }
+    assert qs.PARK_OWNERS == expected_owners
+    assert qs.PARK_REASONS == frozenset(expected_owners)
+    assert qs.CONSENT_REASONS == frozenset({"renovate_major", "renovate_premerge"})
+    assert qs.CI_RUN_STATES == frozenset({"CI_RUN_MISSING", "CI_RUN_QUEUED", "CI_RUN_IN_PROGRESS"})
+    assert qs.MAIN_RERUN_SETTLED == frozenset({"RERUN_NOT_RED", "RERUN_LIMIT_REACHED"})
+
+
 @pytest.mark.parametrize(("path", "value"), BAD,
                          ids=[f"{'.'.join(map(str, path[-2:]))}-{n}" for n, (path, _) in enumerate(BAD)])
 def test_a_changed_state_is_refused(path, value):
