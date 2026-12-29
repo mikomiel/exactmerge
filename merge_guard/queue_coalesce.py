@@ -27,7 +27,7 @@ from .queue_batch import (
     _scan,
     _suspects,
 )
-from .queue_evidence import admit_evidence, batch_ci_failed, refresh_eligible
+from .queue_evidence import admit_evidence, approved, batch_ci_failed, refresh_eligible
 from .queue_holds import queue_candidate_clear
 from .queue_order import (
     PRIORITY_HIGH,
@@ -139,17 +139,31 @@ def _lands_now(turn: RepositoryTurn, read: Mapping[str, Any]) -> bool:
         return False
 
 
+def _isolated_ready(read: Mapping[str, Any]) -> bool:
+    """Whether an isolated pull request is approved and CI-ready to take a solo turn."""
+    try:
+        return (read.get("batch_isolated") is True and approved(read)
+                and admit_evidence(read).batch_ci_ready)
+    except TypeError:  # a damaged value proves nothing
+        return False
+
+
 def _solo_turn(turn: RepositoryTurn, row: Mapping[str, Any], facts: ListingFacts, numbers: list[int],
                reads: Mapping[int, Mapping[str, Any]]) -> int | None:
     """The one that the election takes before a batch, because waiting cannot help it.
 
-    It is the owed one or a high one, when its CI failed or it can merge now, or the owed one when no other is ready.
+    It is the owed one or a high one, when its CI failed, it is isolated and ready, or it can merge now;
+    or the owed one when no other is ready.
     """
     ready, due, suspects = turn.batch_decision["ready"], row.get("serial_due"), _suspects(row)
     high = [pr for pr in reads if facts.priorities[pr] == PRIORITY_HIGH]
     for pr, read in reads.items():
         if ((pr == due or pr in high) and pr not in suspects and _failed(read)
                 and _eligible(row, facts, numbers, pr) and _goes_first(turn, row, facts, numbers, pr, ready=False)):
+            return pr
+    for pr in turn.batch_decision["left_out"].get("isolated", ()):
+        if ((pr == due or pr in high) and pr not in suspects and _isolated_ready(reads[pr])
+                and _eligible(row, facts, numbers, pr) and _goes_first(turn, row, facts, numbers, pr)):
             return pr
     if len(ready) < 2:
         return due if due and {due}.issuperset(ready) and _goes_first(turn, row, facts, numbers, due) else None
@@ -173,11 +187,12 @@ def coalesce(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, num
         _give_turn(turn, numbers, solo)
         turn.batch_decision["reason"] = "solo_turn"
         return False
-    return base is not None and _open_scanned(turn, row, facts, numbers, base, stale, open_prs=open_prs, save=save)
+    return base is not None and _open_scanned(turn, row, facts, numbers, base, stale, open_prs=open_prs, save=save, reads=reads)
 
 
 def _open_scanned(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int], base: str,
-                  stale: Stale | None, *, open_prs: Collection[int], save: Callable[[], None], late: bool = False) -> bool:
+                  stale: Stale | None, *, open_prs: Collection[int], save: Callable[[], None], late: bool = False,
+                  reads: Mapping[int, Mapping[str, Any]] | None = None) -> bool:
     """Open a batch of the scan and of low ones, then perhaps refresh one ahead. True for an integrity stop.
 
     An active pull request that is not ready only waits, and a larger batch passes it. When none opens and it is
@@ -188,7 +203,7 @@ def _open_scanned(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts
     stop, low = fill_low(turn, row, facts) if not passing or len(decision["ready"]) >= MIN_PASSING else (None, set())
     if stop is not None:
         return _halt(turn, *stop)
-    stopped = _open(turn, row, facts, numbers, decision["ready"], base, open_prs=open_prs, save=save, low=low)
+    stopped = _open(turn, row, facts, numbers, decision["ready"], base, open_prs=open_prs, save=save, low=low, reads=reads)
     opened = row.get("batch") is not None
     if turn.ended and not opened:
         return stopped
@@ -373,14 +388,14 @@ def before_mark(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, 
         if known:
             _open(turn, row, facts, numbers, [pr], base, open_prs=open_prs, save=save, split=True)
     else:
-        turn.batch_decision = None
+        turn.batch_decision, reads = None, {pr: read}
         _drop_dead_due(turn, row, facts, open_prs, save)
-        stop, base, stale = _scan(turn, row, facts, save, {pr: read})
+        stop, base, stale = _scan(turn, row, facts, save, reads)
         if stop is not None:
             _halt(turn, *stop)
             return True
         if base is not None:
-            _open_scanned(turn, row, facts, numbers, base, stale, open_prs=open_prs, save=save)
+            _open_scanned(turn, row, facts, numbers, base, stale, open_prs=open_prs, save=save, reads=reads)
     return turn.ended
 
 
@@ -508,7 +523,7 @@ def _rotate(row: dict[str, Any], group: list[int], save: Callable[[], None]) -> 
 
 def _open(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int], ready: list[int],
           base: str, *, open_prs: Collection[int], save: Callable[[], None], split: bool = False,
-          low: Collection[int] = ()) -> bool:
+          low: Collection[int] = (), reads: Mapping[int, Mapping[str, Any]] | None = None) -> bool:
     """Open one batch of ``ready``, or leave the turn to the election. True for an integrity stop.
 
     Each pull request that a refusal names leaves the group, and the queue asks again without it.
@@ -529,6 +544,15 @@ def _open(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, number
             turn.active_reason = "-"
             if first not in group:  # it goes first in the next batch
                 row.setdefault("serial_due", first)
+            elif not passing and not split and reads and turn.queued and group[0] in turn.queued:
+                head = turn.queued.index(group[0])
+                front = min(
+                    (pr for pr in decision["left_out"].get("isolated", ())
+                     if pr in reads and _isolated_ready(reads[pr]) and _eligible(row, facts, numbers, pr)
+                     and pr in turn.queued and turn.queued.index(pr) < head),
+                    key=turn.queued.index, default=None)
+                if front is not None:
+                    row.setdefault("serial_due", front)
             if turn.election is not None:
                 restore_ticket_streak(row, turn.election.ticket_streak)
                 turn.election = None
