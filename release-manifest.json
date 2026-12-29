@@ -36,24 +36,24 @@
       "bytes": 31741
     },
     "merge_guard/forge.py": {
-      "sha256": "2c2a02dc5224e6e8efb7163e084a5d998069c0a2f121708e360f3350968168d3",
-      "bytes": 8996
+      "sha256": "177c6be986bdd95179d335d7d6be5e2e2ef109145744d3433fa97e350f417ccb",
+      "bytes": 11075
     },
     "merge_guard/forgejo.py": {
-      "sha256": "579c74e90f3a48b21d85fcdc1d725b4bbb9a1e048da320bb863f49aeb1dbf95d",
-      "bytes": 34635
+      "sha256": "e04c82a10168bcc994e15cd65f27c34dc0fff1c0f1bffc628b2f95197d65d4d1",
+      "bytes": 35113
     },
     "merge_guard/git_proof.py": {
-      "sha256": "efdb9cecb7c575200d6df5ca474324dad9ab0a25901ba7f34d353450f0065b7a",
-      "bytes": 5452
+      "sha256": "640feeaf1b5e0ba29578b1a80fb562a5805d10458a67ee35d7b5e85a8a7104a7",
+      "bytes": 6608
     },
     "merge_guard/github.py": {
-      "sha256": "82d32b6d259f781328661866d42b4fe55786633b7dd8bf071762f9916f5c1b74",
-      "bytes": 30615
+      "sha256": "c348d64f25119c2ca1ad38a84a5d05fe6be918811b6aa925f92f79363a51df01",
+      "bytes": 31769
     },
     "merge_guard/operations.py": {
-      "sha256": "14650ffe3ad65aca99912ff80d03a8b87b71529eec014ce2dac7ceded32de464",
-      "bytes": 11442
+      "sha256": "60ddbfe5672ea5e093e4309ef9ccbb8740fb0f6f1918e6a59d9426a11063acd6",
+      "bytes": 13119
     },
     "merge_guard/policy.py": {
       "sha256": "b636b42dd8bd729405e0270c1c4476c1d1a5225273d820e3285cecc23ba5f007",

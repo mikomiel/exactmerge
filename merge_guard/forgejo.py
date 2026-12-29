@@ -35,6 +35,7 @@ import http.client
 import json
 import os
 import re
+import time
 import unicodedata
 import urllib.error
 import urllib.parse
@@ -42,7 +43,7 @@ import urllib.request
 from typing import Any
 
 from . import policy as mg
-from .forge import ApiError, MergeLanded
+from .forge import ApiError, MergeLanded, record_call, status_class, template_path
 
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 MAX_PAGES = 10
@@ -225,18 +226,22 @@ class Forgejo:
         request.add_header("User-Agent", "merge-guard")
         if data is not None:
             request.add_header("Content-Type", "application/json")
+        started, endpoint = time.perf_counter(), template_path(url)
         try:
             with self._opener.open(request, timeout=TIMEOUT_SECONDS) as response:
                 status = response.status
                 headers = {name.lower(): value for name, value in response.headers.items()}
                 raw = response.read(MAX_RESPONSE_BYTES + 1)
         except urllib.error.HTTPError as exc:
+            record_call("forge", method, endpoint, status_class(exc.code), (time.perf_counter() - started) * 1000.0)
             exc.close()
             raise ApiError("forgejo_api_failed", exc.code) from exc
         except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
             timeout = isinstance(getattr(exc, "reason", exc), TimeoutError)
+            record_call("forge", method, endpoint, "timeout" if timeout else "error", (time.perf_counter() - started) * 1000.0)
             raise ApiError("forgejo_transport_unavailable",
                            error_class="timeout" if timeout else "no_status") from exc
+        record_call("forge", method, endpoint, status_class(status), (time.perf_counter() - started) * 1000.0)
         if not 200 <= status < 300:
             raise ApiError("forgejo_api_failed", status)
         if len(raw) > MAX_RESPONSE_BYTES:

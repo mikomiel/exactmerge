@@ -63,7 +63,64 @@ raises ``MergeLanded``.
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
+import re
+import urllib.parse
+from collections.abc import Iterator
 from typing import Any, Protocol
+
+_SHA40 = re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{40}(?![0-9a-fA-F])")
+_DIGITS = re.compile(r"[0-9]+")
+
+
+def template_path(raw: str) -> str:
+    """Strip scheme/host, IDs, SHAs, and query keys other than numeric ``page``."""
+    parts = urllib.parse.urlsplit(raw)
+    path = "/".join("{id}" if _DIGITS.fullmatch(s) else _SHA40.sub("{sha}", s)
+                    for s in parts.path.split("/")).lstrip("/")
+    pages = [v for k, v in urllib.parse.parse_qsl(parts.query) if k == "page" and _DIGITS.fullmatch(v)]
+    return f"{path}?page={pages[0]}" if pages else path
+
+
+def status_class(code: int | None) -> str:
+    if code is None:
+        return "error"
+    return "2xx" if 200 <= code < 300 else "4xx" if 400 <= code < 500 else "5xx" if 500 <= code < 600 else "other"
+
+
+class IoRecorder:
+    """Log of low-level forge and git calls."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    def record(self, kind: str, method: str, template: str, status: str, duration_ms: float) -> None:
+        self.calls.append({"kind": kind, "method": method, "template": template,
+                           "status": status, "duration_ms": round(duration_ms, 3)})
+
+    def snapshot(self) -> tuple[list[dict[str, Any]], dict[str, int]]:
+        calls, counts = [dict(c) for c in self.calls], {"forge": 0, "git": 0}
+        for c in calls:
+            counts[c["kind"]] = counts.get(c["kind"], 0) + 1
+        return calls, counts
+
+
+_ACTIVE_IO: contextvars.ContextVar[IoRecorder | None] = contextvars.ContextVar("io", default=None)
+
+
+@contextlib.contextmanager
+def record_io(recorder: IoRecorder) -> Iterator[IoRecorder]:
+    token = _ACTIVE_IO.set(recorder)
+    try:
+        yield recorder
+    finally:
+        _ACTIVE_IO.reset(token)
+
+
+def record_call(kind: str, method: str, template: str, status: str, duration_ms: float) -> None:
+    if (recorder := _ACTIVE_IO.get()) is not None:
+        recorder.record(kind, method, template, status, duration_ms)
 
 
 class ApiError(RuntimeError):
