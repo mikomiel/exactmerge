@@ -208,8 +208,13 @@ else `prepare_row`; (7) release held status texts for prepared rows with `held` 
 `published` (skip on stop; guard check, remove `held`, save, guard check, publish with `-`, save);
 (8) for each prepared repository: stop check, guard check, `run_turns`, `repair_row`;
 (9) attach `batch_decision` when present, run `flush_candidate_clears` when no stop occurred, record
-`queue_depth`, `head_wait_s` (from `active` else `batch`, or `0`) and `park_wait_s` (operator parks, plus
+`queue_depth`, `head_wait_s` (from `active` else `batch`, or `0`), `park_wait_s` (operator parks, plus
 queue parks when neither `active` nor `batch` is set, excluding Renovate label holds and parks without `since`),
+and two additive report keys: `io` (`phase_ms` over
+`enter`, `listing`, `rerun`, `prepare`, `release`, `turns`, `repair`, `clears`, `publish`, plus
+`hold` after a waiting yield, alongside `operations`, `operation_counts`, `calls`, and `call_counts`
+from `CheckedOperations.io_summary()`) and `inspected_tiers` (mapping each inspected PR number string
+to its `readiness` tier `0`, `1`, or `2`, or `{}` when the repository was not listed),
 log one `automerge: queue_decision` JSON line for each repository with batching enabled or a recorded batch
 (actions `halted`, `batch_opened`, `batch_active`, `idle`, `pr_active`; reason `not_reached` when the pass
 stopped earlier; formatting or logging errors are only logged), and with no stop publish the texts (with

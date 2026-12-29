@@ -75,8 +75,14 @@ def test_waiting_yield_publishes_retries_partial_and_dedups(tmp_path):
     log, store, listing = [], _store(tmp_path, ["one"], state), {"ok": True, "pull_requests": [1, 2, 3], "head_refs": {}}
     partial = {"ok": True, "published": {"1": [HEAD, QUEUE_HELD], "2": None, "3": [HEAD, "queue=parked reason=conflict owner=author pos=-"]}}
     s1 = _hold(_repo("one", log, listing=listing, status=partial), store, 50)
-    assert s1 == [{"repository": "one", "results": [], "authority_integrity_failed": False,
-                   "ok": True, "skipped": True, "hold": {"reason": "DEPLOY_WAITING", "detail": "plan"}}]
+    assert len(s1) == 1
+    assert {k: v for k, v in s1[0].items() if k not in ("io", "inspected_tiers")} == {
+        "repository": "one", "results": [], "authority_integrity_failed": False,
+        "ok": True, "skipped": True, "hold": {"reason": "DEPLOY_WAITING", "detail": "plan"}}
+    assert {"enter", "hold"} <= set(s1[0]["io"]["phase_ms"])
+    assert s1[0]["io"]["operation_counts"] == {"candidates": 1, "queue_status": 1}
+    assert s1[0]["io"]["call_counts"] == {"forge": 0, "git": 0}
+    assert s1[0]["inspected_tiers"] == {}
     sent = log[1][2]
     assert [e[1] for e in log] == ["candidates", "queue_status"] and "held" not in store.read()["repositories"]["one"]
     assert sent[1] == sent[2] == (QUEUE_HELD, None) and sent[3][0].startswith("queue=parked ")
@@ -185,3 +191,20 @@ def test_decision_actions_and_formatter_error_isolation(tmp_path, caplog, monkey
     monkeypatch.setattr(qp, "json", SimpleNamespace(dumps=lambda *a, **k: (_ for _ in ()).throw(ValueError("bad"))))
     s = qp.run_pass([_repo("e", [], listing=l2, batching="coalesce")], _store(tmp_path / "e", ["e"]), now=lambda: 10, clock=lambda: 10)
     assert s[0]["authority_integrity_failed"] is False and any("queue_decision not written" in m for m in caplog.messages)
+
+
+def test_run_pass_records_io_counts_phases_and_inspected_tiers(tmp_path):
+    from merge_guard.forge import record_call
+
+    reads, log = {1: READY, 2: WAITING, 3: {**WAITING, "review_state": "none"}, 4: {"ok": False, "code": "DOWN"}}, []
+    gate = SimpleNamespace(**{
+        **dict.fromkeys(_OPERATIONS, lambda *_: {"ok": True}),
+        "candidates": lambda _: record_call("forge", "GET", "p", "2xx", 1.0) or {"ok": True, "pull_requests": [1, 2, 3, 4], "head_refs": {}, "main_head_sha": BASE},
+        "inspect": lambda _, pr: log.append(pr) or record_call("forge", "GET", "p/{id}", "2xx", 2.0) or record_call("git", "rev-parse", "rev-parse", "ok", 0.5) or reads[pr],
+        "queue_status": lambda *_: {"ok": True, "published": {}},
+    })
+    [s] = qp.run_pass([qp.PassRepository("one", gate, RULES, TR, sleep=lambda _: None)], _store(tmp_path, ["one"]), now=lambda: 100, clock=lambda: 100)
+    io, n = s["io"], len(log)
+    assert set(io["phase_ms"]) == {"enter", "listing", "rerun", "prepare", "release", "turns", "repair", "clears", "publish"}
+    assert io["operation_counts"]["candidates"] == 1 and io["operation_counts"]["inspect"] == n and io["operation_counts"]["queue_status"] == 1
+    assert io["call_counts"] == {"forge": 1 + n, "git": n} and s["inspected_tiers"] == {"1": 0, "2": 1, "3": 2}

@@ -132,6 +132,7 @@ class RepositoryTurn:
     active_read: Mapping[str, Any] = field(default_factory=dict)
     active_reason: str = "-"
     preempted: bool = False
+    inspected: dict[int, Mapping[str, Any]] = field(default_factory=dict)
     sleep: Callable[[float], None] = time.sleep
 
     @property
@@ -141,12 +142,19 @@ class RepositoryTurn:
 
     def inspect(self, pull_request: int) -> dict[str, Any]:
         """The answer of ``inspect``. A read that raised or is unusable has ``ok`` false and its code."""
-        return usable_read(self._read(self.gate.inspect, pull_request))
+        read = usable_read(self._read(self.gate.inspect, pull_request))
+        if read.get("ok") is True:
+            self.inspected[pull_request] = dict(read)
+        return read
 
     def inspect_candidate(self, pull_request: int) -> dict[str, Any]:
         """The read for a batch, or ``inspect`` when the gate does not offer it."""
         read = usable_read(self._read(self.gate.inspect_batch_candidate, pull_request))
-        return self.inspect(pull_request) if read.get("code") == NOT_OFFERED else read
+        if read.get("code") == NOT_OFFERED:
+            return self.inspect(pull_request)
+        if read.get("ok") is True:
+            self.inspected[pull_request] = dict(read)
+        return read
 
     def review_attempt(self, pull_request: int, inspected: Mapping[str, Any]) -> dict[str, Any]:
         """What became of the last review of the head in ``inspected``. A failure has ``ok`` false and its code."""
