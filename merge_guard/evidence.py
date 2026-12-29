@@ -234,8 +234,12 @@ PROFILE_MATERIALIZATION_WINDOW_SECONDS = 300
 EMPTY_JOBS_WINDOW_SECONDS = 600
 FAILED_JOB_CONCLUSIONS = frozenset({"failure", "timed_out"})
 #: An adapter can report a state that it does not know as a completed run with another
-#: conclusion, and that run can still be moving. Only these are surely an end.
-_SETTLED_RUN_CONCLUSIONS = ("success", "failure", "startup_failure")
+#: conclusion, and that run can still be moving. Only these two are surely an end.
+_SETTLED_RUN_CONCLUSIONS = ("success", "failure")
+#: Conclusions that date a completed run without jobs for the materialization window.
+#: A run that failed to start never ran its jobs, so it is an end there, but it has no
+#: verdict on the head and is not in _SETTLED_RUN_CONCLUSIONS.
+_MATERIALIZATION_END_CONCLUSIONS = ("success", "failure", "startup_failure")
 #: Conclusions that end a run without a verdict on the head, so a newer run that
 #: ended so still supersedes an older settled one.
 _UNJUDGED_CONCLUSIONS = ("cancelled", "timed_out", "action_required", "startup_failure")
@@ -261,7 +265,7 @@ def _materialization_window_closed(
     rows = _rows_of_run(jobs, run.get("id"))
     if not rows:
         return (run.get("status") == "completed"
-                and run.get("conclusion") in _SETTLED_RUN_CONCLUSIONS
+                and run.get("conclusion") in _MATERIALIZATION_END_CONCLUSIONS
                 and _older_than(_instant(run.get("updated_at")), now, EMPTY_JOBS_WINDOW_SECONDS))
     if any(row.get("status") != "completed" for row in rows):
         return False
@@ -470,9 +474,12 @@ def newer_run_in_flight(
         return None
     newer = [run for run in _runs_of(workflow_runs, head_sha, event, path, pull_request)
              if run["id"] > selected_id]
-    return (select_newest_run([run for run in newer if run.get("status") != "completed"])
-            or select_newest_run([run for run in newer if run.get("status") == "completed"
-                                  and run.get("conclusion") in _UNJUDGED_CONCLUSIONS]))
+    moving = [run for run in newer if run.get("status") != "completed"]
+    if moving:
+        return select_newest_run(moving)
+    unjudged = [run for run in newer if run.get("status") == "completed"
+                and run.get("conclusion") in _UNJUDGED_CONCLUSIONS]
+    return max((run for run in unjudged if run["id"] > -1), key=lambda run: run["id"], default=None)
 
 
 def selection_metadata(

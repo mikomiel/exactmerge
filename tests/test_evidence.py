@@ -475,6 +475,8 @@ def number_of(found):
 @pytest.mark.parametrize(("runs", "expected"), [
     ([listed(1), listed(3, conclusion="failure"), listed(2)], 3),
     ([listed(1), listed(2, **MOVES)], 1),
+    ([listed(1, conclusion="startup_failure"), listed(2, **MOVES)], 2),
+    ([listed(1), listed(2, conclusion="startup_failure")], 1),
     ([listed(1), listed(2, conclusion="cancelled")], 1),
     ([listed(1, **MOVES), listed(2, conclusion="skipped")], 1),
     ([listed(1, conclusion="cancelled"), listed(2, conclusion="skipped")], 2),
@@ -519,6 +521,7 @@ def test_a_run_of_another_identity_is_never_chosen(changes):
     ([listed(6, conclusion="timed_out")], 6),
     ([listed(6, conclusion="action_required")], 6),
     ([listed(6, conclusion="startup_failure")], 6),
+    ([listed(6, conclusion="startup_failure"), listed(7, conclusion="cancelled")], 7),
     ([listed(6, conclusion="skipped")], None),
     ([listed(6, conclusion="neutral")], None),
     ([listed(6), listed(7, conclusion="failure")], None),
@@ -540,6 +543,13 @@ def test_the_selection_names_the_runs_it_saw_and_the_newest_verdict():
     assert evidence.selection_metadata(runs, HEAD, runs[0]) == {
         "candidate_run_ids": [1, 2, 3], "selected_run_id": 3,
         "terminal_candidate_run_id": 2, "terminal_candidate_conclusion": "failure"}
+
+
+def test_a_startup_failure_is_not_named_as_a_terminal_verdict():
+    runs = [listed(2, conclusion="startup_failure"), listed(1, conclusion="failure")]
+    assert evidence.selection_metadata(runs, HEAD, runs[0]) == {
+        "candidate_run_ids": [1, 2], "selected_run_id": 2,
+        "terminal_candidate_run_id": 1, "terminal_candidate_conclusion": "failure"}
 
 
 @pytest.mark.parametrize("chosen", [None, {}, {"id": "3"}])
