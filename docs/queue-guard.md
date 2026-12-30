@@ -48,7 +48,7 @@ their turns. It saves nothing: the first save of the pass, or a hold, does.
 1. **The gap** is the time of the host (`clock`) minus `last_pass`. A gap of more than 300 seconds says that no queue was
    running. That time is no waiting, so each stored time from which a wait counts moves forward by the gap:
    `wait_since`, `scanned`, and the time in `ci_missing`, `unmergeable` and `progress`, for the active pull request
-   and the batch, and `since` of each park. No time moves past `now`, the clock that the waits are read with. A
+   and the batch, `since` of each park, and `linger_since` of each repository row. No time moves past `now`, the clock that the waits are read with. A
    time that is later already stays. Without `last_pass`, or when the clock went back, nothing moves.
 2. **`last_pass`** gets the time of the host.
 3. **The order** starts at `cursor`, and `cursor` moves to the next repository. So each one is first in its turn.

@@ -225,7 +225,7 @@ The [rehearsal](queue-rehearsal.md#the-output) shows the decision as `batch_deci
 - `reason`: why no batch opened. `main_red`: on a red base branch no batch opens and nothing is read, also
   for a recovery. `active_not_batchable`: see [before a mark](#before-a-mark). `too_few_ready`: less than two, or for an [overtake](#the-overtake) less than three. `base_unknown`: the listing does not show the base, and
   the first base in the reads of the ready ones is absent or damaged. `solo_turn`: one gets the
-  [turn alone](#the-turn-alone). `split_suspect_alone`: the failed member of a group goes to the election.
+  [turn alone](#the-turn-alone). `linger_waiting`: see [the linger window](#linger). `split_suspect_alone`: the failed member of a group goes to the election.
   `gate_refused`: see [the open](#the-open). The [overtake](#the-overtake) has more reasons. A code: this code ended the pass, also after the open, or refused the batch. `null`: a batch opened.
 
 ### A parked one with a new head
@@ -322,6 +322,10 @@ first, with the priority high, and no batch opens. The first row that fits decid
 needs a mark, this read is not done, unless it is the first high one. A stop code halts.
 
 This turn is no permission: the election and the merge step check the evidence as for each other one.
+
+## Linger
+
+With `QueueRules.linger_seconds > 0` (default `0`), `coalesce` only holds a ready batch when `2 <= len(ready) < 8`, `serial_due` is not in `ready`, no ready PR is `high`, and `left_out` has a warm PR (`not_approved` with batch-ready CI, or non-failed `ci_not_green` with `pending`, `CI_RUN_IN_PROGRESS` or `CI_RUN_QUEUED`; other reasons like `isolated` are excluded). `linger_since` is saved once without extending (`reason`: `linger_waiting`, turn ends while `0 <= now - linger_since < linger_seconds`) and cleared on expiry, `now < linger_since`, `solo_turn`, missing base, failed guard, `batching == "off"`, open batch, `recovery_only`, or `batch_open`.
 
 ## Before a mark
 

@@ -253,4 +253,4 @@ run on an older base is not asked for.
 A park tries one time to clear the candidate mark, and it ends the active record. A failed clear is
 only logged: the mark can stay, and no later run tries that clear again. The same is true for a
 draft that leaves the queue. Only a park that withdraws a consent keeps its clear in
-`clear_candidates` for the next run. In the pass of the election, a park gives the [slots](queue-election.md#who-wins) back that the election counted. A later park does not.
+`clear_candidates` for the next run. In the pass of the election, a park gives the [slots](queue-election.md#who-wins) back that the election counted. A later park does not. If the readback before a `changes_requested` park shows no standing rejection, the queue releases the active slot without parking the pull request.

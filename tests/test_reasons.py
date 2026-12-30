@@ -39,7 +39,7 @@ NOT_A_CODE = {
     # Conclusions of a run or a job that are not refusal codes.
     "action_required", "startup_failure", "timed_out",
     # Fields and a park reason of the queue state: docs/queue-state.md has them.
-    "author_review_reruns", "clear_candidates", "renovate_consent_stale",
+    "author_review_reruns", "clear_candidates", "linger_since", "renovate_consent_stale",
     # Hold reasons of the queue order: docs/queue-order.md has them.
     "author_hold", "hold_labels_unknown", "renovate_labels_unknown", "renovate_major", "renovate_premerge",
     # Park reasons and a review verdict of the queue state: docs/queue-state.md has them.
@@ -68,7 +68,7 @@ NOT_A_CODE = {
     # The report of the batch scan, with the reasons that leave a pull request out: docs/queue-batch.md has them.
     "active_not_batchable", "base_unknown", "ci_not_green", "claim_invalid", "consent_missing", "consent_stale", "inspect_batch_candidate",
     "inspection_limit", "labels_unknown", "low_withheld", "main_red", "not_approved", "not_open", "not_read", "refresh_first",
-    "solo_turn", "split_suspect_alone", "too_few_ready",
+    "solo_turn", "split_suspect_alone", "too_few_ready", "linger_waiting",
     "after_batch", "head_shas", "park_released", "refresh_ahead",
     "active_owed", "active_suspect", "active_unreadable", "batch_scan_cut", "batch_skipped", "candidate_marked",
     "full_run_active", "no_overtake", "scan_throttled", "waiting_ci", "waiting_review",
