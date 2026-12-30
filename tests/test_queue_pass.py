@@ -6,6 +6,7 @@ import json
 import os
 from copy import deepcopy
 from types import SimpleNamespace
+from unittest.mock import ANY
 
 import pytest
 
@@ -213,3 +214,35 @@ def test_cli_pass_file_hold_and_validation(tmp_path, capsys):
     with pytest.raises(SystemExit) as exc:
         qr.main([*base_args, "--repository", "one", "--repository", "one"])
     assert exc.value.code == 2
+
+
+_CHANGES = {**READY, "blocking_reason": "PR_REVIEW_CHANGES_REQUESTED"}
+
+
+# Each row is a value that the queue would store: in the active record or in a park.
+@pytest.mark.parametrize("read", [
+    {**READY, "ci_run_id": "7"}, {**READY, "ci_run_id": 7, "ci_run_attempt": "1"}, {**_CHANGES, "latest_delegated_review_id": "5"},
+    {**_CHANGES, "claim_sha": "example"}], ids=["run", "attempt", "review", "claim"])
+def test_a_value_that_the_state_refuses_stops_only_its_pull_request(tmp_path, read):
+    log, store = [], _store(tmp_path, ["one", "two"])
+    one, two = qp.run_pass([_repo("one", log, reads={1: read}), _repo("two", log)], store, now=_clock, clock=_clock)
+    assert [(item["pr"], item["reason"]) for item in one["results"]] == [(1, "INSPECT_UNUSABLE")]
+    assert [item["outcome"] for item in two["results"]] == ["merged"] and ("two", "merge", 1) in log
+    assert store.read()["repositories"]["one"] == {"active": None, "parked": {}, "published": {"1": [HEAD, ANY]}}
+
+
+def test_an_attempt_without_a_run_is_not_stored(tmp_path):
+    log, store = [], _store(tmp_path, ["one"])
+    reads = {1: {**READY, "review_state": "not_approved", "ci_run_attempt": 1}}
+    qp.run_pass([_repo("one", log, reads=reads)], store, now=_clock, clock=_clock)
+    assert store.read()["repositories"]["one"]["active"]["run"] == [None, None]
+
+
+@pytest.mark.parametrize("state", ["closed", "merged"])
+def test_a_held_one_without_commits_that_left_the_queue_does_not_end_the_pass(tmp_path, state):
+    listing = {"ok": True, "pull_requests": [1], "head_refs": {}, "main_head_sha": BASE, "labels": {"1": ["gate/hold"]}}
+    log, store = [], _store(tmp_path, ["one", "two"])
+    one, two = qp.run_pass([_repo("one", log, listing=listing, reads={1: {"ok": True, "pr_state": state}}), _repo("two", log)],
+                           store, now=_clock, clock=_clock)
+    assert one["results"] == [] and [item["outcome"] for item in two["results"]] == ["merged"]
+    assert store.read()["repositories"]["one"]["parked"] == {}
