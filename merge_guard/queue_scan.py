@@ -23,6 +23,25 @@ SCAN_READS = 16
 PASSING_SECONDS = 60
 #: The limits of ``fill_low``.
 LOW_READS, LOW_SECONDS = 10, 30
+_WARM_CI = frozenset({"CI_RUN_IN_PROGRESS", "CI_RUN_QUEUED"})
+
+
+def has_warm_pr(decision: Mapping[str, Any], reads: Mapping[int, Mapping[str, Any]]) -> bool:
+    """Whether ``decision["left_out"]`` holds a PR likely to become batch-ready soon."""
+    left_out = decision.get("left_out", {})
+    for key in ("not_approved", "ci_not_green"):
+        for pr in left_out.get(key, ()):
+            if (read := reads.get(pr)) is None:
+                continue
+            try:
+                adm = admit_evidence(read)
+                if (adm.batch_ci_ready if key == "not_approved" else (
+                        not adm.failed_head and (read.get("ci_state") == "pending"
+                        or read.get("ci_reason") in _WARM_CI or read.get("blocking_reason") in _WARM_CI))):
+                    return True
+            except TypeError:
+                continue
+    return False
 
 
 def unready_reason(row: Mapping[str, Any], pr: int, read: Mapping[str, Any], *, renovate: bool) -> str | None:

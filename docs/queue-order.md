@@ -62,7 +62,7 @@ event is no proof. The label does not change the priority in this order.
 
 ## Batch linger
 
-`QueueRules.linger_seconds` (default `0`, non-negative integer) configures the optional linger window for `coalesce` (schema and validation; behavior follows separately).
+`QueueRules.linger_seconds` (default `0`, non-negative integer) enables the optional [linger window](queue-batch.md#linger) in `coalesce`.
 
 ## Holds
 

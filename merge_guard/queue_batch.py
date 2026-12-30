@@ -359,6 +359,11 @@ def _clean_up(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, op
         save()
 
 
+def _clear_linger(row: dict[str, Any], save: Callable[[], None]) -> None:
+    if row.pop("linger_since", None) is not None:
+        save()
+
+
 def batch_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int], *,
               open_prs: Collection[int], save: Callable[[], None], preempted: object = None) -> bool:
     """Follow the batch of ``row``, or clean up and open one when the turn is free. True for an integrity stop.
@@ -370,21 +375,25 @@ def batch_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, nu
     batch = row.get("batch")
     turn.batch_checked = preempted is None and row["active"] is None
     if preempted is not None or batch is None and turn.rules.batching == "off":
-        if (batch is None and turn.rules.batching == "off"
-                and (preempted is not None or row["active"] is None)
-                and not row.keys().isdisjoint(_SPLIT_KEYS)):
-            for key in _SPLIT_KEYS:
-                row.pop(key, None)
-            save()
+        if batch is None and turn.rules.batching == "off":
+            keys = (*(_SPLIT_KEYS if preempted is not None or row["active"] is None else ()), "linger_since")
+            if not row.keys().isdisjoint(keys):
+                for key in keys:
+                    row.pop(key, None)
+                save()
         return False
     if facts.staging is None:
         return _halt(turn, batch["pr"] if batch else 0, "BATCH_LISTING_UNREADABLE")
     if batch is None and row["active"] is not None:
+        if turn.recovery_only:
+            _clear_linger(row, save)
         return False
     recorded = (batch["pr"], batch["branch"]) if batch else None
     orphan = next((item[0] for item in facts.staging.items() if item != recorded), None)
     if orphan is not None:
         return _halt(turn, orphan, "BATCH_ORPHAN_UNTRUSTED")
+    if batch is not None or turn.recovery_only:
+        _clear_linger(row, save)
     if batch is not None and _follow(turn, row, numbers, open_prs, save):
         return True
     if turn.ended or row["active"] is not None:
