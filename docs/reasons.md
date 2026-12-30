@@ -106,7 +106,10 @@ These appear as a decision, a refusal with exit 1, or inside
 | `merge_not_confirmed`, `merge_postcondition_unproven` | The forge did not prove that the pull request is merged at this head into the base branch | Look at the pull request before you act |
 | `forgejo_status_not_confirmed`, `comment_not_confirmed`, `issue_close_unproven` | The forge did not confirm a write | Check the write in the forge and the scopes of the token |
 | `closing_issues_unreadable`, `closing_issues_unusable`, `closing_issues_incomplete` | The linked issues could not be read. The run does not fail; it sets `issues_unread` | Check the linked issues and close them by hand |
-| `write_disabled`, `merge_write_refused`, `comment_write_refused`, `issue_close_refused` | The adapter refused a write without `apply`, or with unusable arguments | From your own code, check `apply` and the arguments |
+| `write_disabled`, `merge_write_refused`, `comment_write_refused`, `issue_close_refused`, `advance_write_refused` | The adapter refused a write without `apply`, or with unusable arguments | From your own code, check `apply` and the arguments |
+| `advance_update_refused` | GitHub refused `pulls/{number}/update-branch` with HTTP 403, 409, or 422 | Check branch protection, conflicts, and permissions, then run again |
+| `advance_update_unproven` | GitHub's `update-branch` answer lacked a non-empty `message` | Check the pull request head before running again |
+| `advance_forge_unsupported` | `update_branch` was called on Forgejo | Turn off `[advance]` for Forgejo |
 
 ## Explicit requests
 
@@ -157,6 +160,10 @@ cannot be read or is not TOML gives the error text in place of the codes
 | `policy_clean_refresh_requires_reviewed_head` | `allow_clean_refresh` is on without `require_reviewed_head = true` | Set `require_reviewed_head = true` (with `carry_unchanged_diff = false`) |
 | `policy_clean_refresh_forge_unsupported` | `allow_clean_refresh` is on for Forgejo | Turn it off for that policy |
 | `policy_shared_ordinary_requires_clean_refresh` | `allow_clean_refresh_shared_ordinary` is on without `allow_clean_refresh = true` | Set `allow_clean_refresh = true` |
+| `policy_advance_enabled_invalid`, `policy_advance_include_sensitive_invalid` | An `[advance]` switch is not `true` or `false` | Write a TOML boolean |
+| `policy_advance_workflow_invalid` | `advance.workflow` is not a bare `.yml`/`.yaml` file name without `..` | Use a file name like `merge-guard-advance.yml` |
+| `policy_advance_requires_enabled` | `advance.include_sensitive` is on without `advance.enabled = true` | Set `enabled = true` in `[advance]` |
+| `policy_advance_forge_unsupported` | `advance.enabled` is on for Forgejo | Turn it off for that policy |
 | `policy_merge_method_invalid` | `merge_method` is not `"squash"` or `"merge"` | Correct the value, or remove the key |
 | `policy_merge_method_requires_carry_off` | `merge_method` is `"merge"` and `carry_unchanged_diff` is `true` | Set `carry_unchanged_diff = false` |
 | `policy_merge_method_requires_reviewed_head` | `merge_method` is `"merge"` on GitHub and `require_reviewed_head` is not `true` | Set `require_reviewed_head = true`, or use `"squash"` |

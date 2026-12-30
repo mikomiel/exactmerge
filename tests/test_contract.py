@@ -5,6 +5,7 @@ from __future__ import annotations
 import tomllib
 from pathlib import Path
 
+import pytest
 import yaml
 
 from merge_guard import cli, policy
@@ -43,6 +44,7 @@ FROZEN_SCHEMA = {
         "allow_clean_refresh", "allow_clean_refresh_shared_ordinary",
     },
     "paths": {"ordinary", "dependency_update_exemption"},
+    "advance": {"enabled", "workflow", "include_sensitive"},
 }
 
 
@@ -144,6 +146,76 @@ def test_the_documents_cover_the_clean_refresh_field_and_each_of_its_codes():
     exit_codes = {line.split("|")[1].strip(): line for line in cli_text.splitlines()
                   if line.startswith("| 2 |")}
     assert "policy_clean_refresh_forge_unsupported" in exit_codes["2"]
+
+
+ADVANCE_POLICY_CODES = {
+    "policy_advance_enabled_invalid": "unusable input, exit 2",
+    "policy_advance_workflow_invalid": "unusable input, exit 2",
+    "policy_advance_include_sensitive_invalid": "unusable input, exit 2",
+    "policy_advance_requires_enabled": "unusable input, exit 2",
+    "policy_advance_forge_unsupported": "unusable input, exit 2",
+    "advance_write_refused": "operation failure, exit 1",
+    "advance_update_refused": "operation failure, exit 1",
+    "advance_update_unproven": "operation failure, exit 1",
+    "advance_forge_unsupported": "operation failure, exit 1",
+}
+
+
+def test_every_advance_policy_code_is_emitted_by_the_source():
+    source = "".join(path.read_text(encoding="utf-8")
+                     for path in (ROOT / "merge_guard").glob("*.py"))
+    for code in ADVANCE_POLICY_CODES:
+        assert f'"{code}"' in source, code
+
+
+def test_the_documents_cover_the_advance_policy_fields_and_each_of_its_codes():
+    cli_text = (ROOT / "docs" / "cli.md").read_text(encoding="utf-8")
+    reasons_text = (ROOT / "docs" / "reasons.md").read_text(encoding="utf-8")
+    for field in ("`[advance]`", "`enabled`", "`workflow`", "`include_sensitive`"):
+        assert field in cli_text, field
+    for code, channel in ADVANCE_POLICY_CODES.items():
+        assert f"| `{code}` | {channel} |" in cli_text, code
+        assert f"`{code}`" in reasons_text, code
+    exit_codes = {line.split("|")[1].strip(): line for line in cli_text.splitlines()
+                  if line.startswith("| 2 |")}
+    assert "policy_advance_forge_unsupported" in exit_codes["2"]
+
+
+def test_advance_policy_validation():
+    base = {
+        "repository": {"name": "o/r", "base_branch": "main", "forge": "github"},
+        "review": {"reviewer_id": 42, "reviewer_login": "reviewer[bot]",
+                   "required_checks": ["checks"]},
+        "paths": {"ordinary": ["README.md"]},
+    }
+    defaulted = policy.load_policy(base)
+    assert (defaulted.advance_enabled, defaulted.advance_workflow,
+            defaulted.advance_include_sensitive) == (False, "merge-guard-advance.yml", False)
+    configured = policy.load_policy({**base, "advance": {
+        "enabled": True, "workflow": "custom-advance.yaml", "include_sensitive": True}})
+    assert (configured.advance_enabled, configured.advance_workflow,
+            configured.advance_include_sensitive) == (True, "custom-advance.yaml", True)
+    assert policy.require_forge(configured).forge == "github"
+    with pytest.raises(policy.Unusable, match="policy_missing_field"):
+        policy.load_policy({**base, "advance": "yes"})
+    with pytest.raises(policy.Unusable, match="policy_unknown_field"):
+        policy.load_policy({**base, "advance": {"extra": True}})
+    for bad in ("yes", 1, None):
+        with pytest.raises(policy.Unusable, match="policy_advance_enabled_invalid"):
+            policy.load_policy({**base, "advance": {"enabled": bad}})
+        with pytest.raises(policy.Unusable, match="policy_advance_include_sensitive_invalid"):
+            policy.load_policy({**base, "advance": {"enabled": True, "include_sensitive": bad}})
+    for bad_wf in ("", 123, "a/b.yml", r"a\b.yml", "a..yml", ".yml", ".hidden.yml",
+                   "bad name.yml", "advance.txt", "advance.yml "):
+        with pytest.raises(policy.Unusable, match="policy_advance_workflow_invalid"):
+            policy.load_policy({**base, "advance": {"workflow": bad_wf}})
+    with pytest.raises(policy.Unusable, match="policy_advance_requires_enabled"):
+        policy.load_policy({**base, "advance": {"include_sensitive": True}})
+    forgejo_rule = policy.load_policy({
+        **base, "repository": {**base["repository"], "forge": "forgejo"},
+        "advance": {"enabled": True}})
+    with pytest.raises(policy.Unusable, match="policy_advance_forge_unsupported"):
+        policy.require_forge(forgejo_rule)
 
 
 def test_the_action_captures_the_envelope_and_reports_it_through_github_output():

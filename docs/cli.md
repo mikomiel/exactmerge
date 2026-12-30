@@ -73,7 +73,7 @@ python3 scripts/merge_guard.py doctor [--text] [--policy PATH] [--forge github]
 | --- | --- |
 | 0 | The run completed. **It does not mean the verdict was positive.** The verdict is carried by the JSON `result` and by the forge status; a gate must never be built on the step's exit code alone |
 | 1 | An operation failed after the inputs were accepted (forge API error, [an unreadable pull request](#a-pull-request-that-cannot-be-read), unproven postcondition, a review edit state that cannot be read: `review_edit_state_unusable`) |
-| 2 | The inputs are unusable (unreadable or invalid policy, no forge named, the reviewed-head rule on Forgejo: `policy_reviewed_head_forge_unsupported`, clean refresh on Forgejo: `policy_clean_refresh_forge_unsupported`, no usable Forgejo URL or token, or a write to Forgejo), or a write was attempted outside a trusted workflow context |
+| 2 | The inputs are unusable (unreadable or invalid policy, no forge named, the reviewed-head rule on Forgejo: `policy_reviewed_head_forge_unsupported`, clean refresh on Forgejo: `policy_clean_refresh_forge_unsupported`, serial auto-advance on Forgejo: `policy_advance_forge_unsupported`, no usable Forgejo URL or token, or a write to Forgejo), or a write was attempted outside a trusted workflow context |
 
 ## Output
 
@@ -750,6 +750,30 @@ combined `base`/`reviewed_head` tree via isolated `git merge-tree --write-tree`.
 | `policy_clean_refresh_forge_unsupported` | unusable input, exit 2 | The switch is on and the forge is `forgejo` |
 | `policy_allow_clean_refresh_shared_ordinary_invalid` | unusable input, exit 2 | The switch is not a boolean |
 | `policy_shared_ordinary_requires_clean_refresh` | unusable input, exit 2 | `allow_clean_refresh_shared_ordinary` is on without `allow_clean_refresh = true` |
+
+## Serial auto-advance
+
+`[advance]` configures GitHub-only serial base-branch updates (`mode: advance`
+ships in a follow-up change). All fields are optional when the section is
+omitted:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `false` | Boolean opt-in; refused on Forgejo via `policy_advance_forge_unsupported` |
+| `workflow` | `"merge-guard-advance.yml"` | Bare `.yml`/`.yaml` file name starting with an alphanumeric character and containing no `/`, `\`, whitespace, or `..` |
+| `include_sensitive` | `false` | Boolean opt-in requiring `enabled = true` |
+
+| Code | Where | Meaning |
+| --- | --- | --- |
+| `policy_advance_enabled_invalid` | unusable input, exit 2 | `advance.enabled` is not a boolean |
+| `policy_advance_workflow_invalid` | unusable input, exit 2 | `advance.workflow` is not a valid bare workflow file name |
+| `policy_advance_include_sensitive_invalid` | unusable input, exit 2 | `advance.include_sensitive` is not a boolean |
+| `policy_advance_requires_enabled` | unusable input, exit 2 | `advance.include_sensitive` is on without `advance.enabled = true` |
+| `policy_advance_forge_unsupported` | unusable input, exit 2 | `advance.enabled` is on and the forge is `forgejo` |
+| `advance_write_refused` | operation failure, exit 1 | `update_branch` ran without `apply=True`, or with an unusable pull request number or expected head SHA |
+| `advance_update_refused` | operation failure, exit 1 | GitHub refused `pulls/{number}/update-branch` with HTTP 403, 409, or 422 |
+| `advance_update_unproven` | operation failure, exit 1 | GitHub's `update-branch` response lacked a non-empty `message` confirmation |
+| `advance_forge_unsupported` | operation failure, exit 1 | `update_branch` was called on Forgejo |
 
 ## The forge
 

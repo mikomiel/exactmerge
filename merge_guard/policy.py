@@ -100,6 +100,9 @@ class Policy:
     merge_method: str = "squash"
     allow_clean_refresh: bool = False
     allow_clean_refresh_shared_ordinary: bool = False
+    advance_enabled: bool = False
+    advance_workflow: str = "merge-guard-advance.yml"
+    advance_include_sensitive: bool = False
 
 
 #: Every field the schema accepts. An unknown field is a refusal, not a warning:
@@ -114,6 +117,7 @@ KNOWN_FIELDS: dict[str, frozenset[str]] = {
         "allow_clean_refresh", "allow_clean_refresh_shared_ordinary",
     }),
     "paths": frozenset({"ordinary", "dependency_update_exemption"}),
+    "advance": frozenset({"enabled", "workflow", "include_sensitive"}),
 }
 #: Accepted, with no effect in this release (#48).
 DEPRECATED_FIELDS = frozenset({"review.carry_unchanged_diff"})
@@ -145,6 +149,10 @@ def load_policy(data: Any) -> Policy:
         allow_clean_refresh = review.get("allow_clean_refresh", False)
         allow_clean_refresh_shared_ordinary = review.get(
             "allow_clean_refresh_shared_ordinary", False)
+        advance = data.get("advance", {})
+        advance_enabled = advance.get("enabled", False)
+        advance_workflow = advance.get("workflow", "merge-guard-advance.yml")
+        advance_include_sensitive = advance.get("include_sensitive", False)
     except (KeyError, TypeError, AttributeError) as exc:
         raise Unusable(f"policy_missing_field: {exc}") from exc
     if (not isinstance(repository, str)
@@ -189,6 +197,16 @@ def load_policy(data: Any) -> Policy:
         raise Unusable("policy_allow_clean_refresh_shared_ordinary_invalid")
     if allow_clean_refresh_shared_ordinary and not allow_clean_refresh:
         raise Unusable("policy_shared_ordinary_requires_clean_refresh")
+    if type(advance_enabled) is not bool:
+        raise Unusable("policy_advance_enabled_invalid")
+    if (not isinstance(advance_workflow, str)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*\.ya?ml", advance_workflow)
+            or ".." in advance_workflow):
+        raise Unusable("policy_advance_workflow_invalid")
+    if type(advance_include_sensitive) is not bool:
+        raise Unusable("policy_advance_include_sensitive_invalid")
+    if advance_include_sensitive and not advance_enabled:
+        raise Unusable("policy_advance_requires_enabled")
     if merge_method not in MERGE_METHODS:
         raise Unusable("policy_merge_method_invalid")
     if merge_method == "merge" and carry:
@@ -213,7 +231,8 @@ def load_policy(data: Any) -> Policy:
     return Policy(repository, base_branch, reviewer_id, reviewer_login, reviewer_type,
                   tuple(checks), gate, tuple(ordinary), exemption,
                   review_workflow, merge_workflow, carry, forge, reviewed_head, sender, app_only,
-                  merge_method, allow_clean_refresh, allow_clean_refresh_shared_ordinary)
+                  merge_method, allow_clean_refresh, allow_clean_refresh_shared_ordinary,
+                  advance_enabled, advance_workflow, advance_include_sensitive)
 
 
 def require_forge(policy: Policy, named: str | None = None) -> Policy:
@@ -236,6 +255,8 @@ def require_forge(policy: Policy, named: str | None = None) -> Policy:
     forge = policy.forge or named
     if policy.allow_clean_refresh and forge == "forgejo":
         raise Unusable("policy_clean_refresh_forge_unsupported")
+    if policy.advance_enabled and forge == "forgejo":
+        raise Unusable("policy_advance_forge_unsupported")
     if policy.require_reviewed_head and forge == "forgejo":
         raise Unusable("policy_reviewed_head_forge_unsupported")
     # A merge commit on GitHub needs the reviewed-head rule, so it waits for the forge too.
