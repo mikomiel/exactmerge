@@ -509,6 +509,8 @@ def active_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, n
                 active.update(wait_since=turn.now(), started=False)
             if row.get("serial_due") == pr and (marked or result["outcome"] == "merged"):
                 del row["serial_due"]
+            if marked:  # at once: a crash must not leave a new mark with the old wait
+                save()
             found = _judged(turn, row, inspected, result, red_renovate=red_renovate)
         if found[1] == "pull_ref_stale":
             LOGGER.warning("automerge: %s#%s CI last got the head %s and not %s", turn.name, pr,

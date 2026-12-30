@@ -125,6 +125,16 @@ def consent(head=A):
     return {"consented": {"1": [head, MAJOR]}}
 
 
+def test_a_crash_after_a_new_mark_keeps_its_wait():
+    read = {"blocking_reason": NARROW_ONLY, "ci_state": "unavailable", "merge_candidate": False}
+    one = follow(read, active={"wait_since": NOW - 9000})
+    assert one.outcome == "marked"
+    assert (one.stored["active"]["wait_since"], one.stored["active"]["started"]) == (NOW, False)
+    # A crash keeps only what was saved. The mark is there and its run is not there yet.
+    two = follow({"blocking_reason": "CI_RUN_MISSING", "ci_state": "no_run", "merge_candidate": True}, active=one.stored["active"])
+    assert (two.outcome, two.calls) == ("waits", ["inspect"])
+
+
 @pytest.mark.parametrize(("read", "options", "outcome", "reason"), [
     ({}, {}, "merged", None),
     ({}, {"ref": BOT}, "merged", None),
@@ -351,7 +361,7 @@ def test_run_turns_reevaluates_a_concurrently_approved_pull_request():
         {"pr": 1, "outcome": "retained", "reason": "PR_REVIEW_CHANGES_REQUESTED"},
         {"pr": 1, "outcome": "retained", "reason": "PR_CANDIDATE_MARKED"},
     ]
-    assert len(saved) == 3 and saved[1]["active"] is None and saved[1]["parked"] == {} and saved[2]["active"]["pr"] == 1
+    assert len(saved) == 4 and saved[1]["active"] is None and saved[1]["parked"] == {} and saved[2]["active"]["pr"] == 1
     assert row["active"]["started"] is False
 
 
