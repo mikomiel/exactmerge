@@ -410,6 +410,7 @@ def test_a_rerun_waits_like_ci_and_ends_when_the_gate_refuses_a_second_one():
     one = follow({**RED, "blocking_reason": "CI_EXAMPLE"}, rerun=STARTED, active={"wait_since": 1, "retained": ["X", 9]})
     assert one.results == [{"pr": 1, "outcome": "retained", "reason": "CI_RERUN_LOST", "run_id": 7, "head_sha": A, "rerun_jobs": [3]}]
     assert (one.active["wait_since"], one.active["started"], one.calls) == (NOW, False, ["inspect", "rerun"])
+    assert (one.stored["active"]["wait_since"], one.stored["active"]["started"]) == (NOW, False)
     assert "retained" not in one.active
     two = follow(RED, active=one.active, rerun={"ok": False, "code": "RERUN_LIMIT_REACHED"})
     assert (two.outcome, two.calls.count("rerun")) == ("ci_failed", 1)
