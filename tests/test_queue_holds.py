@@ -115,6 +115,15 @@ def test_one_that_left_the_queue_changes_nothing(state):
         assert before == made() and calls == [("inspect", 1)]
 
 
+@pytest.mark.parametrize("state", ["closed", "merged"])
+@pytest.mark.parametrize("commits", [{}, {"head_sha": B}, {"base_sha": C}, {"head_sha": "short", "base_sha": C}], ids=str)
+def test_a_held_one_that_left_the_queue_without_its_commits_gets_no_park(state, commits):
+    for labels, before in ((["gate/hold"], row()), (["major"], row(None, [A, MAJOR]))):
+        one, _ = turn({"ok": True, "pr_state": state, **commits})
+        assert apply(one, before, facts(labels)) == (False, [2], set())
+        assert before == row() and one.summary["results"] == []
+
+
 @pytest.mark.parametrize(("parked", "proof", "after", "asked"), [
     (None, True, row(None, [B, MAJOR]), True),
     (park(MAJOR, code=STALE), True, row(None, [B, MAJOR]), True),

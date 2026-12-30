@@ -188,6 +188,8 @@ A failure that belongs to one pull request does not stop the others:
   one is eligible. An explicit request prints no decision then.
 - When the list of pull requests cannot be read, or an entry has no usable head,
   `review --apply` sets every head it knows to `pending` and the run exits 1.
+- On GitHub, a list of open pull requests of more than one page is read twice, and
+  it cannot be read (`github_pull_listing_changed`) when the two reads differ.
 
 | Code | Where | Meaning |
 | --- | --- | --- |

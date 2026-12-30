@@ -478,11 +478,11 @@ def test_both_required_checks_green_is_eligible():
     assert decide(policy=policy, runs=[run(), run("dependency-review")]) == (True, "eligible")
 
 
-def test_the_repository_policy_requires_dependency_review():
+def test_the_repository_policy_requires_its_checks():
     root = Path(__file__).resolve().parents[1]
     data = tomllib.loads((root / ".github/merge-guard.toml").read_text())
     policy = mg.load_policy(data)
-    assert policy.required_checks == ("checks", "dependency-review")
+    assert policy.required_checks == ("checks", "python 3.13", "python 3.15", "dependency-review")
 
 
 def test_the_repository_policy_requires_the_reviewed_head():
