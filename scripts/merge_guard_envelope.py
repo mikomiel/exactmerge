@@ -91,13 +91,13 @@ def _review_row(head: str, verdict: Any, texts: dict[str, Any]) -> tuple[str, st
             state if state in STATES else "-", _reason({}, codes), _next(codes, texts))
 
 
-def advanced(envelope: dict[str, Any]) -> bool:
-    """True only for an applied advance run that updated one pull request."""
+def update_requested(envelope: dict[str, Any]) -> bool:
+    """True only for an applied advance run whose branch update request GitHub accepted."""
     if envelope.get("mode") != "advance" or envelope.get("apply") is not True:
         return False
     result = envelope.get("result")
     return isinstance(result, list) and any(
-        isinstance(item, dict) and item.get("advanced") is True for item in result
+        isinstance(item, dict) and item.get("update_requested") is True for item in result
     )
 
 
@@ -105,8 +105,8 @@ def _advance_row(item: dict[str, Any], texts: dict[str, Any]) -> tuple[str, str,
     number = item.get("number")
     name = f"#{number}" if type(number) is int else "-"
     codes = _codes(item.get("reason"))
-    outcome = "advanced" if item.get("advanced") is True else "not advanced"
-    return name, outcome, _reason(item, codes), "-" if outcome == "advanced" else _next(codes, texts)
+    outcome = "update requested" if item.get("update_requested") is True else "no update requested"
+    return name, outcome, _reason(item, codes), "-" if outcome == "update requested" else _next(codes, texts)
 
 
 def summary(envelope: Any, texts: dict[str, Any]) -> str:
@@ -174,7 +174,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     with output_path.open("a", encoding="utf-8") as handle:
         handle.write(f"merged={'true' if merged(envelope) else 'false'}\n")
-        handle.write(f"advanced={'true' if advanced(envelope) else 'false'}\n")
+        handle.write(f"update_requested={'true' if update_requested(envelope) else 'false'}\n")
     return 0
 
 

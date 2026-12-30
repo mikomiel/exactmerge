@@ -36,6 +36,7 @@ release actions, the classifier and your own code.
 
 | Update to | Policy | Review workflow | Relay | Merge workflow |
 | --- | --- | --- | --- | --- |
+| [0.26.0](#from-0250-to-0260) | - | pin only | - | pin only, but a workflow that reads the output `advanced` must read `update_requested` |
 | [0.25.0](#from-0240-to-0250) | optional: `human_approval_below` (off by default) | pin only | - | pin only |
 | [0.24.0](#from-0230-to-0240) | optional: `[advance]` (off by default) | pin only | - | pin only |
 | [0.23.0](#from-0220-to-0230) | optional: `allow_clean_refresh_shared_ordinary` (off by default); `repository.name` rejects `.` and `..` segments | optional: slower idle schedule (`7 * * * *`) | - | optional: skip scheduled review runs |
@@ -73,6 +74,24 @@ of your CI jobs.
 
 Each item below says who it concerns, how to check and what to change. Coming from an
 older release, read every section from yours to the new one.
+
+### From 0.25.0 to 0.26.0
+
+The gate decides as before.
+
+**The `advance` result says that an update was requested.** GitHub only schedules a branch
+update, so the old names claimed more than the run knows. The output `advanced` is now
+`update_requested`, the row field `advanced` is now `update_requested`, and the reason
+`advanced` is now `advance_update_requested`. The old names are gone. The job summary says
+`update requested` or `no update requested`.
+
+- Who: a workflow that reads the output `advanced` of the action, or a script that reads the
+  field or the reason from the output of `advance`.
+- Check: search your workflows and scripts for `advanced`. A workflow that reads the old
+  output gets an empty value and no error.
+- Change: read `update_requested`, and expect the reason `advance_update_requested`. `true`
+  means that GitHub accepted the request, not that the branch is updated: the next run or a
+  later read proves the new head.
 
 ### From 0.24.0 to 0.25.0
 

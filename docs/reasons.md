@@ -82,7 +82,8 @@ Ordinary `approved_at_head` is not in this table.
 | `advance_ordinary_in_flight` | Decision | An ordinary pull request on the live base tip has non-failing CI in flight | Wait for that pull request to finish |
 | `advance_ordinary_first` | Decision | An eligible ordinary pull request takes priority | Wait for ordinary pull requests first |
 | `advance_sensitive_ready` | Decision | A sensitive pull request on the live base tip is already in flight or green | Wait for that pull request to finish |
-| `advance_one_per_run` | Decision | Another pull request was already updated in this run | Wait for the next advance run |
+| `advance_one_per_run` | Decision | An update of another pull request was already requested in this run | Wait for the next advance run |
+| `advance_update_requested` | Decision | GitHub accepted the request to update the branch; the branch is not proven updated yet | Read the pull request again for the new head |
 
 ## A forge read or write failed
 

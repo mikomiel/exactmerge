@@ -10,9 +10,11 @@ not a patch. Before 1.0.0 a breaking change raises the minor version
 ## The action
 
 `action.yml` takes three inputs, and publishes two outputs: `merged`, which is `true`
-only when an applied `merge` run landed a pull request, and `advanced`, which is `true`
-only when an applied `advance` run requested a branch update. Both are derived from
-the envelope below, so they add no command-line flag:
+only when an applied `merge` run landed a pull request, and `update_requested`, which is
+`true` only when GitHub accepted the branch update that an applied `advance` run
+requested. It does not mean that the branch is updated: the next run or a later read
+proves the new head. Both are derived from the envelope below, so they add no
+command-line flag:
 
 | Input | Required | Default | Meaning |
 | --- | --- | --- | --- |
@@ -125,7 +127,9 @@ Wrong command-line arguments print the usage on stderr and no object, exit 2.
   names what a refusal left open, `issues_unread` records that the forge's list
   could not be read at all (so nothing was evaluated), and the merge is never
   retried for either.
-- `advance` returns a list of `{number, head, eligible, advanced, reason?, mergeability?, error_class?, http_status?}`.
+- `advance` returns a list of `{number, head, eligible, update_requested, reason?, mergeability?, error_class?, http_status?}`.
+  `update_requested: true` means that GitHub accepted the update request, not that the
+  branch is updated. The next run or a later read proves the new head.
 - `batch` returns one object: see [The batch preview](#the-batch-preview).
 - `explain` returns one object: see [Why a pull request does not merge](#why-a-pull-request-does-not-merge).
 - `doctor` returns one object: see [The setup check](#the-setup-check).
@@ -156,8 +160,8 @@ Only the action does this, not the command line.
   issues that the run did not close, or says that it could not read them.
 - `review` gives one row for each head commit, because its `result` has no pull request
   numbers: the state of the status, the reason code and the next action.
-- `advance` gives one row for each pull request: the number, `advanced` or
-  `not advanced`, the reason code and the next action.
+- `advance` gives one row for each pull request: the number, `update requested` or
+  `no update requested`, the reason code and the next action.
 - A run that failed also shows its `error` code. An error that is not a code, and output
   that is not JSON, only point to the log.
 - The table never holds a title, a login, a branch name or the name of a check.
@@ -859,7 +863,8 @@ subsequent read. All fields are optional when the section is omitted:
 | `advance_ordinary_in_flight` | advance decision | Another ordinary pull request on the live base tip has non-failing CI in flight |
 | `advance_ordinary_first` | advance decision | Held behind an eligible ordinary candidate |
 | `advance_sensitive_ready` | advance decision | Held because a sensitive pull request on the live base tip is already in flight or green |
-| `advance_one_per_run` | advance decision | Another candidate was already updated in this run |
+| `advance_one_per_run` | advance decision | An update of another candidate was already requested in this run |
+| `advance_update_requested` | advance decision | GitHub accepted the update request; the next run or a later read proves the new head |
 
 Hold and grace-window rules:
 
