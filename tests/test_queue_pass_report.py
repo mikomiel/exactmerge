@@ -23,6 +23,8 @@ READY = {"ok": True, "pr_state": "open", "head_sha": HEAD, "base_sha": BASE, "ci
          "ci_run_conclusion": "success", "review_state": "approved", "label_history": []}
 WAITING = {**READY, "ci_state": "pending", "ci_run_conclusion": None, "blocking_reason": "CI_RUN_IN_PROGRESS"}
 RULES, TR, HOLD = QueueRules("owner"), TurnRules(EvidenceRules(False)), ("DEPLOY_WAITING",)
+RED = "queue=parked reason=ci_failed owner=author pos=-"
+RED_HELD = f"{RED} run=7 held=deploy_in_progress"
 WAIT = lambda: ("DEPLOY_WAITING", "plan")
 
 
@@ -119,16 +121,28 @@ def test_empty_listing_does_not_set_held(tmp_path):
     assert store.read()["repositories"]["one"]["held"] == "plan-1" and log[1][2][1] == (QUEUE_HELD, None)
 
 
-def test_release_held_texts_retains_lost_write(tmp_path):
+def test_hold_marks_a_red_park_that_names_its_run(tmp_path):
+    parked = {"1": {**_park("ci_failed"), "run": [7, 1]}, "2": _park("ci_failed")}
+    store = _store(tmp_path, ["one"], {"version": 1, "cursor": 0, "repositories": {"one": {"active": None, "parked": parked}}})
+    log, listing = [], {"ok": True, "pull_requests": [1, 2], "head_refs": {}}
+    _hold(_repo("one", log, listing=listing), store, 50)
+    assert log[1][2] == {1: (RED_HELD, HEAD), 2: (RED, HEAD)}
+    assert store.read()["repositories"]["one"]["held"] == "plan-1"
+
+
+@pytest.mark.parametrize(("text", "marker"), [(QUEUE_HELD, {"held": "plan-1"}), (RED_HELD, {})],
+                         ids=["held", "run-hold-without-marker"])
+def test_release_held_texts_retains_lost_write(tmp_path, text, marker):
     state = {"version": 1, "cursor": 0, "repositories": {"one": {
-        "active": None, "parked": {}, "held": "plan-1", "published": {"1": [HEAD, QUEUE_HELD], "2": [HEAD, QUEUE_HELD]}}}}
+        "active": None, "parked": {}, **marker, "published": {"1": [HEAD, text], "2": [HEAD, text]}}}}
     store, seen = _store(tmp_path, ["one"], state), []
     partial = {"ok": True, "published": {"1": [HEAD, "queue=eligible reason=- owner=queue pos=1"], "2": None}}
     qp.run_pass([_repo("one", [], listing={"ok": True, "pull_requests": [1, 2], "head_refs": {}},
                        reads={1: WAITING, 2: WAITING}, status=lambda *_: seen.append(store.read()["repositories"]["one"]) or partial)],
                 store, now=lambda: 50, clock=lambda: 50, guard=lambda: None)
     after = store.read()["repositories"]["one"]
-    assert "held" not in seen[0] and "held" not in after and after["published"]["2"] == [HEAD, QUEUE_HELD]
+    assert len(seen) == 2  # the early release, then the final publish
+    assert "held" not in seen[0] and "held" not in after and after["published"]["2"] == [HEAD, text]
 
 
 def test_cli_pass_file_wires_waiting_reasons_and_hold_id(tmp_path, capsys):

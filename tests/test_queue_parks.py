@@ -97,6 +97,13 @@ def test_what_ends_a_park(reason, changes, ends):
     assert qp.parked_changed(record(reason), answer(**changes)) is ends
 
 
+@pytest.mark.parametrize(("run", "observed"), [
+    ([True, 1], 0), ([7, 1], True), ([0, 1], -1), ([], 6), (None, 6),
+], ids=["parked-bool", "observed-bool", "parked-zero", "empty-list", "missing-list"])
+def test_only_integer_run_ids_show_an_older_run(run, observed):
+    assert not qp.run_regressed({**record("stuck"), "run": run}, answer(ci_run_id=observed))
+
+
 @pytest.mark.parametrize("inspected", [
     {**CLAIM, "ok": False}, {"ok": True, "claim_sha": DIGEST}, {**CLAIM, "claim_error": "PR_CLAIM_MISSING"},
 ], ids=["not-ok", "no-claim-error", "claim-error"])

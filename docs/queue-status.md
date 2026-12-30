@@ -28,6 +28,23 @@ other eligible pull requests get `-` unless a caller passes `eligible_reasons`.
 A consent that was given for another head shows the reason `renovate_consent_stale`. The
 text then ends with `consented=SHA hold=LABEL`.
 
+A `ci_failed` park with a positive integer run ID ends with `run=ID`:
+`queue=parked reason=ci_failed owner=author pos=- run=7`. Without such an ID the text has
+no suffix.
+
+## Deploy hold
+
+A hold changes the text of an unparked pull request, and of a park that the queue owns, to
+`QUEUE_HELD`. A `ci_failed` park with `run=ID` keeps its text and head and gets
+`held=deploy_in_progress` after the run:
+`queue=parked reason=ci_failed owner=author pos=- run=7 held=deploy_in_progress`.
+Each other park of the author or the operator keeps its text.
+
+Both `QUEUE_HELD` and a text with `held=deploy_in_progress` are held texts. A new hold, or one
+with an unproven write, writes them again, also when `published` already has them. An unproven
+write keeps their record, and the first later pass that releases the hold writes the normal
+text over them.
+
 ## Positions
 
 The active pull request is first. Eligible ones follow in the
@@ -64,8 +81,8 @@ rehearsal refuses such a recorded answer, so there it is only a failed call.
 - A refused or failed call changes nothing in the record.
 - A write is unproven when the answer has `None` or nothing for the pull request.
 - An unproven write of one pull request leaves no record, so the next pass writes it again.
-- An unproven write over a `held` text keeps the `held` record. The next pass then knows
+- An unproven write over a held text keeps its record. The next pass then knows
   that the hold can still show.
 
-A caller that shows a hold again does not trust the recorded `held` pairs, because a
+A caller that shows a hold again does not trust the recorded held pairs, because a
 release may be lost.
