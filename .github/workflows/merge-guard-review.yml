@@ -29,7 +29,7 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      - uses: mikomiel/merge-guard@9d474725e7ae5af4f90868de7e9c33be24eaaae9  # v0.22.0: clean-refresh proof and queue rehearsal engine
+      - uses: mikomiel/merge-guard@5ad23712e63e3292550eac4b6e188db3963ab904  # v0.24.0: the first release that reads [advance]
         with:
           mode: review
           token: ${{ github.token }}

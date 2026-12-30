@@ -506,9 +506,10 @@ def test_the_repository_policy_requires_the_reviewed_head():
     policy = mg.load_policy(data)
     assert policy.require_reviewed_head is True
     assert policy.allow_clean_refresh is True
-    # The review workflow must pin an engine that reads the switch: v0.4.0 or later.
+    assert (policy.advance_enabled, policy.advance_include_sensitive) == (True, True)
+    # The review workflow must pin an engine that reads these keys: v0.24.0 or later.
     workflow = (root / ".github/workflows/merge-guard-review.yml").read_text()
-    assert "mikomiel/merge-guard@9d474725e7ae5af4f90868de7e9c33be24eaaae9" in workflow
+    assert "mikomiel/merge-guard@5ad23712e63e3292550eac4b6e188db3963ab904" in workflow
 
 
 def test_the_example_policy_loads():
