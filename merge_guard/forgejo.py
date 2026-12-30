@@ -415,6 +415,10 @@ class Forgejo:
         """Clean refresh is unsupported on Forgejo in this release: fail closed."""
         return False
 
+    def update_branch(self, number: int, expected_head: str) -> None:
+        """Auto-advance is unsupported on Forgejo in this release: fail closed."""
+        raise ApiError("advance_forge_unsupported")
+
     def base_changed_at(self, number: int) -> str | None:
         """From the timeline, which one answer or its pages must prove complete.
 

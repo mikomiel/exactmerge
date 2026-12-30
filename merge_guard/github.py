@@ -519,6 +519,28 @@ class GitHub:
             "state": state, "context": self.policy.gate_context, "description": description[:140],
         })
 
+    def update_branch(self, number: int, expected_head: str) -> None:
+        """Request an asynchronous base-branch update for ``expected_head``.
+
+        ``PUT pulls/{number}/update-branch`` is asynchronous: ``202 Accepted``
+        with a non-empty JSON ``message`` confirms scheduling only, not
+        completion. GitHub's REST API documents ``202`` rather than ``204``,
+        and empty or malformed bodies fail closed.
+        """
+        if (not self.apply or type(number) is not int or number < 1
+                or not mg.valid_sha(expected_head)):
+            raise ApiError("advance_write_refused")
+        try:
+            result = self.request(f"pulls/{number}/update-branch", "PUT",
+                                  {"expected_head_sha": expected_head})
+        except ApiError as exc:
+            if str(exc) == "github_api_failed" and exc.status in (403, 409, 422):
+                raise ApiError("advance_update_refused", exc.status, exc.error_class) from exc
+            raise
+        if (not isinstance(result, dict) or not isinstance(result.get("message"), str)
+                or not result["message"]):
+            raise ApiError("advance_update_unproven")
+
     def merge(self, number: int, sha: str, title: str, message: str) -> None:
         method = self.policy.merge_method
         if (not self.apply or type(number) is not int or not mg.valid_sha(sha)

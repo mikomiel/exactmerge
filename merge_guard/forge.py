@@ -53,11 +53,14 @@ Records:
   ``closing_issues(number)`` which issues the merge closes. The test double the
   engine is tested against implements all three calls.
 
-Writes (``publish``, ``merge``, ``comment``, ``close_issue``) need an adapter
+Writes (``publish``, ``merge``, ``update_branch``, ``comment``, ``close_issue``) need an adapter
 built with ``apply=True``. ``merge`` is the expected-head merge: it merges
 ``sha`` or refuses, and it proves the result, the base branch included, by re-reading
 the pull request. When the forge confirmed the merge and only that read failed, it
 raises ``MergeLanded``.
+``update_branch`` requests an asynchronous branch update for ``expected_head`` and
+returns once the forge accepts the request; it does not prove completion, so callers
+must verify the updated head on a subsequent read.
 ``close_issue`` proves the issue reports ``state: closed`` or refuses.
 """
 
@@ -192,6 +195,14 @@ class Forge(Protocol):
         """Whether ``head`` only merges ``base`` into ``reviewed_head`` since ``reviewed_base``.
 
         Fails closed returning False when the proof cannot be established.
+        """
+        ...
+
+    def update_branch(self, number: int, expected_head: str) -> None:
+        """Request an asynchronous update of a pull request branch from its base branch when head is still ``expected_head``.
+
+        Returns once the forge accepts the request; completion is asynchronous and must be
+        observed on a subsequent read.
         """
         ...
 
