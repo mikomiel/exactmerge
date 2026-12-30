@@ -253,3 +253,99 @@ def test_run_pass_records_io_counts_phases_and_inspected_tiers(tmp_path):
     })
     [s2] = qp.run_pass([qp.PassRepository("one", gate2, RULES, TR, sleep=lambda _: None)], _store(tmp_path / "b", ["one"]), now=lambda: 100, clock=lambda: 100)
     assert s2["inspected_tiers"] == {"1": 2}
+
+
+def _batch_row(members=(1, 2)):
+    record = {"pr": 9, "branch": "mq/main/staging-1", "base": BASE, "head": HEAD, "tree": "f" * 40,
+              "members": [{"pr": pr, "head": f"{pr:040x}", "base": BASE, "claim": "e" * 64, "review": "none"}
+                          for pr in members],
+              "run": [None, None], "wait_since": 10, "rerun_used": False}
+    return {"active": None, "parked": {}, "batch": record}
+
+
+@pytest.mark.parametrize(("head_refs", "with_batch", "releases"), [
+    ({"9": "mq/main/staging-1"}, True, True),
+    (None, True, False),
+    ({"9": ""}, True, False),
+    ({"9": "mq/main/staging-1"}, False, True),
+], ids=["head-refs", "missing-head-refs", "bad-head-refs", "orphan-staging"])
+def test_hold_and_release_exclude_staging_pr(tmp_path, head_refs, with_batch, releases):
+    row = _batch_row() if with_batch else {"active": None, "parked": {}, "batch": None}
+    store = _store(tmp_path, ["one"], {"version": 1, "cursor": 0, "repositories": {"one": row}})
+    listing = {"ok": True, "pull_requests": [1, 2, 3, 9], "main_head_sha": BASE,
+               **({} if head_refs is None else {"head_refs": head_refs})}
+    log = []
+    assert _hold(_repo("one", log, listing=listing), store, 50)[0]["ok"] is True
+    hold_sent = [entry[2] for entry in log if entry[1] == "queue_status"]
+    assert hold_sent == [{1: (QUEUE_HELD, None), 2: (QUEUE_HELD, None), 3: (QUEUE_HELD, None)}]
+    assert "9" not in store.read()["repositories"]["one"]["published"]
+
+    log.clear()
+    reads = {1: WAITING, 2: WAITING, 3: WAITING, 9: WAITING}
+    qp.run_pass([_repo("one", log, listing=listing, reads=reads)], store, now=lambda: 60, clock=lambda: 60, guard=lambda: None)
+    status_calls = [entry[2] for entry in log if entry[1] == "queue_status"]
+    after = store.read()["repositories"]["one"]
+    if not releases:
+        assert status_calls == [] and "9" not in after["published"]
+        return
+    assert len(status_calls) == 2 and all(9 not in sent for sent in status_calls)
+    expected_reason = "batch_waiting" if with_batch else "-"
+    assert status_calls[0] == {
+        1: (f"queue=eligible reason={expected_reason} owner=queue pos=1", None),
+        2: (f"queue=eligible reason={expected_reason} owner=queue pos=2", None),
+        3: ("queue=eligible reason=- owner=queue pos=3", None),
+    }
+    first_after = (f"queue=eligible reason={expected_reason} owner=queue pos=1" if with_batch
+                   else "queue=active reason=waiting_ci owner=queue pos=1")
+    assert status_calls[1] == {
+        1: (first_after, None),
+        2: (f"queue=eligible reason={expected_reason} owner=queue pos=2", None),
+        3: ("queue=eligible reason=- owner=queue pos=3", None),
+    }
+    assert "held" not in after and "9" not in after["published"]
+
+
+def test_batch_waiting_matches_rehearsal_and_clears_after_batch(tmp_path, capsys):
+    listing = {"ok": True, "pull_requests": [1, 2, 9], "head_refs": {"9": "mq/main/staging-1"}, "main_head_sha": BASE}
+    state = {"version": 1, "cursor": 0, "repositories": {"one": _batch_row(members=(1,))}}
+    store = _store(tmp_path / "pass", ["one"], state)
+    log = []
+    qp.run_pass([_repo("one", log, listing=listing, reads={9: WAITING})], store, now=lambda: 50, clock=lambda: 50)
+    pass_sent = [entry[2] for entry in log if entry[1] == "queue_status"][-1]
+
+    reh_dir = tmp_path / "reh"
+    reh_dir.mkdir(mode=0o700)
+    state_file = reh_dir / "queue.json"
+    state_file.write_text(json.dumps(state))
+    state_file.chmod(0o600)
+    (reh_dir / "listing").write_text(json.dumps(listing))
+    (reh_dir / "answers").write_text(json.dumps({"ok": True, "inspect": {"9": WAITING}}))
+    assert qr.main(["--state", str(state_file), "--repository", "one", "--from", "one",
+                    "--operator", "owner", "--executor", "bot", "--now", "50",
+                    "--listing", str(reh_dir / "listing"), "--answers", str(reh_dir / "answers")]) == 0
+    reh_sent = json.loads(capsys.readouterr().out)["operations"][-1]["descriptions"]
+    normalized = {str(pr): [text, head] for pr, (text, head) in pass_sent.items()}
+    assert normalized == reh_sent == {
+        "1": ["queue=eligible reason=batch_waiting owner=queue pos=1", None],
+        "2": ["queue=eligible reason=- owner=queue pos=2", None],
+    }
+
+    # Once the batch clears and another PR takes the active slot, PR 1 returns to reason=-;
+    # when PR 1 leaves the listing it gets queue=done on its recorded head.
+    cleared = store.read()
+    cleared["repositories"]["one"]["batch"] = None
+    cleared["repositories"]["one"]["active"] = {"pr": 3, "head": HEAD, "base": BASE, "run": [None, None], "wait_since": 55}
+    store.path.write_text(json.dumps(cleared))
+    log.clear()
+    l_after = {"ok": True, "pull_requests": [1, 2, 3], "head_refs": {}, "main_head_sha": BASE}
+    qp.run_pass([_repo("one", log, listing=l_after, reads={3: WAITING})], store, now=lambda: 60, clock=lambda: 60)
+    assert [entry[2] for entry in log if entry[1] == "queue_status"][-1] == {
+        1: ("queue=eligible reason=- owner=queue pos=2", None),
+        2: ("queue=eligible reason=- owner=queue pos=3", None),
+        3: ("queue=active reason=waiting_ci owner=queue pos=1", None),
+    }
+    log.clear()
+    l_merged = {"ok": True, "pull_requests": [2, 3], "head_refs": {}, "main_head_sha": BASE}
+    qp.run_pass([_repo("one", log, listing=l_merged, reads={3: WAITING})], store, now=lambda: 70, clock=lambda: 70)
+    assert [entry[2] for entry in log if entry[1] == "queue_status"][-1][1] == (
+        "queue=done reason=- owner=- pos=-", HEAD)

@@ -31,6 +31,11 @@ def descriptions(row: Mapping[str, Any], queued: list[int], active_reason: str,
     """
     active = row["active"]
     active_pr = active["pr"] if active is not None else None
+    batch = row.get("batch")
+    batch_members = (
+        {m["pr"] for m in batch.get("members", ()) if isinstance(m, Mapping) and type(m.get("pr")) is int}
+        if isinstance(batch, Mapping) else set()
+    )
     position = 1 if active_pr is not None else 0
     described: dict[int, tuple[str, str | None]] = {}
     for pr in queued:
@@ -47,7 +52,7 @@ def descriptions(row: Mapping[str, Any], queued: list[int], active_reason: str,
             described[pr] = (text, head)
         else:
             position += 1
-            reason = (eligible_reasons or {}).get(pr, "-")
+            reason = (eligible_reasons or {}).get(pr, "batch_waiting" if pr in batch_members else "-")
             described[pr] = (f"queue=eligible reason={reason} owner=queue pos={position}", None)
     return described
 

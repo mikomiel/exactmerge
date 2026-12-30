@@ -21,7 +21,9 @@ queue=STATE reason=REASON owner=OWNER pos=N
 
 `queue_status.py` has the fixed texts of the last two rows as `QUEUE_HELD` and
 `QUEUE_DONE`. Only a multi-repository pass of the [rehearsal](queue-rehearsal.md#multi-repository-pass)
-with `waiting_reasons` gives `held`; no step gives an eligible reason yet.
+with `waiting_reasons` gives `held`. A member of an open [batch](queue-batch.md) gets
+the eligible reason `batch_waiting` (`queue=eligible reason=batch_waiting owner=queue pos=N`);
+other eligible pull requests get `-` unless a caller passes `eligible_reasons`.
 
 A consent that was given for another head shows the reason `renovate_consent_stale`. The
 text then ends with `consented=SHA hold=LABEL`.
@@ -29,7 +31,10 @@ text then ends with `consented=SHA hold=LABEL`.
 ## Positions
 
 The active pull request is first. Eligible ones follow in the
-[queue order](queue-order.md). A parked one has no position and takes none.
+[queue order](queue-order.md). A parked one has no position and takes none. A staging
+pull request of a batch gets no queue status during normal passes, deploy holds, or hold
+release. Once a batch ends, a member that remains open and unparked returns to `-`; one
+that left the queue gets `done`.
 
 ## Heads
 

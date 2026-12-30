@@ -127,8 +127,12 @@ def _publish_hold(repositories: Sequence[PassRepository], store: QueueStore, hol
                     if not isinstance(pulls, list) or not all(type(n) is int and n > 0 for n in pulls):
                         LOGGER.warning("automerge hold not published: %s PR_LIST_FAILED", repo.name)
                         continue
-                    queued = sorted(set(pulls))
+                    raw_pulls = sorted(set(pulls))
                     row = queue_row(state, repo.name)
+                    staging = set(listing_facts(listed, raw_pulls, repo.queue_rules).staging or ())
+                    if isinstance(batch := row.get("batch"), Mapping) and type(batch.get("pr")) is int:
+                        staging.add(batch["pr"])
+                    queued = [pr for pr in raw_pulls if pr not in staging]
                     described = descriptions(row, queued, "-")
                     held_any = False
                     for pr in queued:
