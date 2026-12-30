@@ -36,6 +36,7 @@ release actions, the classifier and your own code.
 
 | Update to | Policy | Review workflow | Relay | Merge workflow |
 | --- | --- | --- | --- | --- |
+| [0.23.0](#from-0220-to-0230) | optional: `allow_clean_refresh_shared_ordinary` (off by default); `repository.name` rejects `.` and `..` segments | optional: slower idle schedule (`7 * * * *`) | - | optional: skip scheduled review runs |
 | [0.22.0](#from-0210-to-0220) | optional: `allow_clean_refresh` (off by default) | pin only | - | pin only |
 | [0.21.0](#from-0200-to-0210) | - | pin only | - | pin only |
 | [0.20.0](#from-0190-to-0200) | - | pin only | - | pin only |
@@ -70,6 +71,48 @@ of your CI jobs.
 
 Each item below says who it concerns, how to check and what to change. Coming from an
 older release, read every section from yours to the new one.
+
+### From 0.22.0 to 0.23.0
+
+The gate decides as before unless you turn on `allow_clean_refresh_shared_ordinary` or
+have a `.` or `..` segment in `repository.name`.
+
+**New: opt-in `allow_clean_refresh_shared_ordinary` policy switch.** On GitHub with
+`allow_clean_refresh = true`, it allows non-conflicting base edits to shared ordinary
+files when an isolated merge-tree matches every merge commit tree
+([clean refresh](cli.md#clean-refresh), [git proof](git-proof.md)). It defaults to
+`false`. Clean-refresh Git proof results are also reused per immutable SHA tuple
+within one run.
+
+- Who: repositories on GitHub that already enable `allow_clean_refresh = true` and
+  want clean refresh to cover shared ordinary paths.
+- Change: nothing is required. Set `allow_clean_refresh_shared_ordinary = true` in
+  `[review]` only if you want that behavior; `examples/merge-guard.toml` shows the
+  default.
+
+**Validation and resilience fixes:** `repository.name` rejects `.` and `..` segments,
+CI evidence handles `startup_failure`, `doctor` warns on invalid workflow names,
+`gate_context`, and ordinary paths (and escapes text names / rejects C1 controls in
+workflow names), GraphQL errors fail closed, and `release-image` cleans up temporary
+files on exit.
+
+- Who: all consumers; check `repository.name` if it contains dot segments.
+- Change: none unless `repository.name` fails the stricter check.
+
+**Optional workflow example updates:** `examples/review.yml` slows the idle schedule
+from `*/5 * * * *` to `7 * * * *`, and `examples/merge.yml` adds an `if` condition to
+skip scheduled review runs (`github.event_name != 'workflow_run' ||
+github.event.workflow_run.event != 'schedule'`). Pin-only updates keep working.
+
+**New: queue rehearsal updates.** The rehearsal adds conditional short lingering
+(`linger_seconds` and `linger_since`), the optional `batch_isolated` signal before
+`batch_open`, per-pass phase timings, I/O operation/call counts, and `inspected_tiers`,
+`EvidenceAdmission`, zero-clamped `head_wait_s` and `park_wait_s`, a concurrent-approval
+park fix, and fast-fail `_missing_profile` on non-int run ids
+([queue rehearsal](queue-rehearsal.md), [CHANGELOG.md](../CHANGELOG.md)).
+
+- Who: operators testing the queue rehearsal. The gate workflows do not use it yet.
+- Change: none.
 
 ### From 0.21.0 to 0.22.0
 
