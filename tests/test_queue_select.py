@@ -12,7 +12,7 @@ from merge_guard.queue_active import active_row
 from merge_guard.queue_evidence import EvidenceRules
 from merge_guard.queue_order import QueueRules, listing_facts
 from merge_guard.queue_prepare import prepare_row
-from merge_guard.queue_select import elect_row
+from merge_guard.queue_select import elect_row, select_candidate
 from merge_guard.queue_state import QueueStateError, validate
 from merge_guard.queue_turn import RepositoryTurn, TurnRules
 
@@ -28,7 +28,7 @@ PARK = {"reason": "changes_requested", "head": A, "base": B, "run": [7, 1], "rev
 STAGING = "mq/main/staging-1"
 
 
-def run(reads, refs=None, row=None, labels=None, attempt=None, steps=(prepare_row, elect_row)):
+def run(reads, refs=None, row=None, labels=None, attempt=None, steps=(prepare_row, elect_row), drafts=()):
     """Run the steps. ``reads`` has the changes to ``READY`` by number, or an error of the read."""
     calls, saved, marks = [], [], []
 
@@ -48,6 +48,7 @@ def run(reads, refs=None, row=None, labels=None, attempt=None, steps=(prepare_ro
     gate.inspect, gate.review_attempt = inspect, attempt and review_attempt
     gate.mark_candidate = lambda _, pr, candidate: marks.append((pr, candidate)) or {"ok": True}
     listed = {"head_refs": {str(n): "task/x" for n in reads} | (refs or {})} if refs != {} else {}
+    listed["drafts"] = list(drafts)
     if labels:
         listed["labels"] = {str(n): labels.get(n, []) for n in reads}
         listed["queue_label_events"] = {str(n): {"queue/high": {"actor": "owner", "added": True}} for n in reads}
@@ -150,9 +151,9 @@ def test_a_parked_one(park, read, pr, calls):
     assert (one.pr, one.calls, one.row["parked"]) == (pr, calls, {} if pr else {"1": park})
 
 
-@pytest.mark.parametrize("state", ["draft", "closed", "merged"])
-def test_a_parked_one_that_left_loses_its_park_and_place(state):
-    one = run({1: {"head_sha": B, "pr_state": state}}, row={"parked": {"1": PARK}})
+@pytest.mark.parametrize(("state", "drafts"), [("draft", ()), ("draft", (1,)), ("closed", ()), ("merged", ())])
+def test_a_parked_one_that_left_loses_its_park_and_place(state, drafts):
+    one = run({1: {"head_sha": B, "pr_state": state}}, row={"parked": {"1": PARK}}, drafts=drafts)
     assert (one.pr, one.calls, one.row["parked"], one.turn.queued) == (None, [1], {}, [])
 
 
@@ -163,6 +164,21 @@ def test_a_draft_does_not_end_a_park_that_did_not_change(reason):
     assert (one.pr, one.calls, one.row["parked"], one.turn.queued) == (None, [1], {"1": park}, [1])
 
 
+def test_a_draft_of_the_listing_leaves_the_queue_with_no_read():
+    one = run({1: DRAFT, 2: {}}, drafts=[1])
+    assert (one.calls, one.turn.queued, one.numbers) == ([2], [2], [2])
+
+
+def test_an_active_draft_of_the_listing_is_read_and_loses_its_turn_and_mark():
+    def keep(*args, **options):
+        select_candidate(*args, **options, kept_pr=1)
+
+    active = {"pr": 1, "head": A, "base": B, "run": [7, 1], "wait_since": 1, "started": True}
+    one = run({1: {"pr_state": "draft", "merge_candidate": True}}, row={"active": active}, drafts=[1],
+              steps=(prepare_row, keep))
+    assert (one.calls, one.pr, one.marks, one.turn.queued) == ([1], None, [(1, False)], [])
+
+
 def test_a_stop_code_ends_the_scan_with_no_election():
     one = run({1: NEW, 2: OperationRefused("INTERNAL_ERROR"), 3: {}}, steps=[elect_row])
     assert (one.stopped, one.pr, one.calls, one.saved) == (True, None, [1, 2], 0)
@@ -170,6 +186,7 @@ def test_a_stop_code_ends_the_scan_with_no_election():
 
 BOTS = {str(n): "renovate/x" for n in range(1, 8)}
 CLOSED, HIGH = {"pr_state": "closed"}, ["queue/high"]
+DRAFT, UNREAD = {"pr_state": "draft"}, OperationRefused("EXAMPLE")
 
 
 @pytest.mark.parametrize(("reads", "options", "pr", "calls"), [
@@ -185,8 +202,19 @@ CLOSED, HIGH = {"pr_state": "closed"}, ["queue/high"]
     ({**dict.fromkeys(range(1, 6), CLOSED), 6: {}, 7: {}},
      {"refs": BOTS | {"7": "task/x"}, "labels": dict.fromkeys(range(1, 6), HIGH),
       "row": {"agent_streak": 3}}, 6, [1, 2, 3, 4, 5, 6]),
+    ({**dict.fromkeys(range(1, 11), DRAFT), 11: {}}, {"drafts": range(1, 11)}, 11, [11]),
+    ({**dict.fromkeys(range(1, 6), NEW), 6: {}, 7: DRAFT},
+     {"refs": BOTS | {"7": "task/x"}, "row": {"agent_streak": 3}, "drafts": [7]}, 6, [1, 2, 3, 4, 5, 6]),
+    ({**dict.fromkeys(range(1, 11), UNREAD), 11: {}}, {}, 11, list(range(1, 12))),
+    ({**dict.fromkeys(range(1, 6), UNREAD), 6: {}, 7: NEW},
+     {"refs": BOTS | {"7": "task/x"}, "row": {"agent_streak": 3}}, 6, [1, 2, 3, 4, 5, 6]),
+    ({**dict.fromkeys(range(1, 20), UNREAD), 20: {}}, {}, 20, list(range(1, 21))),
+    ({**dict.fromkeys(range(1, 21), UNREAD), 21: {}}, {}, None, list(range(1, 21))),
+    ({n: {} for n in range(1, 32)}, {"row": {"parked": {str(n): PARK for n in range(1, 31)}}},
+     31, list(range(1, 32))),
 ], ids=["high-first", "ready-first", "refresh-first", "renovate-last", "renovate-slot", "renovate-cap", "read-limit",
-        "low-slot", "cap-per-priority"])
+        "low-slot", "cap-per-priority", "drafts-not-read", "draft-not-waiting-for-cap", "failed-not-counted",
+        "failed-not-in-cap", "below-read-bound", "read-bound", "parked-not-in-bound"])
 def test_the_order(reads, options, pr, calls):
     one = run(reads, **options)
     assert (one.pr, one.calls, one.saved) == (pr, calls, 2)

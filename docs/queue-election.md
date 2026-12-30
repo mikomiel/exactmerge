@@ -15,7 +15,14 @@ in `refresh_first` counts: a refresh of the branch comes before its review.
 
 It reads the pull requests in the [order of the queue](queue-order.md#slots), and at most 10
 without a park. At most 5 of these in one priority are from Renovate, while others without a
-park wait in that priority. The scan ends before a lower priority when it has a candidate. After the gate
+park, that are not drafts in the listing, wait in that priority. A failed read does not count in
+these numbers. But one election reads at most 20 without a park in all, also with the failed
+ones; so 20 failed reads at the front hold back the pull requests behind them.
+
+A draft of the [listing](queue-order.md#the-listing) that has no park and is not active is not
+read and does not count: when the scan comes to it, it leaves the queue.
+
+The scan ends before a lower priority when it has a candidate. After the gate
 [refused a batch](queue-batch.md#the-open), or for a [turn alone](queue-batch.md#the-turn-alone) or a failed
 [group](queue-batch.md#the-groups-of-a-failed-batch), one pull request can have the priority high for this election only.
 
