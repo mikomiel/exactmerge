@@ -47,6 +47,10 @@ GITHUB_ACTIONS_USER_ID = 41898282
 REVIEW_ASSOCIATION_TOLERANCE_SECONDS = 300
 
 
+#: The levels of `human_approval_below`, lowest first.
+PERMISSION_LEVELS = ("write", "maintain", "admin")
+
+
 class Unusable(ValueError):
     """A complete policy decision cannot be established from these inputs."""
 
@@ -103,6 +107,7 @@ class Policy:
     advance_enabled: bool = False
     advance_workflow: str = "merge-guard-advance.yml"
     advance_include_sensitive: bool = False
+    human_approval_below: str | None = None
 
 
 #: Every field the schema accepts. An unknown field is a refusal, not a warning:
@@ -115,6 +120,7 @@ KNOWN_FIELDS: dict[str, frozenset[str]] = {
         "gate_context", "review_workflow", "merge_workflow", "carry_unchanged_diff",
         "require_reviewed_head", "request_sender_id", "require_app_approval",
         "allow_clean_refresh", "allow_clean_refresh_shared_ordinary",
+        "human_approval_below",
     }),
     "paths": frozenset({"ordinary", "dependency_update_exemption"}),
     "advance": frozenset({"enabled", "workflow", "include_sensitive"}),
@@ -197,6 +203,11 @@ def load_policy(data: Any) -> Policy:
         raise Unusable("policy_allow_clean_refresh_shared_ordinary_invalid")
     if allow_clean_refresh_shared_ordinary and not allow_clean_refresh:
         raise Unusable("policy_shared_ordinary_requires_clean_refresh")
+    human_approval_below = review.get("human_approval_below")
+    if "human_approval_below" in review and human_approval_below not in PERMISSION_LEVELS:
+        raise Unusable("policy_human_approval_below_invalid")
+    if human_approval_below and not reviewed_head:
+        raise Unusable("policy_human_approval_requires_reviewed_head")
     if type(advance_enabled) is not bool:
         raise Unusable("policy_advance_enabled_invalid")
     if (not isinstance(advance_workflow, str)
@@ -232,7 +243,8 @@ def load_policy(data: Any) -> Policy:
                   tuple(checks), gate, tuple(ordinary), exemption,
                   review_workflow, merge_workflow, carry, forge, reviewed_head, sender, app_only,
                   merge_method, allow_clean_refresh, allow_clean_refresh_shared_ordinary,
-                  advance_enabled, advance_workflow, advance_include_sensitive)
+                  advance_enabled, advance_workflow, advance_include_sensitive,
+                  human_approval_below)
 
 
 def require_forge(policy: Policy, named: str | None = None) -> Policy:
@@ -257,6 +269,8 @@ def require_forge(policy: Policy, named: str | None = None) -> Policy:
         raise Unusable("policy_clean_refresh_forge_unsupported")
     if policy.advance_enabled and forge == "forgejo":
         raise Unusable("policy_advance_forge_unsupported")
+    if policy.human_approval_below and forge == "forgejo":
+        raise Unusable("policy_human_approval_forge_unsupported")
     if policy.require_reviewed_head and forge == "forgejo":
         raise Unusable("policy_reviewed_head_forge_unsupported")
     # A merge commit on GitHub needs the reviewed-head rule, so it waits for the forge too.
@@ -595,6 +609,35 @@ def review_verdict(reviews: Any, head: str, author: str, maintainers: Any, polic
     return "pending", "current_head_approval_required"
 
 
+def _outside_code(pr: dict[str, Any], policy: Policy) -> str | None:
+    """What an approved pull request still lacks under ``human_approval_below``, or None.
+
+    ``final_approvers`` is None when the author is not outside. Otherwise it holds the
+    ids of the people who may approve last. Each approval must count by itself, and
+    the one of a person must be strictly later than the one of the configured reviewer.
+    """
+    if "final_approvers" not in pr:
+        raise Unusable("invalid_pull_snapshot")
+    if pr["final_approvers"] is None:
+        return None
+    # `require_app_approval` limits the ordinary verdict, not this second approval.
+    policy = replace(policy, require_app_approval=False)
+    head, author = pr["head"]["sha"], pr["user"]["login"]
+
+    def approved_at(people: set[int]) -> list[datetime]:
+        return [_timestamp(item["submitted_at"], "invalid_review_submitted_at")
+                for item in approvals_at_head(pr["reviews"], head, author, people, policy)
+                if review_verdict([item], head, author, people, policy, pr["head_committed_at"],
+                                  pr["base_changed_at"])[0] == "success"]
+
+    agent = approved_at(set())
+    if not agent:
+        return "outside_agent_approval_required"
+    if not any(at > agent[0] for at in approved_at(set(pr["final_approvers"]))):
+        return "outside_human_approval_required"
+    return None
+
+
 def pull_scope(pr: Any, policy: Policy) -> bool:
     if not isinstance(pr, dict):
         return False
@@ -620,7 +663,8 @@ def review_plan(prs: Any, policy: Policy) -> dict[str, tuple[str, str]]:
 
     Each snapshot entry must carry ``head_committed_at``: the runner reads it
     from the head commit itself, and an entry without it is unusable rather
-    than approved. So is one without ``base_changed_at`` (None: no change).
+    than approved. So is one without ``base_changed_at`` (None: no change), and,
+    under ``human_approval_below``, an approved one without ``final_approvers``.
     """
     if not isinstance(prs, list):
         raise Unusable("invalid_pull_snapshot")
@@ -636,6 +680,8 @@ def review_plan(prs: Any, policy: Policy) -> dict[str, tuple[str, str]]:
             policy, pr.get("head_committed_at"), pr["base_changed_at"])
         if pr["draft"]:
             state, reason = "pending", "pull_request_is_draft"
+        if state == "success" and policy.human_approval_below and (code := _outside_code(pr, policy)):
+            state, reason = "pending", code
         if head not in result or SEVERITY[state] > SEVERITY[result[head][0]]:
             result[head] = (state, reason)
     return result

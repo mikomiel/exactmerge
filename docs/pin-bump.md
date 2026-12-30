@@ -36,6 +36,7 @@ release actions, the classifier and your own code.
 
 | Update to | Policy | Review workflow | Relay | Merge workflow |
 | --- | --- | --- | --- | --- |
+| [0.25.0](#from-0240-to-0250) | optional: `human_approval_below` (off by default) | pin only | - | pin only |
 | [0.24.0](#from-0230-to-0240) | optional: `[advance]` (off by default) | pin only | - | pin only |
 | [0.23.0](#from-0220-to-0230) | optional: `allow_clean_refresh_shared_ordinary` (off by default); `repository.name` rejects `.` and `..` segments | optional: slower idle schedule (`7 * * * *`) | - | optional: skip scheduled review runs |
 | [0.22.0](#from-0210-to-0220) | optional: `allow_clean_refresh` (off by default) | pin only | - | pin only |
@@ -72,6 +73,20 @@ of your CI jobs.
 
 Each item below says who it concerns, how to check and what to change. Coming from an
 older release, read every section from yours to the new one.
+
+### From 0.24.0 to 0.25.0
+
+The gate decides as before unless you set `human_approval_below`.
+
+**New: opt-in `human_approval_below` policy key.** On GitHub with
+`require_reviewed_head = true`, a pull request from an author below the level needs the
+approval of the configured reviewer and then one of a person
+([outside authors](cli.md#outside-authors)).
+
+- Who: a repository that takes pull requests from authors without write access.
+- Change: nothing is required. To use it, pin this release in every workflow first, then set
+  `human_approval_below = "write"` in `[review]`. The configured reviewer must be able to
+  review a pull request from a fork.
 
 ### From 0.23.0 to 0.24.0
 
@@ -591,6 +606,8 @@ release. An older release refuses the whole policy with `policy_unknown_field`, 
 for a key that it does not know, also with the value `false`. A policy with the new
 `ordinary` forms can stay for each.
 
+- **0.24.0 or older:** remove `human_approval_below`. One approval is then enough again for
+  a pull request from outside.
 - **0.23.0 or older:** remove the whole `[advance]` section, also with `enabled = false`.
 - **0.22.0 or older:** remove `allow_clean_refresh_shared_ordinary`, also with the value
   `false`.

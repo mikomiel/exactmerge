@@ -155,6 +155,14 @@ must have succeeded in the repository in the past seven days. In that case:
 2. Open the test pull request of step 5 and let the reviewer approve it.
 3. When `review` is green, add it as a required check with GitHub Actions as its source.
 
+In a public repository, also hold the workflow runs of outside contributors: in **Settings >
+Actions > General**, under "Approval for running fork pull request workflows from
+contributors", choose "Require approval for all external contributors". The default holds
+only first-time contributors. With this setting GitHub also holds the review relay run that
+an approval of such a pull request starts, so `review` follows at the next scheduled review run, or
+earlier when a maintainer approves that workflow run. To also ask a person for the last
+approval of such a pull request, set [`human_approval_below`](cli.md#outside-authors).
+
 To undo this step, or when the gate itself is broken, see
 [How to undo](#how-to-undo).
 
@@ -277,7 +285,8 @@ before merging" with at least one approval, and dismiss stale approvals.
 
 3. To remove the gate for good, delete these four files in one pull request:
    `.github/workflows/merge-guard-merge.yml`, `.github/workflows/merge-guard-review.yml`,
-   `.github/workflows/review-relay.yml` and `.github/merge-guard.toml`.
+   `.github/workflows/review-relay.yml` and `.github/merge-guard.toml`. If you use serial
+   auto-advance, delete `.github/workflows/merge-guard-advance.yml` too.
 
 [Switch the gate off](pin-bump.md#switch-the-gate-off) covers rulesets, other file names
 and how to switch the gate on again.

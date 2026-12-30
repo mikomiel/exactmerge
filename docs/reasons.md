@@ -36,6 +36,8 @@ Ordinary `approved_at_head` is not in this table.
 | `approval_before_base_change` | Status `pending` | The base branch of the pull request changed after the approval, so the approval was for another diff | Review the diff against the new base, then submit a new approval. See [what an approval proves](trusted-relay.md#what-an-approval-proves) |
 | `pull_request_is_draft` | Status `pending` | The pull request is a draft | Mark it ready for review |
 | `reviewed_head_missing`, `reviewed_head_malformed`, `reviewed_head_mismatch`, `reviewed_head_edited` | Status `pending` | `require_reviewed_head` is on, and the approval at this head does not attest it | Submit a new approval that ends with `Reviewed-Head: <head SHA>`. See [troubleshooting](troubleshooting.md#the-gate-says-pending-with-a-reviewed_head_-reason) |
+| `outside_agent_approval_required` | Status `pending` | `human_approval_below` is on, the author is outside, and no approval of the configured reviewer counts for this head | Get the approval of the configured reviewer for this head. Then a person approves again. See [outside authors](cli.md#outside-authors) |
+| `outside_human_approval_required` | Status `pending` | `human_approval_below` is on, the author is outside, and no person with that permission approved this head after the configured reviewer | A maintainer reviews this head, then approves it with `gh pr review N --approve --body "Reviewed-Head: <sha>"`. See [outside authors](cli.md#outside-authors) |
 | `required_check_missing: <name>` | Status `pending` | The head is approved, but the required check has no run from GitHub Actions | Check that the name is the job name. Then close and reopen the pull request. See [troubleshooting](troubleshooting.md#the-pull-request-is-blocked-and-a-required-check-never-ran) |
 | `required_check_unknown: <code>` | Status `pending` | The check runs of this head could not be read | Look up the code after the colon, then run the workflow again |
 | `review_snapshot_refs_changed` | Status `pending` | The head, base or state of a pull request changed during the run | None. The next run decides |
@@ -166,6 +168,9 @@ cannot be read or is not TOML gives the error text in place of the codes
 | `policy_clean_refresh_requires_reviewed_head` | `allow_clean_refresh` is on without `require_reviewed_head = true` | Set `require_reviewed_head = true` (with `carry_unchanged_diff = false`) |
 | `policy_clean_refresh_forge_unsupported` | `allow_clean_refresh` is on for Forgejo | Turn it off for that policy |
 | `policy_shared_ordinary_requires_clean_refresh` | `allow_clean_refresh_shared_ordinary` is on without `allow_clean_refresh = true` | Set `allow_clean_refresh = true` |
+| `policy_human_approval_below_invalid` | `human_approval_below` is not `"write"`, `"maintain"` or `"admin"` | Correct the value, or remove the key to turn the rule off |
+| `policy_human_approval_requires_reviewed_head` | `human_approval_below` is set without `require_reviewed_head = true` | Set `require_reviewed_head = true` (with `carry_unchanged_diff = false`) |
+| `policy_human_approval_forge_unsupported` | `human_approval_below` is set for Forgejo | Remove it from that policy |
 | `policy_advance_enabled_invalid`, `policy_advance_include_sensitive_invalid` | An `[advance]` switch is not `true` or `false` | Write a TOML boolean |
 | `policy_advance_workflow_invalid` | `advance.workflow` is not a bare `.yml`/`.yaml` file name without `..` | Use a file name like `merge-guard-advance.yml` |
 | `policy_advance_requires_enabled` | `advance.include_sensitive` is on without `advance.enabled = true` | Set `enabled = true` in `[advance]` |

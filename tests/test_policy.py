@@ -237,6 +237,21 @@ def test_app_approval_requires_a_github_bot(repository, identity):
         make_policy(repository=repository, review={"require_app_approval": True, **identity})
 
 
+def test_human_approval_below_is_a_level_that_needs_the_reviewed_head_and_github():
+    strict = {"require_reviewed_head": True}
+    assert make_policy(review=strict).human_approval_below is None
+    for level in mg.PERMISSION_LEVELS:
+        policy = make_policy(review={**strict, "human_approval_below": level})
+        assert mg.require_forge(policy, "github").human_approval_below == level
+        with pytest.raises(mg.Unusable, match="policy_human_approval_forge_unsupported"):
+            mg.require_forge(policy, "forgejo")
+        with pytest.raises(mg.Unusable, match="policy_human_approval_requires_reviewed_head"):
+            make_policy(review={"human_approval_below": level})
+    for value in (None, True, False, "", "read", "Write", ["write"]):
+        with pytest.raises(mg.Unusable, match="policy_human_approval_below_invalid"):
+            make_policy(review={**strict, "human_approval_below": value})
+
+
 def test_app_only_preserves_the_latest_human_veto_and_validates_reviews():
     policy = make_policy(repository={"forge": "github"}, review={"require_app_approval": True})
     human = review("APPROVED", login="owner", kind="User", user_id=99, rid=4)

@@ -78,7 +78,7 @@ python3 scripts/merge_guard.py doctor [--text] [--policy PATH] [--forge github]
 | --- | --- |
 | 0 | The run completed. **It does not mean the verdict was positive.** The verdict is carried by the JSON `result` and by the forge status; a gate must never be built on the step's exit code alone |
 | 1 | An operation failed after the inputs were accepted (forge API error, [an unreadable pull request](#a-pull-request-that-cannot-be-read), unproven postcondition, a review edit state that cannot be read: `review_edit_state_unusable`) |
-| 2 | The inputs are unusable (unreadable or invalid policy, no forge named, the reviewed-head rule on Forgejo: `policy_reviewed_head_forge_unsupported`, clean refresh on Forgejo: `policy_clean_refresh_forge_unsupported`, serial auto-advance on Forgejo: `policy_advance_forge_unsupported`, no usable Forgejo URL or token, or a write to Forgejo), or a write was attempted outside a trusted workflow context |
+| 2 | The inputs are unusable (unreadable or invalid policy, no forge named, the reviewed-head rule on Forgejo: `policy_reviewed_head_forge_unsupported`, clean refresh on Forgejo: `policy_clean_refresh_forge_unsupported`, serial auto-advance on Forgejo: `policy_advance_forge_unsupported`, the outside-author rule on Forgejo: `policy_human_approval_forge_unsupported`, no usable Forgejo URL or token, or a write to Forgejo), or a write was attempted outside a trusted workflow context |
 
 ## Output
 
@@ -538,6 +538,7 @@ warning: a typo would otherwise silently change which rule runs.
 | | `require_reviewed_head` | Off by default. When enabled each counted approval needs an unedited body ending in `Reviewed-Head: <head>`. Refuses `carry_unchanged_diff = true`. See [The reviewed head](#the-reviewed-head). |
 | | `allow_clean_refresh` | Off by default. When enabled on GitHub with `require_reviewed_head = true`, allows an earlier unedited approval from the configured reviewer to count when git proves the new head only merges the base branch. See [Clean refresh](#clean-refresh). |
 | | `allow_clean_refresh_shared_ordinary` | Off by default. Requires `allow_clean_refresh = true`. Also allows non-conflicting base edits to shared ordinary files when isolated `merge-tree` matches every merge commit tree. See [Clean refresh](#clean-refresh). |
+| | `human_approval_below` | Omit for off. `"write"`, `"maintain"` or `"admin"`: a pull request whose author is below that permission also needs a later approval of a person at or above it. GitHub only, with `require_reviewed_head = true`. See [Outside authors](#outside-authors). |
 | `[paths]` | `ordinary` | Allowlist of paths an authorised merge may touch; anything else is human-only |
 | | `dependency_update_exemption` | Whether a dependency update is ordinary, off by default |
 | `[advance]` | `enabled` | Off by default. On GitHub, enables serial base-branch auto-advance; refused on Forgejo. See [Serial auto-advance](#serial-auto-advance). |
@@ -716,6 +717,57 @@ not a patch. A release that does not know the field refuses it with
 that check ignores it, so the protection would not run. Add the field to a policy
 file in the same change as the pin of a release that knows it, and let the
 reviewers write the line before you turn the switch on.
+
+## Outside authors
+
+With `[review] human_approval_below`, the approval of the configured reviewer is not enough
+for a pull request from outside. First the configured reviewer approves the head, then a
+person whose permission is at or above the level approves the same head. Both approvals must
+count under [the reviewed head](#the-reviewed-head), and the second must be submitted
+strictly later: the same second is not later. When the reviewer approves again, or the head
+changes, the person approves again. A person approves with:
+
+```sh
+gh pr review N --approve --body "Reviewed-Head: <sha>"
+```
+
+| Value | Outside, by the permission of the author | Who gives the last approval |
+| --- | --- | --- |
+| `"write"` | none, read, triage | write, maintain, admin |
+| `"maintain"` | also write | maintain, admin |
+| `"admin"` | also maintain | admin |
+
+These are not outside:
+
+- a person that the API verifies at or above the level, with the head in this repository or
+  in a fork that this person owns;
+- a bot, with the head in this repository.
+
+Every other pull request is outside, also when the fork is deleted or the API does not
+confirm the permission of the author. Earlier merged pull requests, labels and
+`author_association` give no trust. A custom role counts as the `permission` that GitHub
+reports for it, so one based on maintain counts as write.
+
+- [Clean refresh](#clean-refresh) does not apply to an outside pull request.
+- With `require_app_approval`, the approval of a person counts for this rule only.
+- The gate still never merges a pull request from a fork: a person merges it.
+- An author at or above the level who uses the fork of another person is outside, and cannot
+  approve their own pull request. Use a branch of this repository.
+
+**Limits.** The rule proves that an account with the permission approved, not that a person
+used it. It looks at the author of the pull request, not at who wrote each commit. A level
+above `"write"` is a team process, not a security boundary: a user with write can change the
+branch of another author. A merge run judges the approval of the person once, at its start,
+and does not see when that approval is dismissed or edited later in the run. To stop a merge
+at that moment, request changes.
+
+| Code | Where | Meaning |
+| --- | --- | --- |
+| `outside_agent_approval_required` | `pending` reason | No approval of the configured reviewer counts for this head |
+| `outside_human_approval_required` | `pending` reason | No approval of a person at or above the level counts and is later than the one of the configured reviewer |
+| `policy_human_approval_below_invalid` | unusable input, exit 2 | The value is not one of the three levels |
+| `policy_human_approval_requires_reviewed_head` | unusable input, exit 2 | The key is set without `require_reviewed_head = true` |
+| `policy_human_approval_forge_unsupported` | unusable input, exit 2 | The key is set and the forge is `forgejo` |
 
 ## Clean refresh
 

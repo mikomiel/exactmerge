@@ -134,6 +134,15 @@ def test_shared_head_behind_refresh_toctou_refusal_and_cli(tmp_path: Path, monke
     assert cli.main(["advance", "--apply", "--policy", str(cfg)]) == cli.EXIT_UNUSABLE and json.loads(capsys.readouterr().out)["error"] == "write_refused_outside_trusted_workflow"
 
 
+@pytest.mark.parametrize(("kind", "reason"), [("Bot", "advanced"), ("User", "current_head_approval_required")])
+def test_an_outside_pull_request_is_not_advanced_on_an_old_approval(kind, reason):
+    body = f"<!-- github-review:{_sha(8)} -->\n<!-- github-review-base:{_sha(7)} -->\nReviewed-Head: {_sha(8)}"
+    pr = {**_pr(1, _sha(9), reviews=[_rev(_sha(8), body=body)]), "user": {"login": "author", "id": 1, "type": kind}}
+    # The fake answers "write" for the author.
+    rule = replace(_pol(), human_approval_below="maintain")
+    assert _rs(engine.run_advance(FakeForge([pr]), rule, True)) == {1: reason}
+
+
 def test_review_6561037694_regressions(monkeypatch: pytest.MonkeyPatch):
     # (a) pending additional status holds; failed additional status + pending required check does not.
     pend_st = _pr(1, _sha(1), base=LIVE_TIP, state="blocked", statuses=[_st("pending", ctx="ext")])

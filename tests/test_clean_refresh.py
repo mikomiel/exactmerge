@@ -272,6 +272,22 @@ def test_clean_refresh_approves_in_review_and_merges(tmp_path):
     assert explanation["reason"] == "eligible"
 
 
+@pytest.mark.parametrize(("kind", "reason"), [
+    ("Bot", "approved_clean_refresh"), ("User", "current_head_approval_required")])
+def test_an_outside_pull_request_gets_no_clean_refresh(tmp_path, kind, reason):
+    data = _make_clean_refresh_repo(tmp_path)
+    fake = _build_fake(data)
+    # The permission answer is about another user id, so the person is outside.
+    fake.prs[0]["user"] = {"login": "author", "id": 5, "type": kind}
+    rule = replace(_policy(), human_approval_below="write")
+    assert engine.run_review(fake, rule, apply=True, event_head=None)["heads"][data["head"]][1] == reason
+    assert bool(fake.proof_calls) == (kind == "Bot")
+    merged = engine.run_merge(fake, rule, apply=True)[0]
+    assert merged["reason"] == engine.run_explain(fake, rule, 1)["reason"] == (
+        "eligible" if kind == "Bot" else reason)
+    assert bool(fake.merged) == (kind == "Bot")
+
+
 def test_clean_refresh_off_keeps_current_head_approval_required(tmp_path):
     data = _make_clean_refresh_repo(tmp_path)
     fake = _build_fake(data)

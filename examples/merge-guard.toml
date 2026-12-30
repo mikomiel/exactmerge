@@ -46,6 +46,10 @@ allow_clean_refresh = false
 # allow_clean_refresh = true. Also allows non-conflicting base edits to shared
 # ordinary files when an isolated merge-tree matches every merge commit tree.
 allow_clean_refresh_shared_ordinary = false
+# Optional: a pull request whose author has less than this permission ("write", "maintain"
+# or "admin") also needs a later approval of a person who has it. It needs GitHub and
+# require_reviewed_head = true: see "Outside authors" in docs/cli.md.
+# human_approval_below = "write"
 
 [paths]
 # An allowlist. Anything not matched is human-only.

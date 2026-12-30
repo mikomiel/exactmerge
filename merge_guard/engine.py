@@ -20,7 +20,7 @@ import os
 import time
 from collections import Counter
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from itertools import combinations
 from typing import Any
@@ -45,8 +45,17 @@ def _forge_name(api: Forge) -> str:
     return getattr(api, "name", "github")
 
 
-def maintainer_ids(api: Forge, reviews: Any, author: str) -> set[int]:
+def _reaches(permission: dict[str, Any], level: str) -> bool:
+    """Whether the answer gives ``level`` or more. A custom role counts as its legacy permission."""
+    role = permission.get("role_name")
+    held = role if role in mg.PERMISSION_LEVELS else permission["permission"]
+    return held in mg.PERMISSION_LEVELS[mg.PERMISSION_LEVELS.index(level):]
+
+
+def maintainer_ids(api: Forge, reviews: Any, author: str, level: str | None = None) -> set[int]:
     """Numeric ids the API confirms have write, maintain or admin permission.
+
+    With ``level``, only those at or above it.
 
     Reviews are pre-filtered before the API call: human identity, not the
     author, a decisive state and a login usable as an API path segment. The
@@ -87,9 +96,35 @@ def maintainer_ids(api: Forge, reviews: Any, author: str) -> set[int]:
         if (not isinstance(named, dict) or named.get("id") != user["id"]
                 or not isinstance(permission.get("permission"), str)):
             raise ApiError("maintainer_permission_unproven")
-        if permission["permission"] in granted:
+        if permission["permission"] in granted and (level is None or _reaches(permission, level)):
             ids.add(user["id"])
     return ids
+
+
+def _outside(api: Forge, pr: dict[str, Any], policy: mg.Policy) -> bool:
+    """Whether ``human_approval_below`` asks a person to approve this pull request last.
+
+    Only a push to the repository itself, which needs write, exempts a bot. A person needs
+    the level, and a head in the repository or in a fork of their own. An answer that does
+    not prove the level means outside. Any other failed read is a failure, as for a reviewer.
+    """
+    user, repo = pr["user"], pr["head"].get("repo")
+    if mg.head_in_repository(pr, policy):
+        if user.get("type") == "Bot":
+            return False
+    else:
+        owner = repo.get("owner") if isinstance(repo, dict) else None
+        if not isinstance(owner, dict) or owner.get("id") != user.get("id"):
+            return True
+    try:
+        # The author, checked like a reviewer: a person, by numeric id.
+        return not maintainer_ids(api, [{"user": user, "state": "APPROVED"}], "",
+                                  policy.human_approval_below)
+    except ApiError as exc:
+        if exc.status == 404 or str(exc) in {"maintainer_identity_unusable",
+                                             "maintainer_permission_unproven"}:
+            return True
+        raise
 
 
 def with_edit_state(api: Forge, pr: dict[str, Any], reviews: list[Any],
@@ -110,6 +145,9 @@ def with_edit_state(api: Forge, pr: dict[str, Any], reviews: list[Any],
     """
     if not policy.require_reviewed_head:
         return reviews
+    if policy.human_approval_below:
+        # The approval of a person can be needed as well, also with `require_app_approval`.
+        policy = replace(policy, require_app_approval=False)
     counted = {item["id"] for item in mg.approvals_at_head(
         reviews, pr["head"]["sha"], pr["user"]["login"], maintainers, policy)}
     states = api.review_edit_state(pr["number"]) if counted else {}
@@ -274,6 +312,8 @@ def _prove_clean_refresh(
         return None
     if base_override is None and api.branch_head(policy.base_branch) != base_sha:
         return None
+    if policy.human_approval_below and _outside(api, pr, policy):
+        return None  # A person approves each head of an outside pull request.
     reviewed_base, reviewed_head = target
     key = (reviewed_base, reviewed_head, base_sha, head)
     if silence is None or key not in silence.proven_refreshes:
@@ -398,11 +438,17 @@ def _deep_read(api: Forge, number: Any, heads: list[str], policy: mg.Policy,
     pr["reviews"] = with_edit_state(api, pr, pr["reviews"], set(pr["maintainers"]), policy)
     pr["base_changed_at"] = None
     # Evidence that the verdict cannot use is a failure of this pull request.
-    verdict = mg.review_plan([pr], policy)[pr["head"]["sha"]]
+    ordinary = replace(policy, human_approval_below=None)
+    verdict = mg.review_plan([pr], ordinary)[pr["head"]["sha"]]
     if verdict[0] == "success":
         # Only an approval that would count is worth the read.
         pr["base_changed_at"] = api.base_changed_at(number)
-        mg.review_plan([pr], policy)
+        verdict = mg.review_plan([pr], ordinary)[pr["head"]["sha"]]
+        if policy.human_approval_below and verdict[0] == "success":
+            pr["final_approvers"] = None if not _outside(api, pr, policy) else sorted(
+                maintainer_ids(api, pr["reviews"], pr["user"]["login"], policy.human_approval_below))
+            # Raise here on an unusable approval, so it does not stop the plan of every pull request.
+            mg.review_plan([pr], policy)
     elif (approved_refresh is not None and not pr["draft"] and policy.allow_clean_refresh
           and verdict in mg.CLEAN_REFRESH_VERDICTS):
         proof = _prove_clean_refresh(api, pr, pr["reviews"], set(pr["maintainers"]), policy,
