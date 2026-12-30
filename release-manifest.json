@@ -88,8 +88,8 @@
       "bytes": 6151
     },
     "merge_guard/queue_order.py": {
-      "sha256": "2d70a404ff8223d794d5399c109a4e92b0b286c2c6de0c671f14087dc091f2c3",
-      "bytes": 20167
+      "sha256": "d6f26e00ee4abc3ee1b366c801d1e6f46180fd8a942486f442228557dcdb3786",
+      "bytes": 20118
     },
     "merge_guard/queue_parks.py": {
       "sha256": "43371f0c218795abf7d510f70a686ec973b5c76b4e6c3300d25098be9e8e6a52",
