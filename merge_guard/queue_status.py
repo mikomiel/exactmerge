@@ -22,6 +22,14 @@ QUEUE_DONE = "queue=done reason=- owner=- pos=-"
 QUEUE_HELD = "queue=held reason=deploy_in_progress owner=operator pos=-"
 
 
+def staging_prs(row: Mapping[str, Any], listed: Collection[int] | None = None) -> set[int]:
+    """Return staging pull request numbers from ``listed`` and an open batch record."""
+    staging = set(listed or ())
+    if isinstance(batch := row.get("batch"), Mapping) and type(batch.get("pr")) is int:
+        staging.add(batch["pr"])
+    return staging
+
+
 def descriptions(row: Mapping[str, Any], queued: list[int], active_reason: str,
                  eligible_reasons: Mapping[int, str] | None = None) -> dict[int, tuple[str, str | None]]:
     """The text and the parked head, else ``None``, of each pull request in ``queued``.
@@ -31,9 +39,17 @@ def descriptions(row: Mapping[str, Any], queued: list[int], active_reason: str,
     """
     active = row["active"]
     active_pr = active["pr"] if active is not None else None
+    batch = row.get("batch")
+    staging = staging_prs(row)
+    batch_members = (
+        {m["pr"] for m in batch.get("members", ()) if isinstance(m, Mapping) and type(m.get("pr")) is int}
+        if isinstance(batch, Mapping) else set()
+    )
     position = 1 if active_pr is not None else 0
     described: dict[int, tuple[str, str | None]] = {}
     for pr in queued:
+        if pr in staging:
+            continue
         parked = row["parked"].get(str(pr))
         if pr == active_pr:
             described[pr] = (f"queue=active reason={active_reason} owner=queue pos=1", None)
@@ -47,23 +63,28 @@ def descriptions(row: Mapping[str, Any], queued: list[int], active_reason: str,
             described[pr] = (text, head)
         else:
             position += 1
-            reason = (eligible_reasons or {}).get(pr, "-")
+            reason = (eligible_reasons or {}).get(pr, "batch_waiting" if pr in batch_members else "-")
             described[pr] = (f"queue=eligible reason={reason} owner=queue pos={position}", None)
     return described
 
 
 def publish(turn: RepositoryTurn, row: dict[str, Any], described: dict[int, tuple[str, str | None]],
-            *, reassert_held: bool = False, retain_published: Collection[int] = ()) -> bool:
+            *, reassert_held: bool = False, retain_published: Collection[int] = (),
+            drop_published: Collection[int] = ()) -> bool:
     """Publish the changed texts. True when every write is proven. A failure is only logged.
 
     ``reassert_held`` writes each held text again. ``retain_published`` are pull requests
-    that have no new text but are still in the queue.
+    that have no new text but are still in the queue. ``drop_published`` are records
+    dropped silently without emitting ``QUEUE_DONE`` (for example, staging pull requests).
     """
     before = row.get("published", {})
     retained = {str(pr) for pr in retain_published}
+    dropped = {str(pr) for pr in drop_published}
+    described = {pr: pair for pr, pair in described.items() if str(pr) not in dropped}
     preserved = {key: pair for key, pair in before.items()
-                 if key in retained and int(key) not in described}
-    finished = [int(key) for key in before if int(key) not in described and key not in retained]
+                 if key in retained and key not in dropped and int(key) not in described}
+    finished = [int(key) for key in before
+                if int(key) not in described and key not in retained and key not in dropped]
     # The last text goes to the recorded head: a reused branch can have a newer one.
     described = {**described, **{pr: (QUEUE_DONE, before[str(pr)][0]) for pr in finished}}
     if not described:

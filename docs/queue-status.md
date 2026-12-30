@@ -21,7 +21,9 @@ queue=STATE reason=REASON owner=OWNER pos=N
 
 `queue_status.py` has the fixed texts of the last two rows as `QUEUE_HELD` and
 `QUEUE_DONE`. Only a multi-repository pass of the [rehearsal](queue-rehearsal.md#multi-repository-pass)
-with `waiting_reasons` gives `held`; no step gives an eligible reason yet.
+with `waiting_reasons` gives `held`. A member of an open [batch](queue-batch.md) gets
+the eligible reason `batch_waiting` (`queue=eligible reason=batch_waiting owner=queue pos=N`);
+other eligible pull requests get `-` unless a caller passes `eligible_reasons`.
 
 A consent that was given for another head shows the reason `renovate_consent_stale`. The
 text then ends with `consented=SHA hold=LABEL`.
@@ -29,7 +31,10 @@ text then ends with `consented=SHA hold=LABEL`.
 ## Positions
 
 The active pull request is first. Eligible ones follow in the
-[queue order](queue-order.md). A parked one has no position and takes none.
+[queue order](queue-order.md). A parked one has no position and takes none. A staging
+pull request of a batch gets no queue status during normal passes, deploy holds, or hold
+release. Once a batch ends, a member that remains open and unparked returns to `-`; one
+that left the queue gets `done`.
 
 ## Heads
 
@@ -48,7 +53,8 @@ that the adapter can leave an unchanged text alone.
 A pull request with a record and no new text left the queue, unless the caller retains it.
 It gets `queue=done` once, on the head of its record. The adapter writes to that head and
 does not read the pull request again: a reused branch can have a newer one. The record is
-then removed, also when this write is not proven.
+then removed, also when this write is not proven. Any stale `published` record for a batch
+staging pull request is dropped silently without emitting `queue=done`.
 
 A refused call, an error of the adapter and an unproven write are logged and do not end
 the pass. Damaged queue state does. A successful answer must have `published` as an
