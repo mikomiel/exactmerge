@@ -175,6 +175,15 @@ def test_the_advance_example_runs_after_the_merge_workflow_with_the_app_token():
         "mode": "advance", "token": "${{ steps.app-token.outputs.token }}"}
 
 
+def test_the_product_runs_the_advance_example_from_its_default_branch():
+    """Only the gate step differs: the product runs its own tree, as its merge does."""
+    own = _load(_workflow(".github/workflows/merge-guard-advance.yml"))
+    example = _load(_workflow("examples/advance.yml"))
+    assert own["jobs"]["advance"]["steps"][-1].pop("uses") == "./"
+    assert example["jobs"]["advance"]["steps"][-1].pop("uses").startswith("mikomiel/merge-guard@")
+    assert own == example
+
+
 def test_the_engine_accepts_every_trigger_of_the_advance_example(monkeypatch):
     policy = tomllib.loads(_workflow("examples/merge-guard.toml").read_text(encoding="utf-8"))
     name, branch = policy["repository"]["name"], policy["repository"]["base_branch"]

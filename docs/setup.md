@@ -238,7 +238,9 @@ The App has no `Workflows` permission. When the update would bring a changed wor
 file into the pull request, GitHub refuses it with 403
 ([what to do](troubleshooting.md#advance-does-not-update-a-pull-request)).
 
-To switch it off, set `enabled = false`. Then delete the workflow and uninstall the App.
+To switch it off, set `enabled = false` and remove `include_sensitive`, because the gate
+refuses a policy that has only the second one on. Then delete the workflow and uninstall
+the App.
 
 ## How to undo
 
