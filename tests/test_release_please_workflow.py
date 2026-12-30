@@ -45,10 +45,10 @@ SUBJECT = "chore(release): regenerate the release manifest"
 FAKE_TOKEN = "synthetic-secret-value"
 JOB = "release-please"
 # Every step in order. A step that is not in this list fails the first test below.
-STEPS = ["release", "target", "checkout", "commit", "push"]
-# The outputs that the pinned release-please action sets (v5.0.0): `pr` is set only in a run
-# that created or updated the pull request.
-ACTION_OUTPUTS = {"pr"}
+STEPS = ["release", "target", "checkout", "python", "commit", "push"]
+# The outputs that the steps read from the pinned actions. release-please (v5.0.0) sets `pr`
+# only in a run that created or updated the pull request.
+ACTION_OUTPUTS = {("release", "pr"), ("python", "python-path")}
 # The git commands that the script of each step may run. The check names the subcommand only, so
 # the one call that can write files, `read-tree`, is also pinned in full. A step with a script
 # that is not listed here fails the test.
@@ -142,6 +142,7 @@ def test_the_workflow_is_one_job_with_exactly_these_steps():
     # With no release pull request open there is nothing to read, build or push.
     assert {step["id"]: step["if"] for step in _steps() if "if" in step} == {
         "checkout": "steps.target.outputs.branch != ''",
+        "python": "steps.target.outputs.branch != ''",
         "commit": "steps.target.outputs.branch != ''",
         "push": "steps.commit.outputs.commit != ''",
     }
@@ -156,10 +157,10 @@ def test_every_output_that_an_expression_reads_is_set():
     The action sets `pr` only in a run that created or updated the pull request, so `target` runs
     on every run and falls back to the list of open pull requests.
     """
-    for step_id, output in re.findall(r"steps\.([\w-]+)\.outputs\.(\w+)", json.dumps(_job())):
+    for step_id, output in re.findall(r"steps\.([\w-]+)\.outputs\.([\w-]+)", json.dumps(_job())):
         step = _step(step_id)
         if "uses" in step:
-            assert output in ACTION_OUTPUTS, (step_id, output)
+            assert (step_id, output) in ACTION_OUTPUTS, (step_id, output)
         else:
             assert re.search(rf'echo "{output}=', step["run"]), (step_id, output)
     assert set(re.findall(r"steps\.release\.outputs\.(\w+)", WORKFLOW.read_text())) == {"pr"}
@@ -214,6 +215,7 @@ def test_the_step_that_reads_the_release_branch_holds_no_secret_and_fetches_anon
         assert forbidden not in text, forbidden
     assert step["env"] == {
         "BRANCH": "${{ steps.target.outputs.branch }}",
+        "MERGE_GUARD_PYTHON": "${{ steps.python.outputs.python-path }}",
         "GIT_TERMINAL_PROMPT": "0",
         "GIT_AUTHOR_NAME": BOT_NAME,
         "GIT_AUTHOR_EMAIL": BOT_EMAIL,
@@ -237,11 +239,11 @@ def test_no_step_checks_out_merges_or_runs_a_file_of_the_release_branch():
     # With `-u`, `read-tree` writes the tree to the working tree, or to wherever GIT_WORK_TREE
     # points. It reads into the temporary index here and nothing else.
     assert re.findall(r"read-tree .*", commit) == ['read-tree "${tip}"']
-    assert re.findall(r'python3? \S+ \w+ --commit "\$\{\w+\}"', commit) == [
-        'python3 scripts/release_manifest.py write --commit "${tip}"',
-        'python3 scripts/release_manifest.py check --commit "${commit}"',
+    assert re.findall(r'"\$MERGE_GUARD_PYTHON" \S+ \w+ --commit "\$\{\w+\}"', commit) == [
+        '"$MERGE_GUARD_PYTHON" scripts/release_manifest.py write --commit "${tip}"',
+        '"$MERGE_GUARD_PYTHON" scripts/release_manifest.py check --commit "${commit}"',
     ]
-    assert commit.count("python") == 2
+    assert commit.count("PYTHON") == 2 and "python" not in commit
     # The step that holds the token runs no file of the repository at all.
     push = _script("push")
     for forbidden in ("python", "scripts/", "./", "source ", "pytest", "pip ", "make ", "uv "):
@@ -287,16 +289,18 @@ def test_no_script_expands_an_expression_and_no_step_fails_silently():
 def test_every_action_is_pinned_by_full_sha_with_its_version_in_a_comment():
     text = WORKFLOW.read_text(encoding="utf-8")
     lines = [line for line in text.splitlines() if re.match(r"\s*(?:- )?uses:", line)]
-    assert len(lines) == 2
+    assert len(lines) == 3
     for line in lines:
         assert re.fullmatch(r"\s*(?:- )?uses: [\w./-]+@[0-9a-f]{40}\s+# v\d+\.\d+\.\d+", line), line
     used = [step["uses"] for step in _steps() if "uses" in step]
     assert all(PINNED_ACTION.fullmatch(value) for value in used), used
-    # The runner image carries Python, git, jq and gh, so no setup action is needed.
+    # The runner image carries git, jq and gh. Its Python is not always a supported one.
     assert sorted(value.partition("@")[0] for value in used) == [
         "actions/checkout",
+        "actions/setup-python",
         "googleapis/release-please-action",
     ]
+    assert _step("python")["with"] == {"python-version": "3.14", "update-environment": False}
 
 
 # -- running the step scripts ------------------------------------------------
@@ -573,7 +577,8 @@ def _server(stage: Stage) -> dict[str, str]:
 
 
 def _commit(stage: Stage, tmp_path: Path, branch: str = RELEASE_BRANCH):
-    return _run("commit", stage.runner, tmp_path, {"BRANCH": branch}, _server(stage))
+    supplied = {"BRANCH": branch, "MERGE_GUARD_PYTHON": str(_bin(tmp_path) / "python3")}
+    return _run("commit", stage.runner, tmp_path, supplied, _server(stage))
 
 
 def _built(stage: Stage, tmp_path: Path) -> str:

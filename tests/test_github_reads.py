@@ -104,6 +104,30 @@ def test_the_pull_list_filter_never_drops_an_entry():
     assert json.loads(jq("{}").stdout) == {}
 
 
+@pytest.mark.parametrize(("size", "pages"), [
+    (0, [1]), (99, [1]), (100, [1, 2, 1, 2]), (101, [1, 2, 1, 2])])
+def test_a_stable_pull_list_is_read_again_only_after_a_full_page(monkeypatch, size, pages):
+    entries = [{"number": number, "head": {"sha": HEAD}} for number in range(1, size + 1)]
+    asked = serve(monkeypatch, lambda page: entries[(page - 1) * 100:page * 100])
+    assert github.GitHub(policy()).pulls() == entries
+    assert asked == [("GET", f"repos/o/r/pulls?state=open&base=main&per_page=100&page={page}")
+                     for page in pages]
+
+
+def test_an_entry_that_leaves_between_two_pages_of_the_pull_list_is_refused(monkeypatch):
+    entries = [{"number": number, "head": {"sha": HEAD}} for number in range(1, 103)]
+
+    def page(number):
+        answer = entries[(number - 1) * 100:number * 100]
+        if len(asked) == 1:
+            del entries[0]  # Number 101 moves to page 1, which is already read.
+        return answer
+
+    asked = serve(monkeypatch, page)
+    with pytest.raises(ApiError, match="^github_pull_listing_changed$"):
+        github.GitHub(policy()).pulls()
+
+
 @pytest.mark.parametrize(("branch", "query", "path"), [
     ("C++", "C%2B%2B", "C%2B%2B"), ("a&b#c%d", "a%26b%23c%25d", "a%26b%23c%25d"),
     ("release/1.0", "release%2F1.0", "release/1.0")])

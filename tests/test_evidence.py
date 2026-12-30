@@ -237,6 +237,11 @@ def test_a_stronger_profile_satisfies_a_weaker_one(required, observed, enough):
     ("2026-01-01T00:00:00", "2026-01-01T00:03:22Z", None),
     ("2026-01-01T00:00:00", "2026-01-01T00:03:22", None),
     ("soon", "2026-01-01T00:03:22Z", None), ("", "", None),
+    ("2026-01-01T24:00:00Z", "2026-01-02T00:03:22Z", None),
+    ("20260101T240000+00:00", "2026-01-02T00:03:22Z", None),
+    ("2026-W01-4 24:00Z", "2026-01-02T00:03:22Z", None),
+    ("2026-01-01\n24:00:00Z", "2026-01-02T00:03:22Z", None),
+    ("2026-01-24T00:00:00Z", "20260124T000322Z", 202),
 ])
 def test_a_duration_needs_two_times_with_an_offset(started, completed, seconds):
     assert evidence._job_timing(job(started_at=started, completed_at=completed)) == {

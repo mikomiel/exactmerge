@@ -625,12 +625,14 @@ These stay outside the closure:
 - `tests/`, the workflows, the policy file `.github/merge-guard.toml`,
   `examples/` and `docs/`.
 
-**Python.** The closure needs Python 3.11 or later. `scripts/assurance.py` and
-`merge_guard/cli.py` import `tomllib`, which arrived in 3.11, and `pyproject.toml`
-declares `requires-python = ">=3.11"`. The closure needs no third-party Python
-package. The GitHub adapter runs the `gh` command; the Forgejo adapter uses the
-standard library only. The action installs Python 3.12 for itself. A consumer
-that runs the closure supplies its own interpreter: the closure carries none.
+**Python.** merge-guard supports Python 3.13 or newer, and `pyproject.toml`
+declares `requires-python = ">=3.13"`. CI runs the tests on 3.13, 3.14 and 3.15.
+Releases up to 0.23.0 named 3.11 as the minimum. `scripts/merge_guard.py` refuses
+an older Python; no module of the closure refuses on import. The closure needs no
+third-party Python package. The GitHub adapter runs the `gh` command; the Forgejo
+adapter uses the standard library only. The action installs Python 3.14 for
+itself. A consumer that runs the closure supplies its own interpreter: the closure
+carries none.
 
 **Layout.** A consumer mirrors repository paths under its vendor root. A file the
 manifest lists as `scripts/assurance.py` lands at
