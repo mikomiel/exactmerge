@@ -260,7 +260,7 @@ def test_the_adapter_reads_writes_and_merges_on_a_live_forgejo(live, tmp_path):
     api = live.adapter()
 
     # The reads, in the shapes the port defines.
-    assert {"number": number, "head": {"sha": head}} in api.pulls()
+    assert {"number": number, "head": {"sha": head, "repo": {"full_name": live.repository}}} in api.pulls()
     pull = api.pull(number)
     assert (pull["state"], pull["draft"], pull["merged"]) == ("open", False, False)
     assert (pull["mergeable"], pull["mergeable_state"]) == (True, "clean")

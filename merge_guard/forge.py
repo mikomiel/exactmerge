@@ -11,7 +11,8 @@ the engine's own validation refuses it with the shared code.
 
 Records:
 
-- pull listing entry: ``number``, ``head.sha``.
+- pull listing entry: ``number``, ``head.sha``, ``head.repo.full_name`` (None or
+  absent counts as a fork, as in a pull).
 - pull: ``number``, ``state`` (``open`` or ``closed``), ``draft``, ``title``,
   ``body`` (the raw Markdown of the description, or None when it is empty),
   ``mergeable``, ``mergeable_state`` (``clean`` is the only state that can
@@ -158,7 +159,7 @@ class Forge(Protocol):
     name: str
 
     def pulls(self) -> list[dict[str, Any]]:
-        """Open pull requests against the policy's base branch."""
+        """Open pull requests against the policy's base branch: number, head and head repository."""
         ...
 
     def pull(self, number: int) -> dict[str, Any]:

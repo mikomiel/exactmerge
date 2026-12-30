@@ -259,3 +259,63 @@ def test_an_unreadable_base_branch_still_ends_a_merge_run():
     with pytest.raises(runner.ApiError, match="base_unreadable"):
         runner.run_merge(fake, policy(), apply=True)
     assert fake.calls["pull", 1] == 2 and fake.calls["pull", 2] == 1
+
+
+# One head on a pull request of this repository and on one from a fork ---------------
+
+
+def fork_pull(number, head=HEAD, repo="someone/r", **changes):
+    return {**pull(number, head, **changes), "head": {"sha": head, "repo": repo and {"full_name": repo}}}
+
+
+@pytest.mark.parametrize("number", [1, 3])
+@pytest.mark.parametrize(("changes", "reviews", "broken"), [
+    ({}, [], {}), ({"draft": True}, [], {}), ({"repo": None}, [], {}),
+    ({}, [review("CHANGES_REQUESTED")], {}), ({}, [], ("pull", 1, ERROR))],
+    ids=["unreviewed", "draft", "deleted", "refused", "unreadable"])
+def test_a_fork_does_not_decide_the_head_of_a_pull_request_of_this_repository(
+        number, changes, reviews, broken):
+    def fake():
+        found = Several({2: HEAD}, {number: broken} if broken else {}, reviews={number: reviews})
+        found.prs.insert(number // 2, fork_pull(number, **changes))
+        return found
+
+    reviewed, merged = fake(), fake()
+    run_review(reviewed)
+    assert reviewed.published == [(HEAD, *SUCCESS)]
+    [decision] = runner.run_merge(merged, policy(), apply=True)
+    assert (decision["reason"], merged.merged) == ("eligible", [(2, HEAD)])
+    assert runner.run_explain(fake(), policy(), 2)["reason"] == "eligible"
+    if not broken:
+        assert runner.run_explain(fake(), policy(), number)["reason"] == "shared_head"
+
+
+@pytest.mark.parametrize("repo", ["o/r", "someone/r", None])
+def test_two_pull_requests_of_one_side_still_share_a_head(repo):
+    fake = Several({}, reviews={1: [review()], 2: []})
+    fake.prs = [fork_pull(1, repo=repo), fork_pull(2, repo=repo)]
+    run_review(fake)
+    assert fake.published == [(HEAD, "pending", "current_head_approval_required")]
+    decisions = runner.run_merge(fake, policy(), apply=True)
+    assert [item["reason"] for item in decisions] == ["shared_head"] * 2 and fake.merged == []
+
+
+@pytest.mark.parametrize("call", [1, 2])
+def test_a_fork_that_moves_to_the_head_during_the_run_does_not_hold_it(call):
+    def fake():
+        found = Several({2: HEAD}, {1: ("pull", call, fork_pull(1))})
+        found.prs.insert(0, fork_pull(1, OTHER))
+        return found
+
+    reviewed, merged = fake(), fake()
+    run_review(reviewed)
+    assert verdicts(reviewed)[HEAD] == SUCCESS and verdicts(reviewed)[OTHER][0] == "pending"
+    assert runner.run_merge(merged, policy(), apply=True)[-1]["reason"] == "eligible"
+    assert merged.merged == [(2, HEAD)]
+
+
+def test_a_fork_that_moves_to_the_head_of_another_fork_holds_it():
+    fake = Several({}, {2: ("pull", 2, fork_pull(2))})
+    fake.prs = [fork_pull(1), fork_pull(2, OTHER)]
+    run_review(fake)
+    assert verdicts(fake) == dict.fromkeys((HEAD, OTHER), REFS_CHANGED)

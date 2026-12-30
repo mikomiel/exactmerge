@@ -46,7 +46,7 @@ Ordinary `approved_at_head` is not in this table.
 
 | Code | Where | Cause | Next action |
 | --- | --- | --- | --- |
-| `shared_head` | Decision | Several open pull requests have this head | Keep one of them open, or give each its own commit |
+| `shared_head` | Decision | Several open pull requests have this head. One from a fork does not count for a pull request of this repository | Keep one of them open, or give each its own commit |
 | `refs_changed` | Decision | The head or the base moved during the run, or the pull request does not name the tip of the base branch | Run again. If it repeats, update the branch from the base branch |
 | `pull_not_ready` | Decision | The pull request is a draft, is not open or does not target the base branch | Mark it ready, reopen it or change its base. If it needs none of these, run again |
 | `pull_not_ready: merged` | `state` in `explain` | The pull request is already merged | Nothing to do |

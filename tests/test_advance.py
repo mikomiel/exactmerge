@@ -44,7 +44,7 @@ class FakeForge:
         self.calls, self.updates, self.on_pull, self.on_update, self.on_tip = [], [], None, None, None
     def pulls(self):
         self.calls.append("pulls")
-        return [{"number": n, "head": {"sha": p["head"]["sha"]}} for n, p in self.prs.items()]
+        return [{"number": n, "head": dict(p["head"])} for n, p in self.prs.items()]
     def pull(self, n): return self.on_pull(n, dict(self.prs[n])) if self.on_pull else dict(self.prs[n])
     def reviews(self, n): return list(self.prs[n]["_reviews"])
     def review_edit_state(self, n): return {r["id"]: {"body": r["_body"], "last_edited_at": None} for r in self.prs[n]["_reviews"]}
@@ -270,6 +270,20 @@ def test_a_late_update_of_an_earlier_run_stops_this_run(monkeypatch: pytest.Monk
     monkeypatch.setattr(api, "pulls", pulls)
     assert _rs(engine.run_advance(api, _pol(), True)) == {1: "refs_changed", 2: "refs_changed"}
     assert api.updates == []
+
+
+def test_a_fork_does_not_hold_an_advance_run():
+    # #2 has the head of #1, and the head of #3 moves between the two listings.
+    api = FakeForge([_pr(1, _sha(1)), _pr(2, _sha(1), repo="someone/r", reviews=[]), _pr(3, _sha(3), repo=None)])
+    listing = api.pulls
+
+    def pulls():
+        api.prs[3] = _pr(3, _sha(10 + len(api.calls)), repo=None)
+        return listing()
+
+    api.pulls = pulls
+    assert _rs(engine.run_advance(api, _pol(), True))[1] == "advanced"
+    assert api.updates == [(1, _sha(1))]
 
 
 def test_a_head_that_moved_before_its_reviews_were_read_stops_this_run(monkeypatch: pytest.MonkeyPatch):

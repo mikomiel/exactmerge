@@ -88,18 +88,20 @@ def test_long_descriptions_do_not_make_the_pull_list_unreadable(monkeypatch):
     assert len(json.dumps(first, ensure_ascii=False).encode()) > 6 * github.MAX_RESPONSE_BYTES
     serve(monkeypatch, {1: first, 2: [pull(101, OTHER)]}.get, filtered=True)
     assert github.GitHub(policy()).pulls() == [
-        *({"number": number, "head": {"sha": HEAD}} for number in range(1, 101)),
-        {"number": 101, "head": {"sha": OTHER}}]
+        *({"number": number, "head": pull()["head"]} for number in range(1, 101)),
+        {"number": 101, "head": pull(101, OTHER)["head"]}]
 
 
 @NEEDS_JQ
 def test_the_pull_list_filter_never_drops_an_entry():
     entries = [{"number": 1, "head": None}, {"head": {}}, {"number": 3, "head": {"sha": HEAD}},
-               {"number": 4, "head": "text"}, "text"]
-    nothing = {"number": None, "head": {"sha": None}}
+               {"number": 4, "head": "text"}, "text", {"number": 5, "head": {"sha": HEAD, "repo": None}},
+               {"number": 6, "head": {"sha": HEAD, "repo": "text"}}]
+    unnamed = {"sha": HEAD, "repo": {"full_name": None}}
+    nothing = {"number": None, "head": {**unnamed, "sha": None}}
     assert json.loads(jq(json.dumps(entries)).stdout) == [
-        {**nothing, "number": 1}, nothing, {"number": 3, "head": {"sha": HEAD}},
-        {**nothing, "number": 4}, nothing]
+        {**nothing, "number": 1}, nothing, {"number": 3, "head": unnamed},
+        {**nothing, "number": 4}, nothing, {"number": 5, "head": unnamed}, {"number": 6, "head": unnamed}]
     # An answer that is not a list must not become an empty one.
     assert json.loads(jq("{}").stdout) == {}
 
