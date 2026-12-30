@@ -57,3 +57,12 @@ ordinary = [
 # Off by default: even a root-manifest bump is a human decision unless the
 # repository opts in.
 dependency_update_exemption = false
+
+[advance]
+# Off by default. On GitHub, configures serial base-branch auto-advance
+# (`mode: advance` ships in a follow-up change).
+enabled = false
+# Bare workflow file name directly under .github/workflows/.
+workflow = "merge-guard-advance.yml"
+# Requires enabled = true. Also advances pull requests touching sensitive paths.
+include_sensitive = false
