@@ -11,7 +11,7 @@ from urllib.parse import parse_qs
 import pytest
 from test_runner import COMMITTED_AT, HEAD, OTHER, policy, pull, review, status
 
-from merge_guard import github
+from merge_guard import forgejo, github
 from merge_guard import policy as mg
 from merge_guard.forge import ApiError
 
@@ -151,3 +151,51 @@ def test_a_status_write_needs_apply(monkeypatch):
     with pytest.raises(ApiError, match="^write_disabled$"):
         github.GitHub(policy()).publish(HEAD, "success", "approved_at_head")
     assert [method for method, _ in asked] == ["GET"]
+
+
+def test_update_branch_guards_success_errors_and_forgejo(monkeypatch):
+    calls = []
+
+    def fail_if_called(*_a, **_kw):
+        raise AssertionError("subprocess.run must not be called")
+
+    monkeypatch.setattr(subprocess, "run", fail_if_called)
+    with pytest.raises(ApiError, match="^advance_write_refused$"):
+        github.GitHub(policy()).update_branch(7, HEAD)
+    for bad_num, bad_sha in ((0, HEAD), (-1, HEAD), (True, HEAD), ("1", HEAD),
+                             (7, "abc"), (7, HEAD.upper()), (7, "")):
+        with pytest.raises(ApiError, match="^advance_write_refused$"):
+            github.GitHub(policy(), apply=True).update_branch(bad_num, bad_sha)  # type: ignore[arg-type]
+
+    def respond(stdout, stderr="", returncode=0):
+        def fake(command, **kwargs):
+            calls.append((command, kwargs.get("input")))
+            return subprocess.CompletedProcess(command, returncode, stdout, stderr)
+        monkeypatch.setattr(subprocess, "run", fake)
+
+    respond(json.dumps({"message": "Updating pull request branch.", "url": "https://example/7"}))
+    github.GitHub(policy(), apply=True).update_branch(7, HEAD)
+    assert len(calls) == 1
+    assert calls[0][0][:7] == ["gh", "api", "--hostname", "github.com", "--method", "PUT",
+                               "repos/o/r/pulls/7/update-branch"]
+    assert json.loads(calls[0][1]) == {"expected_head_sha": HEAD}
+
+    for code in (403, 409, 422):
+        respond("", f"gh: refused (HTTP {code})\n", returncode=1)
+        with pytest.raises(ApiError, match="^advance_update_refused$") as caught:
+            github.GitHub(policy(), apply=True).update_branch(7, HEAD)
+        assert caught.value.status == code and caught.value.error_class == "http_error"
+
+    respond("", "gh: server error (HTTP 500)\n", returncode=1)
+    with pytest.raises(ApiError, match="^github_api_failed$") as caught:
+        github.GitHub(policy(), apply=True).update_branch(7, HEAD)
+    assert caught.value.status == 500
+
+    for payload in ({}, {"message": ""}, []):
+        respond(json.dumps(payload))
+        with pytest.raises(ApiError, match="^advance_update_unproven$"):
+            github.GitHub(policy(), apply=True).update_branch(7, HEAD)
+
+    fj = forgejo.Forgejo(replace(policy(), forge="forgejo"), "https://forgejo.example", "tok")
+    with pytest.raises(ApiError, match="^advance_forge_unsupported$"):
+        fj.update_branch(7, HEAD)
