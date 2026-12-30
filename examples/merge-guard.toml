@@ -59,8 +59,10 @@ ordinary = [
 dependency_update_exemption = false
 
 [advance]
-# Off by default. On GitHub, configures serial base-branch auto-advance
-# (`mode: advance` ships in a follow-up change).
+# Off by default, and only for GitHub. After each merge run, `mode: advance` updates
+# one approved pull request that is behind the base branch. It needs a GitHub App and
+# examples/advance.yml: see docs/setup.md. Use it together with
+# allow_clean_refresh = true, or each update needs a new approval.
 enabled = false
 # Bare workflow file name directly under .github/workflows/.
 workflow = "merge-guard-advance.yml"
