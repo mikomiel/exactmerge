@@ -44,6 +44,7 @@ from .queue_parks import (
     observed_run,
     park_reason,
     park_record,
+    review_identity,
     stuck,
 )
 from .queue_prepare import clear_candidate, flush_candidate_clears
@@ -361,6 +362,13 @@ def _park(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, number
         # The park needs the review of now, or an unchanged rejection reads as a new one.
         observed = turn.inspect(pr)
         if observed.get("ok"):
+            if (review_identity(observed)[1] == "none"
+                    and observed.get("blocking_reason") != "PR_REVIEW_CHANGES_REQUESTED"):
+                clear_candidate(turn, pr, observed)
+                row["active"] = None
+                _give_slots_back(turn, row)
+                save()
+                return False
             inspected = observed
         elif turn.record({"pr": pr, "outcome": "retained",
                           "reason": str(observed.get("code") or "INSPECT_FAILED")}):
