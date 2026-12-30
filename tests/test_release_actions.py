@@ -66,6 +66,32 @@ def test_every_step_is_pinned_and_no_script_expands_an_expression(path):
             assert step["with"]["persist-credentials"] is False
 
 
+@pytest.mark.parametrize("path", [
+    *(ACTIONS / name / "action.yml" for name in
+      ("go-check", "release-finalize", "release-go", "release-image", "release-verify")),
+    ROOT / ".github" / "workflows" / "fork-scan.yml",
+    ROOT / ".github" / "workflows" / "release-please.yml",
+], ids=lambda path: path.parent.name if path.name == "action.yml" else path.stem)
+def test_a_helper_runs_on_its_own_python_and_leaves_the_python_of_the_job(path):
+    document = _yaml(path)
+    (pin,) = [step["uses"] for step in _yaml(ROOT / "action.yml")["runs"]["steps"]
+              if step.get("uses", "").startswith("actions/setup-python@")]
+    for job in document.get("jobs", {"action": document.get("runs")}).values():
+        setup = None
+        for step in job["steps"]:
+            if step.get("uses", "").startswith("actions/setup-python@"):
+                assert (step["uses"], step["id"]) == (pin, "python")
+                assert step["with"] == {"python-version": "3.14", "update-environment": False}
+                setup = step
+            run = step.get("run", "")
+            assert "python3 " not in run
+            if ".py" in run:
+                # A step with a condition must not run without the interpreter.
+                assert setup is not None and setup.get("if") in (None, step.get("if"))
+                assert '"$MERGE_GUARD_PYTHON" ' in run
+                assert step["env"]["MERGE_GUARD_PYTHON"] == "${{ steps.python.outputs.python-path }}"
+
+
 def test_only_a_version_tag_starts_a_release_and_finalize_waits_for_verify():
     document = _yaml(OWN)
     # PyYAML reads the key `on` as True.

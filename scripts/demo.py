@@ -1,7 +1,7 @@
 """Run the real gate on recorded, made-up GitHub answers: ``python3 scripts/demo.py``.
 
 Each scene is a case of ``tests/fixtures/forge/github``. ``tests/forge_replay.py``
-replays it, so nothing here decides anything. It needs a clone, Python 3.11 or
+replays it, so nothing here decides anything. It needs a clone, Python 3.14 or
 newer and nothing else. Exit 1 when a scene does not end as its case expects.
 """
 
@@ -17,8 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # Before scripts/, which has a merge_guard.py that would hide the package.
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
-if sys.version_info < (3, 11):  # noqa: UP036 - a person can start this with any Python
-    sys.exit(f"demo: Python 3.11 or newer is needed, and this is {sys.version.split()[0]}")
+if sys.version_info < (3, 14):  # a person can start this with any Python
+    sys.exit(f"demo: Python 3.14 or newer is needed, and this is {sys.version.split()[0]}")
 
 import forge_replay
 

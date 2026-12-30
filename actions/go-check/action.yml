@@ -24,6 +24,11 @@ inputs:
 runs:
   using: composite
   steps:
+    - id: python
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+      with:
+        python-version: "3.14"
+        update-environment: false
     - name: Check the Go module
       shell: bash
       env:
@@ -32,4 +37,5 @@ runs:
         GO_TEST_TIMEOUT: ${{ inputs.test-timeout }}
         GO_FUZZ: ${{ inputs.fuzz }}
         GO_FUZZ_TIME: ${{ inputs.fuzz-time }}
-      run: python3 -I "$GITHUB_ACTION_PATH/go_check.py"
+        MERGE_GUARD_PYTHON: ${{ steps.python.outputs.python-path }}
+      run: '"$MERGE_GUARD_PYTHON" -I "$GITHUB_ACTION_PATH/go_check.py"'
