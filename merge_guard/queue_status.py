@@ -78,22 +78,16 @@ def descriptions(row: Mapping[str, Any], queued: list[int], active_reason: str,
 
 
 def publish(turn: RepositoryTurn, row: dict[str, Any], described: dict[int, tuple[str, str | None]],
-            *, reassert_held: bool = False, retain_published: Collection[int] = (),
-            drop_published: Collection[int] = ()) -> bool:
+            *, reassert_held: bool = False, retain_published: Collection[int] = ()) -> bool:
     """Publish the changed texts. True when every write is proven. A failure is only logged.
 
     ``reassert_held`` writes each held text again. ``retain_published`` are pull requests
-    that have no new text but are still in the queue. ``drop_published`` are records
-    dropped silently without emitting ``QUEUE_DONE`` (for example, staging pull requests).
+    that have no new text but are still in the queue.
     """
     before = row.get("published", {})
     retained = {str(pr) for pr in retain_published}
-    dropped = {str(pr) for pr in drop_published}
-    described = {pr: pair for pr, pair in described.items() if str(pr) not in dropped}
-    preserved = {key: pair for key, pair in before.items()
-                 if key in retained and key not in dropped and int(key) not in described}
-    finished = [int(key) for key in before
-                if int(key) not in described and key not in retained and key not in dropped]
+    preserved = {key: pair for key, pair in before.items() if key in retained and int(key) not in described}
+    finished = [int(key) for key in before if int(key) not in described and key not in retained]
     # The last text goes to the recorded head: a reused branch can have a newer one.
     described = {**described, **{pr: (QUEUE_DONE, before[str(pr)][0]) for pr in finished}}
     if not described:

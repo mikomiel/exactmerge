@@ -149,7 +149,7 @@ def _publish_hold(repositories: Sequence[PassRepository], store: QueueStore, hol
                             described[pr] = (described[pr][0] + DEPLOY_HELD_SUFFIX, described[pr][1])
                             held_any = True
                     turn = RepositoryTurn(repo.name, gate, now, repo.turn_rules, sleep=repo.sleep)
-                    if publish(turn, row, described, reassert_held=True, drop_published=staging) and held_any:
+                    if publish(turn, row, described, reassert_held=True) and held_any:
                         row["held"] = hold
                         LOGGER.info("automerge hold published: %s plan %s", repo.name, hold)
                     store.save(state)
@@ -175,7 +175,7 @@ def _release_held_repositories(
     for repo in ordered:
         if (entry := listed_repos.get(repo.name)) is None or entry[0].queued is None:
             continue
-        turn, row, facts = entry[0], entry[1], entry[2]
+        turn, row = entry[0], entry[1]
         if "held" not in row and not any(is_held_status(pair[1]) for pair in row.get("published", {}).values()):
             continue
         if step_guard is not None:
@@ -184,8 +184,7 @@ def _release_held_repositories(
         save()
         if step_guard is not None:
             step_guard()
-        publish(turn, row, descriptions(row, turn.queued, "-"), retain_published=turn.skipped,
-                drop_published=staging_prs(row, facts.staging))
+        publish(turn, row, descriptions(row, turn.queued, "-"), retain_published=turn.skipped)
         save()
 
 
@@ -301,7 +300,7 @@ def _run_pass(repositories: Sequence[PassRepository], store: QueueStore, summari
             for turn, row, *_, open_prs in prepared:
                 flush_candidate_clears(turn, row, open_prs=open_prs, save=save)
         phase("publish")
-        for turn, row, facts, *_ in prepared:
+        for turn, row, *_ in prepared:
             summary, current = turn.summary, now()
             described = descriptions(row, turn.queued or [], turn.active_reason)
             summary["queue_depth"] = len(described)
@@ -315,8 +314,7 @@ def _run_pass(repositories: Sequence[PassRepository], store: QueueStore, summari
                 default=0.0))
             _write_decision(turn, row, summary, batches_before.get(turn.name))
             if not stopped:
-                publish(turn, row, described, retain_published=turn.skipped,
-                        drop_published=staging_prs(row, facts.staging))
+                publish(turn, row, described, retain_published=turn.skipped)
         if listed_repos:
             state["last_pass"] = clock()
             save()

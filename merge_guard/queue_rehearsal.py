@@ -40,7 +40,7 @@ from .queue_prepare import prepare_row
 from .queue_rerun import rerun_base_row
 from .queue_select import elect_row
 from .queue_state import SHA, QueueStateError, QueueStore, encoded_state, write_private
-from .queue_status import descriptions, publish, staging_prs
+from .queue_status import descriptions, publish
 from .queue_turn import BATCHING, RepositoryTurn, TurnRules
 from .queue_turns import run_turns
 
@@ -52,8 +52,7 @@ def publish_row(turn, row, facts, numbers, *, open_prs, save) -> bool:
     """Publish the descriptions of the queued order. It never stops the turn."""
     # ``turn.queued`` is the order from before the prepare step changed the row. One with no
     # turn is still open, so it must not get the text of one that left.
-    publish(turn, row, descriptions(row, turn.queued, turn.active_reason), retain_published=turn.skipped,
-            drop_published=staging_prs(row, facts.staging))
+    publish(turn, row, descriptions(row, turn.queued, turn.active_reason), retain_published=turn.skipped)
     save()
     return False
 
