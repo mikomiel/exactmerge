@@ -9,13 +9,14 @@ not a patch. Before 1.0.0 a breaking change raises the minor version
 
 ## The action
 
-`action.yml` takes three inputs, and publishes one output, `merged`, which is `true`
-only when an applied `merge` run landed a pull request. It is derived from the
-envelope below, so it adds no command-line flag:
+`action.yml` takes three inputs, and publishes two outputs: `merged`, which is `true`
+only when an applied `merge` run landed a pull request, and `advanced`, which is `true`
+only when an applied `advance` run requested a branch update. Both are derived from
+the envelope below, so they add no command-line flag:
 
 | Input | Required | Default | Meaning |
 | --- | --- | --- | --- |
-| `mode` | yes | — | `review` publishes the gate status; `merge` lands one eligible pull request. `status`, `batch`, `explain` and `doctor` are CLI-only (see below) |
+| `mode` | yes | — | `review` publishes the gate status; `merge` lands one eligible pull request; `advance` updates one behind pull request. `status`, `batch`, `explain` and `doctor` are CLI-only (see below) |
 | `policy` | no | `.github/merge-guard.toml` | Path to the consumer policy file, relative to the repository root |
 | `token` | no | the workflow token | Token used by `gh` |
 
@@ -47,6 +48,9 @@ python3 scripts/merge_guard.py doctor [--text] [--policy PATH] [--forge github]
   see [The dry run of a merge](#the-dry-run-of-a-merge).
   With `request_sender_id` both forms require a trusted dispatch and consider only
   its target.
+- `advance` — GitHub only. With `--apply`, requests at most one asynchronous
+  base-branch update on an approved behind pull request (ordinary before
+  sensitive, oldest first); without `--apply`, reports eligible candidates.
 - `batch` — read-only, **CLI only**. It shows which open pull requests could land
   together, and why each other one could not: see [The batch preview](#the-batch-preview).
   `--apply` with `batch` is an unusable input: exit 2, `batch_is_read_only`.
@@ -120,6 +124,7 @@ Wrong command-line arguments print the usage on stderr and no object, exit 2.
   names what a refusal left open, `issues_unread` records that the forge's list
   could not be read at all (so nothing was evaluated), and the merge is never
   retried for either.
+- `advance` returns a list of `{number, head, eligible, advanced, reason?, mergeability?, error_class?, http_status?}`.
 - `batch` returns one object: see [The batch preview](#the-batch-preview).
 - `explain` returns one object: see [Why a pull request does not merge](#why-a-pull-request-does-not-merge).
 - `doctor` returns one object: see [The setup check](#the-setup-check).
@@ -150,6 +155,8 @@ Only the action does this, not the command line.
   issues that the run did not close, or says that it could not read them.
 - `review` gives one row for each head commit, because its `result` has no pull request
   numbers: the state of the status, the reason code and the next action.
+- `advance` gives one row for each pull request: the number, `advanced` or
+  `not advanced`, the reason code and the next action.
 - A run that failed also shows its `error` code. An error that is not a code, and output
   that is not JSON, only point to the log.
 - The table never holds a title, a login, a branch name or the name of a check.
@@ -756,8 +763,8 @@ combined `base`/`reviewed_head` tree via isolated `git merge-tree --write-tree`.
 
 ## Serial auto-advance
 
-`[advance]` configures GitHub-only serial base-branch updates (`mode: advance`
-ships in a follow-up change). `update_branch` is asynchronous: it confirms
+`[advance]` configures GitHub-only serial base-branch updates (`advance` mode).
+`update_branch` is asynchronous: it confirms
 scheduling only, not completion, so callers must verify the updated head on a
 subsequent read. All fields are optional when the section is omitted:
 
@@ -778,6 +785,11 @@ subsequent read. All fields are optional when the section is omitted:
 | `advance_update_refused` | operation failure, exit 1 | GitHub refused `pulls/{number}/update-branch` with HTTP 403, 409, or 422 |
 | `advance_update_unproven` | operation failure, exit 1 | GitHub's `update-branch` response did not confirm that the asynchronous update request was accepted |
 | `advance_forge_unsupported` | operation failure, exit 1 | `update_branch` was called on Forgejo |
+| `advance_already_up_to_date` | advance decision | Pull request is already on the live base tip |
+| `advance_ordinary_in_flight` | advance decision | Another ordinary pull request on the live base tip has non-failing CI in flight |
+| `advance_ordinary_first` | advance decision | Held behind an eligible ordinary candidate |
+| `advance_sensitive_ready` | advance decision | Held because a sensitive pull request on the live base tip is already in flight or green |
+| `advance_one_per_run` | advance decision | Another candidate was already updated in this run |
 
 ## The forge
 

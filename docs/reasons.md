@@ -75,6 +75,11 @@ Ordinary `approved_at_head` is not in this table.
 | `comparison_not_ahead`, `comparison_base_mismatch` | Decision | The comparison is not of commits ahead of the current base | Update the branch, then run again |
 | `incomplete_changed_files`, `invalid_changed_file_count`, `invalid_changed_path` | Decision | The list of changed files is incomplete or has an entry that the gate cannot judge | A person reviews and merges, or make the change smaller |
 | `invalid_comparison_commits`, `comparison_head_mismatch`, `invalid_head_commit_time` | Decision or refusal | The forge did not prove the commit time of the head | Run again. If it repeats, a person merges |
+| `advance_already_up_to_date` | Decision | The pull request is already on the live base tip | Wait for CI and merge |
+| `advance_ordinary_in_flight` | Decision | An ordinary pull request on the live base tip has non-failing CI in flight | Wait for that pull request to finish |
+| `advance_ordinary_first` | Decision | An eligible ordinary pull request takes priority | Wait for ordinary pull requests first |
+| `advance_sensitive_ready` | Decision | A sensitive pull request on the live base tip is already in flight or green | Wait for that pull request to finish |
+| `advance_one_per_run` | Decision | Another pull request was already updated in this run | Wait for the next advance run |
 
 ## A forge read or write failed
 

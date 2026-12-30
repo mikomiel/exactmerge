@@ -1,0 +1,129 @@
+"""Tests for serial auto-advance (``run_advance``, CLI, and trusted context)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from merge_guard import cli, engine
+from merge_guard import policy as mg
+from merge_guard.forge import ApiError
+
+OLD_BASE, LIVE_TIP, T0, T1 = "0" * 40, "1" * 40, "2026-11-11T07:29:06Z", "2026-11-11T07:30:30Z"
+_sha = lambda n: f"{n:040x}"
+_rs = lambda out: {d["number"]: d["reason"] for d in out}
+_pol = lambda **adv: mg.load_policy({
+    "repository": {"name": "o/r", "base_branch": "main", "forge": "github"},
+    "review": {"reviewer_id": 42, "reviewer_login": "rev[bot]", "required_checks": ["checks"],
+               "carry_unchanged_diff": False, "require_reviewed_head": True, "allow_clean_refresh": True},
+    "paths": {"ordinary": ["README.md"]}, "advance": {"enabled": True, **adv}})
+_rev = lambda h, rid=1, uid=42, login="rev[bot]", kind="Bot", body=None: {
+    "id": rid, "user": {"id": uid, "login": login, "type": kind}, "state": "APPROVED",
+    "commit_id": h, "submitted_at": T1, "_body": f"Reviewed-Head: {h}" if body is None else body}
+_run = lambda h, name="checks", status="completed", conclusion="success": {
+    "id": 1, "name": name, "head_sha": h, "status": status, "conclusion": conclusion,
+    "app": {"id": mg.ACTIONS_APP_ID}, "check_suite": {"id": 1}}
+_st = lambda state="success", ctx="review", login="github-actions[bot]": {
+    "id": 1, "context": ctx, "state": state, "description": "", "creator": {"login": login, "type": "Bot"}}
+_pr = lambda n, h, *, base=OLD_BASE, files=("README.md",), state="behind", mergeable=True, draft=False, repo="o/r", reviews=None, runs=None, statuses=None: {
+    "number": n, "state": "open", "draft": draft, "mergeable": mergeable, "mergeable_state": state,
+    "changed_files": len(files), "base": {"ref": "main", "sha": base, "repo": {"full_name": "o/r"}},
+    "head": {"sha": h, "repo": {"full_name": repo} if repo else None}, "user": {"login": "author"},
+    "_files": list(files), "_reviews": [_rev(h)] if reviews is None else reviews,
+    "_runs": [_run(h)] if runs is None else runs, "_statuses": [_st("pending")] if statuses is None else statuses}
+
+
+class FakeForge:
+    name = "github"
+    def __init__(self, prs, *, tip=LIVE_TIP, refresh_ok=True):
+        self.prs, self.tip, self.refresh_ok = {p["number"]: p for p in prs}, tip, refresh_ok
+        self.calls, self.updates, self.on_pull, self.on_update, self.on_tip = [], [], None, None, None
+    def pulls(self):
+        self.calls.append("pulls")
+        return [{"number": n, "head": {"sha": p["head"]["sha"]}} for n, p in self.prs.items()]
+    def pull(self, n): return self.on_pull(n, dict(self.prs[n])) if self.on_pull else dict(self.prs[n])
+    def reviews(self, n): return list(self.prs[n]["_reviews"])
+    def review_edit_state(self, n): return {r["id"]: {"body": r["_body"], "last_edited_at": None} for r in self.prs[n]["_reviews"]}
+    def base_changed_at(self, n): return None
+    def request(self, path): return {"permission": "write", "user": {"id": 99 if path.split("/")[1] == "maint" else 1}}
+    def check_runs(self, sha): return [r for p in self.prs.values() if p["head"]["sha"] == sha for r in p["_runs"]]
+    def statuses(self, sha): return [s for p in self.prs.values() if p["head"]["sha"] == sha for s in p["_statuses"]]
+    def compare(self, base, head):
+        p = next(x for x in self.prs.values() if x["head"]["sha"] == head)
+        return {"status": "ahead", "base_commit": {"sha": base}, "merge_base_commit": {"sha": p["base"]["sha"]},
+                "commits": [{"commit": {"committer": {"date": T0}}}], "files": [{"filename": f, "status": "modified"} for f in p["_files"]]}
+    def commit_time(self, sha): return T0
+    def branch_head(self, _b): return self.on_tip() if self.on_tip else self.tip
+    def prove_clean_refresh(self, *_a): return self.refresh_ok
+    def update_branch(self, n, sha):
+        if self.on_update:
+            self.on_update(n, sha)
+        self.updates.append((n, sha))
+
+
+def test_disabled_priority_anti_storm_and_dry_run():
+    idle = FakeForge([_pr(1, _sha(10))])
+    assert engine.run_advance(idle, _pol(enabled=False), True) == [] and idle.calls == []
+    prs = [_pr(1, _sha(1), files=("src/a.py",)), _pr(2, _sha(2)), _pr(3, _sha(3))]
+    api = FakeForge(prs)
+    assert _rs(engine.run_advance(api, _pol(include_sensitive=True), True)) == {1: "advance_ordinary_first", 2: "advanced", 3: "advance_one_per_run"}
+    assert api.updates == [(2, _sha(2))]
+    assert [(d["number"], d["eligible"], d["advanced"]) for d in engine.run_advance(
+        FakeForge(prs), _pol(include_sensitive=True), False)] == [(1, False, False), (2, True, False), (3, True, False)]
+    live_ord = _pr(1, _sha(1), base=LIVE_TIP, state="blocked", runs=[_run(_sha(1), status="in_progress", conclusion=None)])
+    assert _rs(engine.run_advance(FakeForge([live_ord, _pr(2, _sha(2))]), _pol(), True)) == {1: "advance_already_up_to_date", 2: "advance_ordinary_in_flight"}
+    failed_live = _pr(1, _sha(1), base=LIVE_TIP, state="blocked", runs=[_run(_sha(1), conclusion="failure")])
+    assert _rs(engine.run_advance(FakeForge([failed_live, _pr(2, _sha(2))]), _pol(), True)) == {1: "required_check_not_success", 2: "advanced"}
+    live_sens, sens_b = _pr(1, _sha(1), base=LIVE_TIP, files=("src/a.py",), state="clean"), _pr(2, _sha(2), files=("src/b.py",))
+    assert _rs(engine.run_advance(FakeForge([live_sens, sens_b]), _pol(include_sensitive=True), True))[2] == "advance_sensitive_ready"
+    assert _rs(engine.run_advance(FakeForge([sens_b]), _pol(), True))[2] == "sensitive_paths"
+    assert _rs(engine.run_advance(FakeForge([sens_b]), _pol(include_sensitive=True), True))[2] == "advanced"
+
+
+@pytest.mark.parametrize(("kw", "code"), [
+    ({"runs": []}, "required_check_run_missing"), ({"runs": [_run(_sha(1), conclusion="failure")]}, "required_check_not_success"),
+    ({"runs": [_run(_sha(1), status="in_progress", conclusion=None)]}, "required_check_not_success"),
+    ({"runs": [_run(_sha(1)), _run(_sha(1), name="extra", conclusion="failure")]}, "additional_check_not_green"),
+    ({"statuses": [_st("failure", ctx="ext")]}, "additional_status_not_green"), ({"statuses": [_st("success", login="evil")]}, "untrusted_review_status"),
+    ({"repo": None}, "pull_request_from_fork"), ({"mergeable": False, "state": "dirty"}, "mergeability_not_clean"),
+    ({"draft": True}, "pull_request_is_draft"), ({"reviews": [_rev(_sha(1), uid=99, login="maint", kind="User")]}, "configured_reviewer_required_for_automerge"),
+])
+def test_ci_guard_and_exclusions(kw, code):
+    api = FakeForge([_pr(1, _sha(1), **kw)])
+    assert engine.run_advance(api, _pol(include_sensitive=True), True)[0]["reason"] == code and api.updates == []
+
+
+def test_shared_head_behind_refresh_toctou_refusal_and_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys):
+    assert _rs(engine.run_advance(FakeForge([_pr(1, _sha(5)), _pr(2, _sha(5))]), _pol(), True)) == {1: "shared_head", 2: "shared_head"}
+    body = f"<!-- github-review:{_sha(8)} -->\n<!-- github-review-base:{_sha(7)} -->\nReviewed-Head: {_sha(8)}"
+    cr_pr = _pr(1, _sha(9), reviews=[_rev(_sha(8), body=body)])
+    assert _rs(engine.run_advance(FakeForge([cr_pr], refresh_ok=True), _pol(), True))[1] == "advanced"
+    assert _rs(engine.run_advance(FakeForge([cr_pr], refresh_ok=False), _pol(), True))[1] != "advanced"
+    api, seen = FakeForge([_pr(1, _sha(1)), _pr(2, _sha(2))]), {}
+    api.on_pull = lambda n, p: (seen.__setitem__(n, seen.get(n, 0) + 1) or ({**p, "head": {"sha": _sha(99), "repo": {"full_name": "o/r"}}} if n == 1 and seen[1] == 3 else p))
+    assert _rs(engine.run_advance(api, _pol(), True)) == {1: "refs_changed", 2: "advanced"}
+    api2, tc = FakeForge([_pr(1, _sha(1)), _pr(2, _sha(2))]), [0]
+    api2.on_tip = lambda: (tc.__setitem__(0, tc[0] + 1) or (LIVE_TIP if tc[0] == 1 else _sha(88)))
+    assert engine.run_advance(api2, _pol(), True)[0]["reason"] == "refs_changed" and api2.updates == []
+    api3 = FakeForge([_pr(1, _sha(1)), _pr(2, _sha(2))])
+    api3.on_update = lambda n, _s: (_ for _ in ()).throw(ApiError("advance_update_refused", 409)) if n == 1 else None
+    assert _rs(engine.run_advance(api3, _pol(), True)) == {1: "advance_update_refused", 2: "advanced"}
+    api4 = FakeForge([_pr(1, _sha(1))])
+    api4.on_update = lambda _n, _s: (_ for _ in ()).throw(ApiError("github_api_failed", 500))
+    with pytest.raises(engine.MergeRunFailed, match="^github_api_failed$"):
+        engine.run_advance(api4, _pol(), True)
+    for k, v in (("GITHUB_ACTIONS", "true"), ("GITHUB_REPOSITORY", "o/r"), ("GITHUB_REF", "refs/heads/main"),
+                 ("GITHUB_REF_PROTECTED", "true"), ("GITHUB_WORKFLOW_REF", "o/r/.github/workflows/merge-guard-advance.yml@refs/heads/main")):
+        monkeypatch.setenv(k, v)
+    for ev in ("push", "workflow_run", "schedule"):
+        monkeypatch.setenv("GITHUB_EVENT_NAME", ev)
+        assert engine.trusted_context_problem(_pol(), "advance") is None
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request_target")
+    assert engine.trusted_context_problem(_pol(), "advance") == "event_not_allowed"
+    cfg = tmp_path / "p.toml"
+    cfg.write_text('[repository]\nname="o/r"\nbase_branch="main"\nforge="github"\n[review]\nreviewer_id=42\n'
+                   'reviewer_login="rev[bot]"\nrequired_checks=["checks"]\n[paths]\nordinary=["README.md"]\n[advance]\nenabled=false\n', encoding="utf-8")
+    assert cli.main(["advance", "--policy", str(cfg)]) == cli.EXIT_OK and json.loads(capsys.readouterr().out) == {"mode": "advance", "apply": False, "result": []}
+    assert cli.main(["advance", "--apply", "--policy", str(cfg)]) == cli.EXIT_UNUSABLE and json.loads(capsys.readouterr().out)["error"] == "write_refused_outside_trusted_workflow"

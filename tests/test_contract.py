@@ -18,9 +18,10 @@ def test_action_inputs_are_pinned():
     assert set(action["inputs"]) == {"mode", "policy", "token"}
     assert action["inputs"]["mode"]["required"] is True
     assert action["inputs"]["policy"]["default"] == ".github/merge-guard.toml"
-    # One output, derived from the envelope: a consumer may gate a release on it.
-    assert set(action["outputs"]) == {"merged"}
+    # Outputs derived from the envelope: consumers may gate follow-ups on them.
+    assert set(action["outputs"]) == {"merged", "advanced"}
     assert action["outputs"]["merged"]["value"] == "${{ steps.envelope.outputs.merged }}"
+    assert action["outputs"]["advanced"]["value"] == "${{ steps.envelope.outputs.advanced }}"
     step = next(
         item for item in action["runs"]["steps"] if "scripts/merge_guard.py" in item.get("run", "")
     )
@@ -70,7 +71,7 @@ def test_this_repository_policy_uses_only_known_fields():
 
 def test_exit_codes_and_modes_are_pinned():
     assert (cli.EXIT_OK, cli.EXIT_OPERATIONAL, cli.EXIT_UNUSABLE) == (0, 1, 2)
-    assert cli.MODES == ("status", "review", "merge", "batch", "explain", "doctor")
+    assert cli.MODES == ("status", "review", "merge", "advance", "batch", "explain", "doctor")
 
 
 def test_the_document_covers_every_mode_and_exit_code():
@@ -179,6 +180,26 @@ def test_the_documents_cover_the_advance_policy_fields_and_each_of_its_codes():
     exit_codes = {line.split("|")[1].strip(): line for line in cli_text.splitlines()
                   if line.startswith("| 2 |")}
     assert "policy_advance_forge_unsupported" in exit_codes["2"]
+
+
+ADVANCE_DECISION_CODES = (
+    "advance_already_up_to_date",
+    "advance_ordinary_in_flight",
+    "advance_ordinary_first",
+    "advance_sensitive_ready",
+    "advance_one_per_run",
+)
+
+
+def test_advance_decision_codes_match_source_and_documents():
+    source = "".join(path.read_text(encoding="utf-8")
+                     for path in (ROOT / "merge_guard").glob("*.py"))
+    cli_text = (ROOT / "docs" / "cli.md").read_text(encoding="utf-8")
+    reasons_text = (ROOT / "docs" / "reasons.md").read_text(encoding="utf-8")
+    for code in ADVANCE_DECISION_CODES:
+        assert f'"{code}"' in source, code
+        assert f"| `{code}` | advance decision |" in cli_text, code
+        assert f"`{code}`" in reasons_text, code
 
 
 def test_advance_policy_validation():
