@@ -321,6 +321,9 @@ def _prove_stale_clean_refresh(api: Forge, pr: dict[str, Any], policy: mg.Policy
     if mg.clean_refresh_candidate(pr["reviews"], pr["head"]["sha"], pr["user"]["login"],
                                   set(pr["maintainers"]), policy) is None:
         return None  # No approval to prove: nothing to read, and no read that can fail.
+    if (silence.proof_seconds >= MAX_CLEAN_REFRESH_SECONDS
+            and not any(k[3] == pr["head"]["sha"] for k in silence.proven_refreshes)):
+        return None  # No time for a new proof. The base of a cached one is known only after the reads.
     tip = silence.read(api.branch_head, policy.base_branch)
     if not mg.valid_sha(tip):
         return None

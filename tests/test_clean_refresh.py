@@ -1460,6 +1460,31 @@ def test_batch_does_not_compare_a_behind_pull_request_without_an_approval(tmp_pa
     assert _preview_reasons(fake) == (0, {"current_head_approval_required": 1})
 
 
+def test_batch_does_not_compare_a_behind_pull_request_after_the_proof_budget(tmp_path, monkeypatch):
+    fake = _behind_fake(_make_clean_refresh_repo(tmp_path))
+    monkeypatch.setattr(engine, "MAX_CLEAN_REFRESH_SECONDS", 0.0)
+
+    def unreadable(base, head):
+        raise ApiError("github_api_failed")
+
+    monkeypatch.setattr(fake, "compare", unreadable)
+
+    assert _preview_reasons(fake) == (0, {"current_head_approval_required": 1})
+    assert fake.proof_calls == []
+
+
+def test_a_cached_proof_of_a_behind_pull_request_counts_after_the_proof_budget(tmp_path):
+    fake = _behind_fake(_make_clean_refresh_repo(tmp_path))
+    pr = {**fake.prs[0], "reviews": fake.reviews(1), "maintainers": []}
+    silence = engine.Silence()
+    proof = engine._prove_stale_clean_refresh(fake, pr, _policy(), silence)
+    assert proof is not None
+
+    silence.proof_seconds = engine.MAX_CLEAN_REFRESH_SECONDS
+    assert engine._prove_stale_clean_refresh(fake, pr, _policy(), silence) == proof
+    assert len(fake.proof_calls) == 1
+
+
 def test_batch_proves_an_up_to_date_head_only_once(tmp_path):
     data = _make_clean_refresh_repo(tmp_path)
     head = _commit(Path(data["repo"]), {"README.md": "unreviewed\n"}, "more work")
