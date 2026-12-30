@@ -13,10 +13,26 @@ from merge_guard.queue_turn import RepositoryTurn
 
 A, B = "a" * 40, "b" * 40
 ACTIVE = "queue=active reason=- owner=queue pos=1"
+RED = "queue=parked reason=ci_failed owner=author pos=-"
+RED_HELD = f"{RED} run=7 held=deploy_in_progress"
 
 
 def parked(reason):
     return {"reason": reason, "head": A, "run": [None, None], "review": [None, None]}
+
+
+def red_parks(run):
+    """A park with a run id and one with ``run``, or without the list when ``run`` is ``None``."""
+    bad = parked("ci_failed")
+    if run is None:
+        del bad["run"]
+    else:
+        bad["run"] = run
+    return {"active": None, "parked": {"1": {**parked("ci_failed"), "run": [7, 1]}, "2": bad}}
+
+
+#: Only the first of the two parks names its run.
+ONE_RUN = {1: (f"{RED} run=7", A), 2: (RED, A)}
 
 
 def eligible(position, reason="-"):
@@ -27,14 +43,17 @@ def eligible(position, reason="-"):
     ({"active": None}, None, {1: eligible(1), 2: eligible(2)}),
     ({"active": {"pr": 2}}, None, {1: eligible(2), 2: (ACTIVE, None)}),
     ({"active": None}, {2: "reviewing"}, {1: eligible(1), 2: eligible(2, "reviewing")}),
-    ({"active": None, "parked": {"1": parked("conflict")}}, None,
+    ({"active": None, "parked": {"1": {**parked("conflict"), "run": [7, 1]}}}, None,
      {1: ("queue=parked reason=conflict owner=author pos=-", A), 2: eligible(1)}),
     ({"active": None, "parked": {"1": parked("author_hold")}}, None,
      {1: ("queue=parked reason=author_hold owner=author pos=-", None), 2: eligible(1)}),
     ({"active": None, "parked": {"1": parked("renovate_major")}, "consented": {"1": [B, "renovate_major"]}},
      None, {1: ("queue=parked reason=renovate_consent_stale owner=operator pos=-"
                 + f" consented={B} hold=major", None), 2: eligible(1)}),
-], ids=["eligible", "active", "reasons", "parked", "held-park", "stale-consent"])
+    *[(red_parks(run), None, ONE_RUN)
+      for run in ([None, 1], [True, 1], [0, 1], [-3, 1], ["7", 1], [], None)],
+], ids=["eligible", "active", "reasons", "parked", "held-park", "stale-consent", "run-none", "run-bool",
+        "run-zero", "run-negative", "run-text", "run-empty", "run-missing"])
 def test_the_descriptions(row, reasons, expected):
     assert qs.descriptions({"parked": {}, **row}, [1, 2], "-", reasons) == expected
 
@@ -108,8 +127,11 @@ PARTIAL = {"ok": True, "published": {"2": [B, "new"], "9": [B, "new"]}}
      {"1": HELD, "2": [B, "new"]}),
     ({"1": HELD, "2": HELD}, {1: (qs.QUEUE_HELD, None)}, {"reassert_held": True, "retain_published": [2]}, None,
      True, {"2": HELD}, {"1": [B, qs.QUEUE_HELD], "2": HELD}),
+    ({"1": [A, RED_HELD]}, {1: (RED_HELD, A)}, {"reassert_held": True}, None, True, {}, {"1": [A, RED_HELD]}),
+    ({"1": [A, RED_HELD]}, NEW, {}, UNPROVEN, False, {"1": [A, RED_HELD]}, {"1": [A, RED_HELD]}),
 ], ids=["first", "done", "retained", "reassert", "release", "unproven", "failed-release", "refused", "raised",
-        "claim-not-text", "retained-with-new-text", "no-answer-for-one", "reassert-beside-retained"])
+        "claim-not-text", "retained-with-new-text", "no-answer-for-one", "reassert-beside-retained",
+        "reassert-run-hold", "failed-run-release"])
 def test_what_is_published_and_kept(before, described, options, answer, ok, known, after):
     result, sent, record = publish({"published": before}, described, answer, **options)
     assert (result, sent[0][1], record) == (ok, known, after)
