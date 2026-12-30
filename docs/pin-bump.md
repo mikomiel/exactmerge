@@ -101,9 +101,10 @@ behind the base branch, so that its checks run again and it can merge
 ([serial auto-advance](cli.md#serial-auto-advance)). It is off by default.
 
 - Who: a repository on GitHub whose branch protection requires an up-to-date branch.
-- Change: nothing is required. To use it, follow the setup steps for `advance` in
-  [setup.md](setup.md), and pin this release in every workflow first: an older release
-  refuses a policy with an `[advance]` section.
+- Change: nothing is required. To use it, follow
+  [the setup steps](setup.md#optional-update-pull-requests-one-at-a-time). They need a new
+  GitHub App. Pin this release in every workflow first: an older release refuses a policy
+  with an `[advance]` section.
 
 **`release-finalize` refuses a wheel with another version.** When the files hold a wheel of
 your project that is not of the released version, it stops with `pypi_mismatch`, and the
