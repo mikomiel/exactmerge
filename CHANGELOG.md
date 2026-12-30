@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.25.0](https://github.com/mikomiel/merge-guard/compare/v0.24.0...v0.25.0) (2026-12-30)
+
+
+### Features
+
+* **review:** let a person approve last for an outside author ([#392](https://github.com/mikomiel/merge-guard/issues/392)) ([07e1373](https://github.com/mikomiel/merge-guard/commit/07e137374e38c0f0c3ca9b6b1327eff1a83402e4))
+
+
+### Bug Fixes
+
+* **review:** let a pull request of the repository decide a head it shares with a fork ([#389](https://github.com/mikomiel/merge-guard/issues/389)) ([9bba679](https://github.com/mikomiel/merge-guard/commit/9bba6790bb9b08e3eb1e19d94ad37dd5009fdfe7))
+
 ## [0.24.0](https://github.com/mikomiel/merge-guard/compare/v0.23.0...v0.24.0) (2026-12-30)
 
 
