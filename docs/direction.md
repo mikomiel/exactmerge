@@ -6,10 +6,10 @@ here changes it.
 
 ## Roadmap at a glance
 
-- **Now**: move the merge executor here in small steps.
+- **Now**: wire the imported queue modules into a merge mode.
 - **Next**: a later release removes the key `carry_unchanged_diff`.
-- **Later**: the queue and merging of the executor. Whether to merge a batch of pull
-  requests in one step is not decided.
+- **Later**: whether to merge a batch of pull requests in one step is not decided
+  ([#102](https://github.com/mikomiel/merge-guard/issues/102)).
 - **Not planned**: a hosted service, a merge train, an agent-initiated merge operation,
   a third-party HTTP client in the gate, and a registry release before the command-line
   contract settles.
@@ -17,15 +17,24 @@ here changes it.
 ## Users
 
 - Developers who let AI coding agents open pull requests on GitHub and want a
-  merge to happen only on evidence bound to the exact head.
+  merge to happen only on evidence bound to the exact head (with optional
+  clean-refresh reuse on GitHub).
 - Self-hosters who run a fleet of agent sessions against Forgejo or Gitea and
   need the same rules there.
 
 ## Today
 
-- **Evidence gate**: a merge needs an approving review and a green CI verdict that
-  both belong to the exact head. Every refusal has a stable code. A person merges a
+- **Evidence gate**: by default, a merge needs an approving review and a green CI verdict
+  that both belong to the exact head. On GitHub, opt-in `[review] allow_clean_refresh`
+  (off by default) reuses an earlier unedited approval from the configured reviewer when
+  git proves the new head only merges the base branch
+  ([cli.md](cli.md#clean-refresh)). Every refusal has a stable code. A person merges a
   change to a sensitive path.
+- **Merge executor and queue**: the import is complete
+  ([#99](https://github.com/mikomiel/merge-guard/issues/99)). `git_proof.is_clean_refresh`
+  is used by the GitHub gate when `allow_clean_refresh` is enabled, and
+  [queue_rehearsal](queue-rehearsal.md) exercises the [operations](executor-operations.md)
+  interface and multi-repository passes (`queue_pass`). No merge mode uses the queue yet.
 - **Several pull requests**: one merge run merges at most one, the oldest eligible
   one first. A failure that belongs to one pull request does not stop the others,
   and a landed merge is reported: [cli.md](cli.md#a-pull-request-that-cannot-be-read).
@@ -46,19 +55,25 @@ here changes it.
 ## Planned
 
 - **The key `carry_unchanged_diff`**: it has no effect now, and a later release
-  removes it. An approval counts only for its own head
+  removes it. By default an approval counts only for its own head; on GitHub, opt-in
+  `[review] allow_clean_refresh` handles git-proven base-branch merges
+  ([cli.md](cli.md#clean-refresh))
   ([#48](https://github.com/mikomiel/merge-guard/issues/48)).
-- **The merge executor**: all of it moves here in small steps. The rules for
-  [CI evidence](ci-evidence.md), the [proofs from the commits](git-proof.md) and the
-  [interface to the gate that does the work](executor-operations.md) are here as a
-  library. Only the rehearsal uses the interface, with recorded answers, and no command
-  uses the other two yet. So is [the format of the queue state](queue-state.md),
-  with its lock, its write and one command that shows it or unparks a pull request. The queue
-  and merging come last, after their source is stable ([#99](https://github.com/mikomiel/merge-guard/issues/99)).
+- **The merge executor**: the import is complete
+  ([#99](https://github.com/mikomiel/merge-guard/issues/99)); wiring the queue into a
+  merge mode remains. The rules for [CI evidence](ci-evidence.md), the
+  [proofs from the commits](git-proof.md) and the
+  [interface to the gate that does the work](executor-operations.md) are here. Only the
+  rehearsal uses the interface, with recorded answers; `git_proof.is_clean_refresh` is
+  used by the GitHub gate when `allow_clean_refresh` is enabled, while
+  `git_proof.run_base_proof` and `merge_guard/evidence.py` are not called by a command
+  yet. Also here is [the format of the queue state](queue-state.md),
+  with its lock, its write and one command that shows it or unparks a pull request.
   [The order of the queue](queue-order.md), [its reading of the CI evidence](queue-evidence.md) and
   [the rules of a park](queue-parks.md) are here too, each with a read-only command, and so is
   [who can get a review before its turn](queue-review.md). A
-  [rehearsal](queue-rehearsal.md) shows the turns of one repository on recorded data, with
+  [rehearsal](queue-rehearsal.md) shows the turns of one or more repositories (with
+  `queue_pass`) on recorded data, with
   [the rules of a hold](queue-holds.md), [an election](queue-election.md),
   [the active pull request](queue-active.md), [a recorded batch](queue-batch.md),
   [the queue status](queue-status.md) and [a guard before each write but the status texts](queue-guard.md).
