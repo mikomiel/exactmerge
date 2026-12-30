@@ -148,7 +148,8 @@ class GitFake:
         self.proof_calls: list[tuple[str, str, str, str]] = []
 
     def pulls(self):
-        return [{"number": pr["number"], "head": {"sha": pr["head"]["sha"]}} for pr in self.prs]
+        return [{"number": pr["number"], "head": {"sha": pr["head"]["sha"], "repo": pr["head"].get("repo")}}
+                for pr in self.prs]
 
     def pull(self, number):
         return next(pr for pr in self.prs if pr["number"] == number)

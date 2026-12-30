@@ -88,6 +88,17 @@ def _at(data: Any, *keys: str) -> Any:
     return data
 
 
+def _head(data: Any) -> dict[str, Any]:
+    """The head commit of a pull request, and the repository that has its branch.
+
+    Without a head branch (flow 1, pushed to refs/for/), Forgejo names the base
+    repository as the head's. Only flow 0 says where the head branch is.
+    """
+    flow = _at(data, "flow")
+    repo = _at(data, "head", "repo", "full_name") if type(flow) is int and flow == 0 else None
+    return {"sha": _at(data, "head", "sha"), "repo": {"full_name": repo}}
+
+
 def _count(value: Any) -> int | None:
     """The count a header names: at most 18 ASCII digits, not U+00B2 or U+0663.
 
@@ -326,7 +337,7 @@ class Forgejo:
 
     def pulls(self) -> list[dict[str, Any]]:
         listing = self._pages("pulls", {"state": "open", "base": self.policy.base_branch})
-        return [{"number": entry.get("number"), "head": {"sha": _at(entry, "head", "sha")}}
+        return [{"number": entry.get("number"), "head": _head(entry)}
                 if isinstance(entry, dict) else entry for entry in listing]
 
     def pull(self, number: int) -> dict[str, Any]:
@@ -336,10 +347,6 @@ class Forgejo:
         if not isinstance(data, dict):
             return data
         mergeable = data.get("mergeable")
-        # Without a head branch (flow 1, pushed to refs/for/), Forgejo names the base
-        # repository as the head's. Only flow 0 says where the head branch is.
-        flow = data.get("flow")
-        head_repo = _at(data, "head", "repo", "full_name") if type(flow) is int and flow == 0 else None
         return {
             "number": data.get("number"),
             "state": data.get("state"),
@@ -354,7 +361,7 @@ class Forgejo:
             "merge_commit_sha": data.get("merge_commit_sha"),
             "base": {"ref": _at(data, "base", "ref"), "sha": _at(data, "base", "sha"),
                      "repo": {"full_name": _at(data, "base", "repo", "full_name")}},
-            "head": {"sha": _at(data, "head", "sha"), "repo": {"full_name": head_repo}},
+            "head": _head(data),
             "user": {"login": _at(data, "user", "login")},
         }
 
