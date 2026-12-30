@@ -301,15 +301,12 @@ def _prove_clean_refresh(
 
 
 def _prove_behind_clean_refresh(api: Forge, pr: dict[str, Any], comp_base: str,
-                                policy: mg.Policy, silence: Silence) -> bool:
+                                policy: mg.Policy, silence: Silence) -> CleanRefreshProof | None:
     """Prove a behind pull request previously clean-refreshed onto ``comp_base``."""
-    try:
-        return _prove_clean_refresh(
-            api, pr, pr["reviews"], set(pr["maintainers"]), policy,
-            base_changed_read=False, base_changed_at=None,
-            silence=silence, base_override=comp_base) is not None
-    except (ApiError, mg.Unusable):
-        return False
+    return silence.read(
+        _prove_clean_refresh, api, pr, pr["reviews"], set(pr["maintainers"]), policy,
+        base_changed_read=False, base_changed_at=None,
+        silence=silence, base_override=comp_base)
 
 
 def _clean_refresh_proven(
@@ -1108,10 +1105,16 @@ def _advance_ci_state(runs: Any, statuses: Any, head: str,
     remaining = [(code, blocking) for code, _names, blocking
                  in mg.check_findings(runs, statuses, head, policy)
                  if code != "review_status_not_success"]
-    in_flight = all(code not in ("required_check_run_missing", "untrusted_review_status",
-                                 "additional_status_not_green")
-                    and all(run.get("status") != "completed" for run in blocking)
-                    for code, blocking in remaining)
+    latest_statuses: dict[str, dict[str, Any]] = {}
+    for status in statuses:
+        key = status["context"]
+        if key != policy.gate_context and (key not in latest_statuses or status["id"] > latest_statuses[key]["id"]):
+            latest_statuses[key] = status
+    status_failed = any(s.get("state") not in ("success", "pending") for s in latest_statuses.values())
+    in_flight = (not status_failed) and all(
+        code not in ("required_check_run_missing", "untrusted_review_status")
+        and all(run.get("status") != "completed" for run in blocking)
+        for code, blocking in remaining)
     return (remaining[0][0] if remaining else None), in_flight
 
 
@@ -1169,10 +1172,12 @@ def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, An
             on_live = start == live_tip and comparison.get("status") == "ahead"
             pr_comp, comp_base = (comparison, live_tip) if on_live else (silence.read(api.compare, start, head), start)
             verdict = plan[head]
+            refresh_proof = approved_refresh.get(number) if verdict[1] == "approved_clean_refresh" else None
             if (verdict[0] != "success" and not on_live and policy.allow_clean_refresh
-                    and verdict in mg.CLEAN_REFRESH_VERDICTS
-                    and _prove_behind_clean_refresh(api, pr, comp_base, policy, silence)):
-                verdict = ("success", "approved_clean_refresh")
+                    and verdict in mg.CLEAN_REFRESH_VERDICTS):
+                refresh_proof = _prove_behind_clean_refresh(api, pr, comp_base, policy, silence)
+                if refresh_proof is not None:
+                    verdict = ("success", "approved_clean_refresh")
             if verdict[0] != "success":
                 decision["reason"] = verdict[1]
                 continue
@@ -1204,23 +1209,24 @@ def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, An
         elif ci_blocker is not None:
             decision["reason"] = ci_blocker
         else:
-            (ord_cands if is_ord else sens_cands).append((decision, current))
+            (ord_cands if is_ord else sens_cands).append((decision, current, pr, refresh_proof))
     hold, held = (("advance_ordinary_in_flight", ord_cands + sens_cands) if ordinary_in_flight
                   else ("advance_ordinary_first", sens_cands) if ord_cands
                   else ("advance_sensitive_ready", sens_cands) if sens_cands and sensitive_ready
                   else (None, []))
-    for item, _ in held:
+    for item, *_ in held:
         item["reason"] = hold
     pool = ord_cands if hold == "advance_ordinary_first" else ([] if hold else sens_cands)
     if not apply:
-        for item, _ in pool:
+        for item, *_ in pool:
             item.update(eligible=True, reason="eligible")
     else:
-        for idx, (decision, current) in enumerate(pool):
+        for idx, (decision, current, pr, refresh_proof) in enumerate(pool):
+            number, head, author = decision["number"], decision["head"], pr["user"]["login"]
             reading_tip = False
             try:
-                latest = silence.read(api.pull, decision["number"])
-                _count_move(counts, latest, decision["head"], policy)
+                latest = silence.read(api.pull, number)
+                _count_move(counts, latest, head, policy)
                 reading_tip = True
                 fresh_tip = silence.read(api.branch_head, policy.base_branch)
             except (ApiError, mg.Unusable) as exc:
@@ -1236,8 +1242,39 @@ def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, An
                     or latest.get("mergeable_state") != "behind"):
                 decision["reason"] = "refs_changed"
                 continue
+            if counts[head] > 1:
+                decision["reason"] = "shared_head"
+                continue
             try:
-                api.update_branch(decision["number"], decision["head"])
+                if refresh_proof is not None:
+                    if (not isinstance(latest.get("user"), dict)
+                            or latest["user"].get("login") != author
+                            or not silence.read(_verify_clean_refresh_still_valid, api, pr, policy,
+                                                refresh_proof, require_live_base=False)):
+                        decision["reason"] = "current_head_approval_required"
+                        continue
+                else:
+                    reviews = silence.read(api.reviews, number)
+                    maintainers = silence.read(maintainer_ids, api, reviews, author)
+                    reviews = silence.read(with_edit_state, api, latest, reviews, maintainers, policy)
+                    base_changed_at = silence.read(api.base_changed_at, number)
+                    if (mg.review_verdict(reviews, head, author, maintainers, policy,
+                                          pr["head_committed_at"], base_changed_at)[0] != "success"
+                            or mg.review_verdict(reviews, head, author, set(), policy,
+                                                 pr["head_committed_at"], base_changed_at)[0] != "success"):
+                        decision["reason"] = "configured_reviewer_required_for_automerge"
+                        continue
+                fresh_ci, _ = _advance_ci_state(
+                    silence.read(api.check_runs, head), silence.read(api.statuses, head), head, policy)
+            except (ApiError, mg.Unusable) as exc:
+                decision.update(reason=str(exc), **_detail(exc))
+                errors.append(exc)
+                continue
+            if fresh_ci is not None:
+                decision["reason"] = fresh_ci
+                continue
+            try:
+                api.update_branch(number, head)
             except ApiError as exc:
                 decision.update(reason=str(exc), **exc.detail)
                 errors.append(exc)
@@ -1245,7 +1282,7 @@ def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, An
                     continue
                 break
             decision.update(eligible=True, advanced=True, reason="advanced")
-            for later, _ in pool[idx + 1:]:
+            for later, *_ in pool[idx + 1:]:
                 later["reason"] = "advance_one_per_run"
             break
     if errors and not any(item["advanced" if apply else "eligible"] for item in decisions):

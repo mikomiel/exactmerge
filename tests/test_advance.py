@@ -127,3 +127,50 @@ def test_shared_head_behind_refresh_toctou_refusal_and_cli(tmp_path: Path, monke
                    'reviewer_login="rev[bot]"\nrequired_checks=["checks"]\n[paths]\nordinary=["README.md"]\n[advance]\nenabled=false\n', encoding="utf-8")
     assert cli.main(["advance", "--policy", str(cfg)]) == cli.EXIT_OK and json.loads(capsys.readouterr().out) == {"mode": "advance", "apply": False, "result": []}
     assert cli.main(["advance", "--apply", "--policy", str(cfg)]) == cli.EXIT_UNUSABLE and json.loads(capsys.readouterr().out)["error"] == "write_refused_outside_trusted_workflow"
+
+
+def test_review_6561037694_regressions(monkeypatch: pytest.MonkeyPatch):
+    # (a) pending additional status holds; failed additional status + pending required check does not.
+    pend_st = _pr(1, _sha(1), base=LIVE_TIP, state="blocked", statuses=[_st("pending", ctx="ext")])
+    assert _rs(engine.run_advance(FakeForge([pend_st, _pr(2, _sha(2))]), _pol(), True)) == {
+        1: "advance_already_up_to_date", 2: "advance_ordinary_in_flight"}
+    fail_st = _pr(1, _sha(1), base=LIVE_TIP, state="blocked",
+                  runs=[_run(_sha(1), status="in_progress", conclusion=None)],
+                  statuses=[_st("failure", ctx="ext")])
+    assert _rs(engine.run_advance(FakeForge([fail_st, _pr(2, _sha(2))]), _pol(), True)) == {
+        1: "required_check_not_success", 2: "advanced"}
+    # (b) transient ApiError in _prove_behind_clean_refresh accrues Silence.seconds and raises MergeRunFailed.
+    body = f"<!-- github-review:{_sha(8)} -->\n<!-- github-review-base:{_sha(7)} -->\nReviewed-Head: {_sha(8)}"
+    cr_pr = _pr(1, _sha(9), reviews=[_rev(_sha(8), body=body)])
+    api_err = FakeForge([cr_pr])
+    api_err.review_edit_state = lambda _n: (_ for _ in ()).throw(ApiError("github_api_failed", error_class="timeout"))
+    silence = engine.Silence()
+    cr_full = {**cr_pr, "reviews": cr_pr["_reviews"], "maintainers": []}
+    with pytest.raises(ApiError, match="^github_api_failed$"):
+        engine._prove_behind_clean_refresh(api_err, cr_full, OLD_BASE, _pol(), silence)
+    assert silence.seconds > 0.0 and api_err.updates == []
+    monkeypatch.setattr(engine, "_prove_behind_clean_refresh",
+                        lambda *_a: (_ for _ in ()).throw(ApiError("github_api_failed", error_class="timeout")))
+    with pytest.raises(engine.MergeRunFailed, match="^github_api_failed$"):
+        engine.run_advance(FakeForge([cr_pr]), _pol(), True)
+    monkeypatch.undo()
+    # (c) final write recheck blocks dismissed review, invalidated behind refresh, and late CI failure.
+    rev_api = FakeForge([_pr(1, _sha(1))])
+    rev_calls = [0]
+    rev_api.reviews = lambda n: (rev_calls.__setitem__(0, rev_calls[0] + 1) or (
+        list(rev_api.prs[n]["_reviews"]) if rev_calls[0] == 1 else [{**_rev(_sha(1)), "state": "DISMISSED"}]))
+    assert engine.run_advance(rev_api, _pol(), True)[0]["reason"] == "configured_reviewer_required_for_automerge"
+    cr_api, cr_calls = FakeForge([cr_pr], refresh_ok=True), [0]
+    orig_verify = engine._verify_clean_refresh_still_valid
+    monkeypatch.setattr(engine, "_verify_clean_refresh_still_valid", lambda *a, **kw: (
+        cr_calls.__setitem__(0, cr_calls[0] + 1) or (orig_verify(*a, **kw) if cr_calls[0] == 1 else False)))
+    assert engine.run_advance(cr_api, _pol(), True)[0]["reason"] == "current_head_approval_required"
+    monkeypatch.undo()
+    ci_api, ci_calls = FakeForge([_pr(1, _sha(1))]), [0]
+    ci_api.check_runs = lambda sha: (ci_calls.__setitem__(0, ci_calls[0] + 1) or (
+        [_run(sha)] if ci_calls[0] == 1 else [_run(sha, conclusion="failure")]))
+    assert engine.run_advance(ci_api, _pol(), True)[0]["reason"] == "required_check_not_success"
+    # (d) PR2 moving to PR1's head during scan causes PR1 to be refused as shared_head before update_branch.
+    sh_api = FakeForge([_pr(1, _sha(1)), _pr(2, _sha(2))])
+    sh_api.on_pull = lambda n, p: {**p, "head": {"sha": _sha(1), "repo": {"full_name": "o/r"}}} if n == 2 else p
+    assert _rs(engine.run_advance(sh_api, _pol(), True))[1] == "shared_head" and sh_api.updates == []
