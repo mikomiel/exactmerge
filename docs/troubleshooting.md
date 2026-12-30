@@ -48,10 +48,13 @@ branch after the approval: it needs
 `current_head_approval_required` means none is at this head, and two causes are
 worth checking:
 
-- **The approval is at an earlier commit.** It does not count: not after a base
-  update, and not after a commit that leaves the patch identical. A new head needs
+- **The approval is at an earlier commit.** By default it does not count: not after a
+  base update, and not after a commit that leaves the patch identical. A new head needs
   a new approval. `carry_unchanged_diff = true` does not change that in this
-  release.
+  release. On GitHub, opt-in `[review] allow_clean_refresh` (default `false`, requires
+  `require_reviewed_head = true` and `carry_unchanged_diff = false`) lets an earlier
+  unedited approval from the configured reviewer count only when git proves the new
+  head merges the base branch and nothing else ([clean refresh](cli.md#clean-refresh)).
 - **The approving identity does not qualify.** Only the configured reviewer, or a
   user the API reports as write, maintain or admin, counts by default. With
   `require_app_approval` enabled, only the configured App can approve. A

@@ -69,10 +69,15 @@ gh api --paginate "repos/OWNER/REPO/commits/refs/pull/NUMBER/head/check-runs?per
 
 ### A new head needs a new approval
 
-An approval counts only for its own head, also when the patch stays the same. The
-key `carry_unchanged_diff` changed that in older releases. That rule is removed:
-`true` has no effect in this release, and the key is `false` when you leave it out
-([docs/cli.md](cli.md#policy-schema)).
+By default, an approval counts only for its own head, also when the patch stays the
+same. The key `carry_unchanged_diff` changed that in older releases. That rule is
+removed: `true` has no effect in this release, and the key is `false` when you leave
+it out ([docs/cli.md](cli.md#policy-schema)).
+
+On GitHub, opt-in `[review] allow_clean_refresh` (default `false`, requires
+`require_reviewed_head = true` and `carry_unchanged_diff = false`) lets an earlier
+unedited approval from the configured reviewer count when git proves the new head
+only merges the base branch ([clean refresh](cli.md#clean-refresh)).
 
 ## 3. Pin the action
 
