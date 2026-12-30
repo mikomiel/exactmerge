@@ -15,6 +15,7 @@ from merge_guard.queue_order import QueueRules, listing_facts
 from merge_guard.queue_select import elect_row
 from merge_guard.queue_state import QueueStateError, validate
 from merge_guard.queue_turn import RepositoryTurn, TurnRules
+from merge_guard.queue_turns import run_turns
 
 A, B, C, NOW = "a" * 40, "b" * 40, "c" * 40, 10000
 BOT, STALE = "renovate/x", "CI_BASE_STALE"
@@ -281,6 +282,77 @@ def test_a_requested_change_is_read_again_for_the_park(again, outcome, reasons, 
     assert (one.outcome, one.reasons) == (outcome, ["PR_REVIEW_CHANGES_REQUESTED", *reasons])
     assert (one.park or {"review": [None]})["review"][0] == review
     assert one.park is None or (one.park["head"], one.park["run"]) == (A, [7, 1])  # what the verdict was for
+
+
+@pytest.mark.parametrize(("ref", "again", "clears"), [
+    ("task/x", {"review_state": "approved"}, True),
+    ("task/x", {"review_state": "approved", "merge_candidate": False}, False),
+    (BOT, {"latest_delegated_review_state": "APPROVE", "latest_delegated_review_id": 5}, True),
+])
+def test_a_cleared_rejection_on_readback_releases_without_parking(ref, again, clears):
+    one = follow({**CHANGE, "latest_delegated_review_id": 4}, again, ref=ref)
+    assert (one.outcome, one.park, one.active, one.numbers) == ("left", None, None, [1, 2])
+    assert one.saved >= 2 and one.stored == one.row and one.stored["active"] is None
+    assert one.calls == (["inspect", "inspect", (1, False)] if clears else ["inspect", "inspect"])
+
+
+def test_a_cleared_rejection_in_election_pass_gives_slots_back():
+    rejected = {**CHANGE, "review_state": "changes_requested"}
+    one = follow({}, rejected, {}, steps=(elect_row, active_row), labels={"1": [], "2": ["queue/low"]})
+    assert (one.outcome, one.park, one.active, one.numbers) == ("left", None, None, [1, 2])
+    assert (one.row["agent_streak"], one.row["normal_streak"]) == (2, 2)
+    assert one.calls == ["inspect", "inspect", "inspect", (1, False)]
+
+
+@pytest.mark.parametrize("ref", ["task/x", BOT])
+@pytest.mark.parametrize("again", [
+    {"review_state": "changes_requested"},
+    {"latest_delegated_review_state": "REQUEST_CHANGES", "latest_delegated_review_id": 5},
+    CHANGE,
+])
+def test_a_standing_rejection_on_readback_still_parks(ref, again):
+    one = follow({**CHANGE, "latest_delegated_review_id": 4}, again, ref=ref)
+    expected = "renovate_changes_requested" if ref == BOT else "changes_requested"
+    assert (one.outcome, one.park["reason"], one.numbers) == (expected, expected, [2])
+
+
+def test_run_turns_reevaluates_a_concurrently_approved_pull_request():
+    reads = [
+        {**READY, **CHANGE, "latest_delegated_review_id": 4},
+        {**READY, "latest_delegated_review_state": "APPROVE", "latest_delegated_review_id": 5},
+        {**READY, "merge_candidate": False},
+    ]
+    calls, saved = [], []
+
+    def inspect(_, pr):
+        assert pr == 1
+        calls.append("inspect")
+        return reads.pop(0)
+
+    def mark(_, pr, candidate):
+        calls.append((pr, candidate))
+        return {"ok": True, "changed": True}
+
+    gate = SimpleNamespace(**{
+        **dict.fromkeys(_OPERATIONS, lambda *_: pytest.fail("not expected")),
+        "inspect": inspect,
+        "mark_candidate": mark,
+    })
+    facts = listing_facts({"head_refs": {"1": "task/x"}}, [1], QueueRules("owner"))
+    row = {"active": {"pr": 1, "head": A, "base": B, "run": [7, 1], "wait_since": NOW - 10, "started": True},
+           "parked": {}, "agent_streak": 2, "normal_streak": 2}
+    turn = RepositoryTurn("example", CheckedOperations(gate), lambda: NOW, TurnRules(EvidenceRules(True)), queued=[1])
+    numbers = [1]
+    assert run_turns(turn, row, facts, numbers, open_prs={1}, save=lambda: saved.append(deepcopy(row))) is False
+    assert (row["parked"], row["active"]["pr"], numbers) == ({}, 1, [1])
+    assert calls == ["inspect", "inspect", (1, False), "inspect", (1, True)]
+    assert turn.summary["elected"] == [{"pr": 1, "tier": 0}]
+    assert turn.summary["results"] == [
+        {"pr": 1, "outcome": "retained", "reason": "PR_REVIEW_CHANGES_REQUESTED"},
+        {"pr": 1, "outcome": "retained", "reason": "PR_CANDIDATE_MARKED"},
+    ]
+    assert len(saved) == 3 and saved[1]["active"] is None and saved[1]["parked"] == {} and saved[2]["active"]["pr"] == 1
+    assert row["active"]["started"] is False
 
 
 def test_an_error_of_the_state_in_a_park_leaves_the_row_unchanged():
