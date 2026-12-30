@@ -732,8 +732,9 @@ checks still run unchanged.
 
 One run enforces a separate wall-clock clean-refresh proof budget
 (`MAX_CLEAN_REFRESH_SECONDS`, 120 seconds) tracked in `Silence.proof_seconds`
-independently of `Silence.seconds`. Once `Silence.proof_seconds` reaches that
-limit, remaining uncached clean-refresh `(base, head)` candidates return `False`
+independently of `Silence.seconds`. The budget is checked only before a proof
+starts, so a proof that started can take the total past it. Once
+`Silence.proof_seconds` reaches that limit, remaining uncached clean-refresh `(base, head)` candidates return `False`
 before proof-only API reads (`review_edit_state`, `base_changed_at`, `branch_head`,
 or git fetch) so pending statuses still publish within the workflow timeout, while an
 already-proven `(base, head)` tuple can still reuse its cached proof after
@@ -748,10 +749,14 @@ every overlapping path is ordinary (`paths.ordinary`) and keeps one regular
 file mode (`100644` or `100755`) across `reviewed_base`, `reviewed_head`,
 `base`, and `head`. Only when that passes does it hydrate those exact blob
 OIDs via `git/blobs/{sha}` (strict base64 decode, capped at
-`MAX_SHARED_ORDINARY_BLOBS` = 64 blobs, 1 MiB per blob, 4 MiB total, and a 30s
-monotonic deadline charged to `Silence.proof_seconds`), verify each stored
-SHA with `git hash-object -w --stdin`, and verify every merge link and the
+`MAX_SHARED_ORDINARY_BLOBS` = 64 blobs, 1 MiB per blob, 4 MiB total), verify each
+stored SHA with `git hash-object -w --stdin`, and verify every merge link and the
 combined `base`/`reviewed_head` tree via isolated `git merge-tree --write-tree`.
+A 30-second monotonic deadline starts when the strict check returns `False`. It
+limits the blob reads and most later git calls, but not the repeated check of the
+commit chain and of the changed paths, where each git call has its normal limit of
+60 seconds. `git merge-tree` runs with `--attr-source`, which needs git 2.41 or
+later; with an older git this proof is `False`.
 
 | Code | Where | Meaning |
 | --- | --- | --- |

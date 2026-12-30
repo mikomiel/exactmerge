@@ -69,6 +69,27 @@ def test_this_repository_policy_uses_only_known_fields():
     assert policy.unknown_fields(data) == []
 
 
+#: What 0.4.0, the oldest release that "Roll back" in docs/pin-bump.md names, accepts.
+KNOWN_BY_0_4_0 = {
+    "repository.name", "repository.base_branch", "repository.forge",
+    "review.reviewer_id", "review.reviewer_login", "review.reviewer_type",
+    "review.required_checks", "review.gate_context", "review.review_workflow",
+    "review.merge_workflow", "review.carry_unchanged_diff", "review.require_reviewed_head",
+    "paths.ordinary", "paths.dependency_update_exemption",
+}
+
+
+def test_the_roll_back_section_names_each_newer_key():
+    text = (ROOT / "docs" / "pin-bump.md").read_text(encoding="utf-8")
+    section = text.split("\n### Roll back\n")[1].split("\n## ")[0]
+    known = {f"{name}.{key}" for name, keys in policy.KNOWN_FIELDS.items() for key in keys}
+    # These leave with their whole section. A key that a later release adds needs its own name.
+    advance = {"advance.enabled", "advance.workflow", "advance.include_sensitive"}
+    assert "`[advance]`" in section
+    newer = sorted(known - KNOWN_BY_0_4_0 - advance)
+    assert [key for key in newer if f"`{key.split('.')[1]}`" not in section] == []
+
+
 def test_exit_codes_and_modes_are_pinned():
     assert (cli.EXIT_OK, cli.EXIT_OPERATIONAL, cli.EXIT_UNUSABLE) == (0, 1, 2)
     assert cli.MODES == ("status", "review", "merge", "advance", "batch", "explain", "doctor")

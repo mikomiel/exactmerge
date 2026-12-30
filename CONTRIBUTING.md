@@ -125,7 +125,9 @@ is `mikomiel/merge-guard`, branch `main`.
 3. The maintainer's side starts a review of your exact commit. An AI reviewer app or
    the maintainer reviews it. The maintainer, or an agent session that works for the
    maintainer, reads the change. An approval from a passer-by does not count.
-4. A new commit needs a new CI run and a new review.
+4. A new commit needs a new CI run and a new review. The one exception to the new review is
+   a merge of the base branch that git proves to be a
+   [clean refresh](docs/cli.md#clean-refresh).
 5. The maintainer merges a pull request from a fork, also when it changes only
    documents (`README.md`, `CHANGELOG.md`, `docs/**`). The gate never merges it.
 

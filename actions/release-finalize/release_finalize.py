@@ -156,6 +156,11 @@ def check_pypi(project: str, version: str, files: dict[str, str]) -> None:
     built = distributions(project, version, files)
     if not any(name.endswith(".whl") for name in built):
         raise Refused(f"pypi_mismatch: this run has no wheel of {project} {version}")
+    for name, digest in files.items():
+        wheel = WHEEL.fullmatch(name)
+        # With the version of the wheel itself, only the name of the project decides.
+        if wheel and name not in built and distributions(project, wheel[2], {name: digest}):
+            raise Refused(f"pypi_mismatch: {name} is a wheel of {project}, but not of {version}")
 
     def read() -> dict[str, str]:
         url = f"https://pypi.org/pypi/{project}/{version}/json"
