@@ -104,9 +104,10 @@ from `*/5 * * * *` to `7 * * * *`, and `examples/merge.yml` adds an `if` conditi
 skip scheduled review runs (`github.event_name != 'workflow_run' ||
 github.event.workflow_run.event != 'schedule'`). Pin-only updates keep working.
 
-**New: queue rehearsal updates.** The rehearsal adds conditional short lingering
-(`linger_seconds` and `linger_since`), the optional `batch_isolated` signal before
-`batch_open`, per-pass phase timings, I/O operation/call counts, and `inspected_tiers`,
+**New: queue rehearsal updates.** The queue library adds conditional short lingering
+(`linger_seconds` and `linger_since`), which the rehearsal command cannot set. The
+rehearsal adds the optional `batch_isolated` signal before `batch_open`, per-pass phase
+timings, I/O operation/call counts, and `inspected_tiers`,
 `EvidenceAdmission`, zero-clamped `head_wait_s` and `park_wait_s`, a concurrent-approval
 park fix, and fast-fail `_missing_profile` on non-int run ids
 ([queue rehearsal](queue-rehearsal.md), [CHANGELOG.md](../CHANGELOG.md)).
@@ -525,12 +526,19 @@ before it.
 ### Roll back
 
 Restore the old pins and workflows in one pull request. The policy depends on the
-release that you return to. A policy with the new `ordinary` forms can stay for each.
+release that you return to: apply each entry from the top down to the one for your
+release. An older release refuses the whole policy with `policy_unknown_field`, exit 2,
+for a key that it does not know, also with the value `false`. A policy with the new
+`ordinary` forms can stay for each.
 
+- **0.23.0 or older:** remove the whole `[advance]` section, also with `enabled = false`.
+- **0.22.0 or older:** remove `allow_clean_refresh_shared_ordinary`, also with the value
+  `false`.
+- **0.21.0 or older:** remove `allow_clean_refresh`, also with the value `false`.
 - **0.11.0 or older:** remove `merge_method`, also with the value `"squash"`.
-- **0.7.0 or 0.6.0:** change nothing in the policy. GitHub makes the text of the squash
-  commit again.
-- **0.5.0:** remove no policy key. It knows each key that 0.6.0 knows.
+- **0.7.0 or 0.6.0:** remove no further key. GitHub makes the text of the squash commit
+  again.
+- **0.5.0:** remove no further key. It knows each key that 0.6.0 knows.
 - **0.4.0:** remove `require_app_approval` and `request_sender_id` in the same pull
   request. 0.4.0 refuses the whole policy with `policy_unknown_field` when one is
   there, even with the value `false`.

@@ -50,5 +50,7 @@ their turns. It saves nothing: the first save of the pass, or a hold, does.
    `wait_since`, `scanned`, and the time in `ci_missing`, `unmergeable` and `progress`, for the active pull request
    and the batch, `since` of each park, and `linger_since` of each repository row. No time moves past `now`, the clock that the waits are read with. A
    time that is later already stays. Without `last_pass`, or when the clock went back, nothing moves.
+   So start each pass at most 300 seconds after the one before: with a longer period, each pass takes the time since
+   the last one out of each wait, and no wait limit, such as the CI wait, expires.
 2. **`last_pass`** gets the time of the host.
 3. **The order** starts at `cursor`, and `cursor` moves to the next repository. So each one is first in its turn.
