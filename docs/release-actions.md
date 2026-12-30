@@ -63,7 +63,9 @@ release can become public before the files exist. Images stay in the registry.
 
 With `pypi-project`, PyPI must already serve exactly the files of that project from this
 run: every wheel, and the sdist if the run has one. A missing wheel, one more file or
-other bytes stop the release with `pypi_mismatch`. `release-python` builds one wheel and
+other bytes stop the release with `pypi_mismatch`. So does a wheel of that project in the
+run whose file name has another version than the text of the tag without `v`, even when
+PEP 440 reads both as the same version. `release-python` builds one wheel and
 one sdist. For a wheel for each platform, or for a release without an sdist, build the
 wheels in a job of your own and upload them as `release-*` artifacts. The `pypi` job of
 the example downloads only `release-python`. Let it download every artifact that has a
