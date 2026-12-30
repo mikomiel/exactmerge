@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.24.0](https://github.com/mikomiel/merge-guard/compare/v0.23.0...v0.24.0) (2026-12-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* support Python 3.13, 3.14 and 3.15 ([#384](https://github.com/mikomiel/merge-guard/issues/384))
+* **actions:** `release-python` builds and tests your package on Python 3.14 instead of 3.12. If your repository limits the allowed actions, allow `actions/setup-python` for `go-check`, the `release-*` actions and `fork-scan`.
+
+### Features
+
+* **actions:** run the gate and the release actions on Python 3.14 ([892416d](https://github.com/mikomiel/merge-guard/commit/892416d4f3ed5db184987fe84a8f030e7c9ed02d))
+* **advance:** wait for new checks to start and add doctor checks ([#386](https://github.com/mikomiel/merge-guard/issues/386)) ([6cbaaff](https://github.com/mikomiel/merge-guard/commit/6cbaaffd56488dbbaff5307b638d991e28236797))
+* **engine:** add advance mode, CLI, and action output ([#377](https://github.com/mikomiel/merge-guard/issues/377)) ([dd41a62](https://github.com/mikomiel/merge-guard/commit/dd41a623ee178ffada7c701abe1f811838ece106))
+* **policy:** add [advance] config and update_branch adapter method ([#363](https://github.com/mikomiel/merge-guard/issues/363)) ([ad41599](https://github.com/mikomiel/merge-guard/commit/ad41599192d3c63af58d9e7034662e230cd9ac1f))
+* support Python 3.13, 3.14 and 3.15 ([#384](https://github.com/mikomiel/merge-guard/issues/384)) ([ca11480](https://github.com/mikomiel/merge-guard/commit/ca114801dd18d1d087426a539fecefc9f0eb9fe4))
+
+
+### Bug Fixes
+
+* **batch:** count a refreshed pull request that is behind again ([#385](https://github.com/mikomiel/merge-guard/issues/385)) ([904b7f8](https://github.com/mikomiel/merge-guard/commit/904b7f87559e84c399773546f7a121d119ac4986))
+* **content:** match identifiers next to escaped text ([#379](https://github.com/mikomiel/merge-guard/issues/379)) ([53d958f](https://github.com/mikomiel/merge-guard/commit/53d958f4e1634cc247ef09160d54300d0b2a6b51))
+* **engine:** skip proof-only reads for uncached pairs past budget ([#364](https://github.com/mikomiel/merge-guard/issues/364)) ([1bf1733](https://github.com/mikomiel/merge-guard/commit/1bf1733517a535933f4bfbfd9afcbf07726db66a))
+* **github:** read a long list of open pull requests twice ([#380](https://github.com/mikomiel/merge-guard/issues/380)) ([4b88c7f](https://github.com/mikomiel/merge-guard/commit/4b88c7fd1cef42cd2604689f6c71a20fe302a8be))
+* **queue:** do not let drafts or failed reads hold back a ready pull request ([#376](https://github.com/mikomiel/merge-guard/issues/376)) ([b8ba0aa](https://github.com/mikomiel/merge-guard/commit/b8ba0aab453c1651847a95e3d6921bc41d44d332))
+* **queue:** let an unusable read stop only its own pull request ([#381](https://github.com/mikomiel/merge-guard/issues/381)) ([2fe5c7b](https://github.com/mikomiel/merge-guard/commit/2fe5c7b18e1c1feb17893c362e13fe5b6b903fa8))
+* **queue:** name the failed run and the deploy hold in the status of a red park ([#372](https://github.com/mikomiel/merge-guard/issues/372)) ([c2c7a48](https://github.com/mikomiel/merge-guard/commit/c2c7a48059ed8f70e1c30bbdafb703b64c7e6af0))
+* **queue:** persist consent and refreshed_head on ordinary refresh ([#359](https://github.com/mikomiel/merge-guard/issues/359)) ([b2766ab](https://github.com/mikomiel/merge-guard/commit/b2766abb4eb317354c8604ebe295c64df0ecc244))
+* **queue:** report batch_waiting status and exclude staging PR from holds ([#365](https://github.com/mikomiel/merge-guard/issues/365)) ([4d8d531](https://github.com/mikomiel/merge-guard/commit/4d8d5311880bc5e9e9b01c5f5bacd2c2cc372a05))
+* **queue:** save a new wait at once and drop a finished staging pull request ([#375](https://github.com/mikomiel/merge-guard/issues/375)) ([141a9b3](https://github.com/mikomiel/merge-guard/commit/141a9b37c155d99f9bb2c4c749626f98112a08e8))
+* **release:** refuse a wheel of the project with another version ([#373](https://github.com/mikomiel/merge-guard/issues/373)) ([63a11ec](https://github.com/mikomiel/merge-guard/commit/63a11ec5356bdf1758045f731f8dd2c7574e4a54))
+
 ## [0.23.0](https://github.com/mikomiel/merge-guard/compare/v0.22.0...v0.23.0) (2026-12-30)
 
 
