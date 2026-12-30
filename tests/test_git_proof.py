@@ -7,8 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from merge_guard import git_proof
-from merge_guard.git_proof import is_clean_refresh, run_base_proof
+from merge_guard import git_proof, github, policy
+from merge_guard.git_proof import (
+    can_check_shared_ordinary,
+    is_clean_refresh,
+    run_base_proof,
+)
 
 Files = dict[bytes, tuple[str, bytes] | None]
 FILE, TOOL, MODULE = "100644", "100755", "160000"
@@ -374,3 +378,149 @@ def test_variables_of_the_caller_do_not_name_the_repository(
     head = history.refresh()
     monkeypatch.setenv("GIT_DIR", str(tmp_path))
     assert history.clean(head)
+
+
+def _nested_commit(repo: Path, *layers: Files, parents: tuple[str, ...] = ()) -> str:
+    dirs: dict[bytes, bytes] = {}
+    root = b""
+    for path, file in {k: v for layer in layers for k, v in layer.items()}.items():
+        if file is None:
+            continue
+        mode, data = file
+        kind, name = ("commit", data.decode()) if mode == MODULE else (
+            "blob", git(repo, "hash-object", "-w", "--stdin", given=data))
+        if b"/" in path:
+            folder, child = path.split(b"/", 1)
+            dirs[folder] = dirs.get(folder, b"") + f"{mode} {kind} {name}\t".encode() + child + b"\0"
+        else:
+            root += f"{mode} {kind} {name}\t".encode() + path + b"\0"
+    for folder, rows in dirs.items():
+        sub = git(repo, "mktree", "-z", "--missing", given=rows)
+        root += f"040000 tree {sub}\t".encode() + folder + b"\0"
+    return git(repo, "commit-tree", git(repo, "mktree", "-z", "--missing", given=root),
+               "-m", "Synthetic", *(w for p in parents for w in ("-p", p)))
+
+
+def _shared_ordinary_history(history: History) -> tuple[str, str, str]:
+    clean_change = {k: v for k, v in CHANGE.items() if k != b"\xff\r"}
+    rh = commit(history.repo, START, clean_change, parents=(history.reviewed_base,))
+    base = commit(history.repo, START, MOVE, {b"text": (FILE, b"first\n" + LINES)},
+                  parents=(history.reviewed_base,))
+    head = commit(history.repo, START, clean_change, MOVE,
+                  {b"text": (FILE, b"first\n" + CHANGE[b"text"][1])}, parents=(rh, base))
+    return rh, base, head
+
+
+def _raw_policy(**overrides: object) -> dict[str, object]:
+    review = {"reviewer_id": 42, "reviewer_login": "reviewer[bot]", "required_checks": ["checks"],
+              "require_reviewed_head": True, "allow_clean_refresh": True,
+              "allow_clean_refresh_shared_ordinary": True, **overrides}
+    return {"repository": {"name": "o/r", "base_branch": "main", "forge": "github"},
+            "review": review, "paths": {"ordinary": ["text", "docs/**"]}}
+
+
+def test_shared_ordinary_clean_refresh_and_policy(
+        history: History, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert policy.load_policy(_raw_policy()).allow_clean_refresh_shared_ordinary is True
+    without = _raw_policy()
+    del without["review"]["allow_clean_refresh_shared_ordinary"]  # type: ignore[attr-defined]
+    assert policy.load_policy(without).allow_clean_refresh_shared_ordinary is False
+    for bad in ("yes", 1, None):
+        with pytest.raises(policy.Unusable, match="policy_allow_clean_refresh_shared_ordinary_invalid"):
+            policy.load_policy(_raw_policy(allow_clean_refresh_shared_ordinary=bad))
+    with pytest.raises(policy.Unusable, match="policy_shared_ordinary_requires_clean_refresh"):
+        policy.load_policy(_raw_policy(allow_clean_refresh=False))
+
+    repo, rb = history.repo, history.reviewed_base
+    clean_change = {k: v for k, v in CHANGE.items() if k != b"\xff\r"}
+    rh, base, head = _shared_ordinary_history(history)
+    check = lambda b, h, rh_=rh, **kw: is_clean_refresh(
+        repo, reviewed_base=rb, reviewed_head=rh_, base=b, head=h, **kw)
+    ordinary = lambda p: p == "text"
+    assert not check(base, head)
+    assert not check(base, head, allow_shared_ordinary=True, is_ordinary=None)
+    assert not check(base, head, allow_shared_ordinary=True, is_ordinary=lambda _p: False)
+    assert check(base, head, allow_shared_ordinary=True, is_ordinary=ordinary)
+    # Non-UTF-8 path in PR diff fails closed on the shared-ordinary path.
+    non_utf8_h = history.refresh({b"text": (FILE, b"first\n" + CHANGE[b"text"][1])},
+                                 parents=(history.reviewed, base))
+    assert not check(base, non_utf8_h, rh_=history.reviewed,
+                     allow_shared_ordinary=True, is_ordinary=lambda _p: True)
+    # Multi-link chain passes; tampered intermediate link fails even with clean final tree.
+    base2 = commit(repo, START, MOVE, {b"text": (FILE, b"first\nsecond\n" + LINES)}, parents=(base,))
+    merged2 = {b"text": (FILE, b"first\nsecond\n" + CHANGE[b"text"][1])}
+    head2 = commit(repo, START, clean_change, MOVE, merged2, parents=(head, base2))
+    assert check(base2, head2, allow_shared_ordinary=True, is_ordinary=ordinary)
+    bad_mid = commit(repo, START, clean_change, MOVE,
+                     {b"text": (FILE, b"first\n" + CHANGE[b"text"][1]), b"sneak": (FILE, b"x\n")},
+                     parents=(rh, base))
+    head2_bad = commit(repo, START, clean_change, MOVE, merged2, parents=(bad_mid, base2))
+    assert not check(base2, head2_bad, allow_shared_ordinary=True, is_ordinary=ordinary)
+    # MAX_CLEAN_REFRESH_MERGES bound rejects longer chains.
+    monkeypatch.setattr(git_proof, "MAX_CLEAN_REFRESH_MERGES", 1)
+    assert not check(base2, head2, allow_shared_ordinary=True, is_ordinary=ordinary)
+
+
+def test_shared_ordinary_rejects_tamper_modes_collisions_and_partial_clone(
+        history: History, tmp_path: Path) -> None:
+    repo, rb = history.repo, history.reviewed_base
+    clean_change = {k: v for k, v in CHANGE.items() if k != b"\xff\r"}
+    rh, base, clean_head = _shared_ordinary_history(history)
+    check = lambda r, b, h, rh_=rh, ok=lambda _p: True: is_clean_refresh(
+        r, reviewed_base=rb, reviewed_head=rh_, base=b, head=h,
+        allow_shared_ordinary=True, is_ordinary=ok)
+    altered = commit(repo, START, clean_change, MOVE,
+                     {b"text": (FILE, b"first\nmanual\n" + CHANGE[b"text"][1])}, parents=(rh, base))
+    assert not check(repo, base, altered)
+    assert not check(repo, history.base, commit(repo, START, clean_change, MOVE,
+                                                {b"image": (FILE, b"\0\3")}, parents=(rh, history.base)))
+    for path, mode, data_b, data_h in (
+        (b"text", TOOL, b"first\n" + LINES, b"first\n" + CHANGE[b"text"][1]),
+        (b"text", "120000", b"other", b"other"),
+        (b"module", MODULE, b"3" * 40, b"3" * 40),
+    ):
+        bm = commit(repo, START, MOVE, {path: (mode, data_b)}, parents=(rb,))
+        hm = commit(repo, START, clean_change, MOVE, {path: (mode, data_h)}, parents=(rh, bm))
+        assert not check(repo, bm, hm)
+    # Parent/child file-vs-directory collision and rename touching sensitive old path fail.
+    rh_dir = _nested_commit(repo, START, {b"slot/child": (FILE, b"a\n")}, parents=(rb,))
+    b_file = _nested_commit(repo, START, {b"slot": (FILE, b"b\n")}, parents=(rb,))
+    assert not check(repo, b_file, _nested_commit(repo, START, {b"slot/child": (FILE, b"a\n")},
+                                                  parents=(rh_dir, b_file)), rh_=rh_dir)
+    rh_ren = _nested_commit(repo, START, {b"old": None, b"docs/new": (FILE, b"name\n")}, parents=(rb,))
+    b_ren = _nested_commit(repo, START, {b"old": (FILE, b"name2\n")}, parents=(rb,))
+    assert not check(repo, b_ren, _nested_commit(repo, START, {b"old": None, b"docs/new": (FILE, b"name2\n")},
+                                                 parents=(rh_ren, b_ren)),
+                     rh_=rh_ren, ok=lambda p: p.startswith("docs/"))
+    # Blobless partial clone allows precheck but fails closed without lazy fetching.
+    git(repo, "update-ref", "refs/heads/main", clean_head)
+    git(repo, "config", "uploadpack.allowFilter", "true")
+    git(repo, "config", "uploadpack.allowAnySHA1InWant", "true")
+    git(tmp_path, "clone", "--no-checkout", "--filter=blob:none", repo.as_uri(), "blobless")
+    blobless = tmp_path / "blobless"
+    objects = sorted((blobless / ".git/objects").rglob("*"))
+    args = {"reviewed_base": rb, "reviewed_head": rh, "base": base, "head": clean_head}
+    assert can_check_shared_ordinary(blobless, **args, is_ordinary=lambda p: p == "text")
+    assert not can_check_shared_ordinary(blobless, **args, is_ordinary=lambda _p: False)
+    assert not check(blobless, base, clean_head, ok=lambda p: p == "text")
+    assert sorted((blobless / ".git/objects").rglob("*")) == objects
+
+
+def test_github_prove_clean_refresh_shared_ordinary_refetch(monkeypatch: pytest.MonkeyPatch) -> None:
+    adapter = github.GitHub(policy.load_policy(_raw_policy()))
+    monkeypatch.setenv("GH_TOKEN", "example-test-credential-value")
+    commands: list[list[str]] = []
+    seen: list[bool] = []
+    monkeypatch.setattr(github.subprocess, "run", lambda cmd, **_kw: (
+        commands.append(cmd) or subprocess.CompletedProcess(cmd, 0, stdout=b"", stderr=b"")))
+    monkeypatch.setattr(git_proof, "is_clean_refresh", lambda *_a, **kw: (
+        seen.append(bool(kw.get("allow_shared_ordinary"))) or bool(kw.get("allow_shared_ordinary"))))
+    monkeypatch.setattr(git_proof, "can_check_shared_ordinary", lambda *_a, **_kw: False)
+    assert adapter.prove_clean_refresh("a" * 40, "b" * 40, "c" * 40, "d" * 40) is False
+    assert len(commands) == 2 and seen == [False]
+    commands.clear(), seen.clear()
+    monkeypatch.setattr(git_proof, "can_check_shared_ordinary", lambda *_a, **_kw: True)
+    assert adapter.prove_clean_refresh("a" * 40, "b" * 40, "c" * 40, "d" * 40) is True
+    assert len(commands) == 3 and seen == [False, True]
+    assert {"--refetch", "--filter=blob:limit=2m", "fetch.fsckObjects=true",
+            "http.followRedirects=false"}.issubset(commands[2])

@@ -99,6 +99,7 @@ class Policy:
     require_app_approval: bool = False
     merge_method: str = "squash"
     allow_clean_refresh: bool = False
+    allow_clean_refresh_shared_ordinary: bool = False
 
 
 #: Every field the schema accepts. An unknown field is a refusal, not a warning:
@@ -110,7 +111,7 @@ KNOWN_FIELDS: dict[str, frozenset[str]] = {
         "reviewer_id", "reviewer_login", "reviewer_type", "required_checks",
         "gate_context", "review_workflow", "merge_workflow", "carry_unchanged_diff",
         "require_reviewed_head", "request_sender_id", "require_app_approval",
-        "allow_clean_refresh",
+        "allow_clean_refresh", "allow_clean_refresh_shared_ordinary",
     }),
     "paths": frozenset({"ordinary", "dependency_update_exemption"}),
 }
@@ -142,6 +143,8 @@ def load_policy(data: Any) -> Policy:
         carry = review.get("carry_unchanged_diff", False)
         reviewed_head = review.get("require_reviewed_head", False)
         allow_clean_refresh = review.get("allow_clean_refresh", False)
+        allow_clean_refresh_shared_ordinary = review.get(
+            "allow_clean_refresh_shared_ordinary", False)
     except (KeyError, TypeError, AttributeError) as exc:
         raise Unusable(f"policy_missing_field: {exc}") from exc
     if (not isinstance(repository, str)
@@ -182,6 +185,10 @@ def load_policy(data: Any) -> Policy:
         raise Unusable("policy_allow_clean_refresh_invalid")
     if allow_clean_refresh and not reviewed_head:
         raise Unusable("policy_clean_refresh_requires_reviewed_head")
+    if type(allow_clean_refresh_shared_ordinary) is not bool:
+        raise Unusable("policy_allow_clean_refresh_shared_ordinary_invalid")
+    if allow_clean_refresh_shared_ordinary and not allow_clean_refresh:
+        raise Unusable("policy_shared_ordinary_requires_clean_refresh")
     if merge_method not in MERGE_METHODS:
         raise Unusable("policy_merge_method_invalid")
     if merge_method == "merge" and carry:
@@ -206,7 +213,7 @@ def load_policy(data: Any) -> Policy:
     return Policy(repository, base_branch, reviewer_id, reviewer_login, reviewer_type,
                   tuple(checks), gate, tuple(ordinary), exemption,
                   review_workflow, merge_workflow, carry, forge, reviewed_head, sender, app_only,
-                  merge_method, allow_clean_refresh)
+                  merge_method, allow_clean_refresh, allow_clean_refresh_shared_ordinary)
 
 
 def require_forge(policy: Policy, named: str | None = None) -> Policy:

@@ -253,28 +253,33 @@ class GitHub:
                     "GIT_ASKPASS": str(askpass),
                     "MERGE_GUARD_GIT_TOKEN": token,
                 }
-                fetch = git_proof.run_git(
-                    ["-C", str(repo),
-                     "-c", "http.followRedirects=false",
-                     "-c", f"core.hooksPath={os.devnull}",
-                     "-c", "fetch.fsckObjects=true",
-                     "fetch",
-                     "--filter=blob:none",
-                     "--no-tags",
-                     "--no-write-fetch-head",
-                     "--no-auto-maintenance",
-                     url, *refspecs],
-                    env=fetch_env,
-                )
+                fetch_prefix = ["-C", str(repo), "-c", "http.followRedirects=false",
+                                "-c", f"core.hooksPath={os.devnull}", "-c", "fetch.fsckObjects=true",
+                                "fetch"]
+                fetch_tail = ["--no-tags", "--no-write-fetch-head", "--no-auto-maintenance",
+                              url, *refspecs]
+                fetch = git_proof.run_git([*fetch_prefix, "--filter=blob:none", *fetch_tail],
+                                          env=fetch_env)
                 if fetch.returncode != 0:
                     return False
-                return git_proof.is_clean_refresh(
-                    repo,
-                    reviewed_base=reviewed_base,
-                    reviewed_head=reviewed_head,
-                    base=base,
-                    head=head,
+                proof_args = {"reviewed_base": reviewed_base, "reviewed_head": reviewed_head,
+                              "base": base, "head": head}
+                if git_proof.is_clean_refresh(repo, **proof_args):
+                    return True
+                if not self.policy.allow_clean_refresh_shared_ordinary:
+                    return False
+                is_ordinary = lambda path: mg.ordinary(path, self.policy)
+                if not git_proof.can_check_shared_ordinary(repo, **proof_args,
+                                                           is_ordinary=is_ordinary):
+                    return False
+                blob_fetch = git_proof.run_git(
+                    [*fetch_prefix, "--refetch", "--filter=blob:limit=2m", *fetch_tail],
+                    env=fetch_env,
                 )
+                return (blob_fetch.returncode == 0
+                        and git_proof.is_clean_refresh(repo, **proof_args,
+                                                       allow_shared_ordinary=True,
+                                                       is_ordinary=is_ordinary))
         except Exception:  # noqa: BLE001 - fail closed on any git proof error
             return False
 

@@ -10,14 +10,19 @@ from __future__ import annotations
 
 import os
 import subprocess
+import tempfile
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from .forge import record_call, template_path
 from .policy import valid_sha
 
 GIT_TIMEOUT_SECONDS = 60
+MAX_CLEAN_REFRESH_MERGES = 64
+_REGULAR_MODES = frozenset({"100644", "100755"})
+_IDENTITY = {f"GIT_{role}_{field}": value for role in ("AUTHOR", "COMMITTER")
+             for field, value in (("NAME", "merge-guard"), ("EMAIL", "refresh@example.invalid"))}
 #: For each git call that reads commits or trees. A replace ref or a graft of the clone would
 #: change the history that git shows. A partial clone would fetch a missing object.
 _REAL_HISTORY = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": os.devnull,
@@ -80,45 +85,212 @@ def _changes(clone: Path, base: str, head: str) -> bytes:
     return output if status == 0 else b""
 
 
+def _parents(path: str) -> set[str]:
+    parts = path.split("/")
+    return {"/".join(parts[:end]) for end in range(1, len(parts))}
+
+
+def _diff_paths(clone: Path, left: str, right: str) -> set[str] | None:
+    """Changed paths (both sides of renames/copies), or None on error or invalid path."""
+    status, output = git(clone, "diff-tree", "-r", "--raw", "-z", "--no-abbrev",
+                         "--ignore-submodules=none", "--no-renames", left, right,
+                         **_REAL_HISTORY)
+    if status != 0 or (output and not output.endswith(b"\0")):
+        return None
+    parts = output[:-1].split(b"\0") if output else []
+    paths: set[str] = set()
+    index = 0
+    while index < len(parts):
+        header = parts[index].split(b" ")
+        if len(header) != 5 or not header[0].startswith(b":"):
+            return None
+        try:
+            code = header[4].decode("ascii", "strict")
+            count = 2 if code and code[0] in ("R", "C") else 1
+            if not code or code[0] not in "AMDTRC" or index + count >= len(parts):
+                return None
+            decoded = [raw.decode("utf-8", "strict") for raw in parts[index + 1:index + 1 + count]]
+        except UnicodeDecodeError:
+            return None
+        if any(not path or {"", ".", ".."} & set(path.split("/")) for path in decoded):
+            return None
+        paths.update(decoded)
+        index += 1 + count
+    return paths
+
+
+def _tree_modes(clone: Path, commit: str, paths: Sequence[str]) -> dict[str, str] | None:
+    modes: dict[str, str] = {}
+    for start in range(0, len(paths), 200):
+        status, output = git(clone, "ls-tree", "-z", commit, "--", *paths[start:start + 200],
+                             **_REAL_HISTORY, GIT_LITERAL_PATHSPECS="1")
+        if status != 0 or (output and not output.endswith(b"\0")):
+            return None
+        for entry in (output[:-1].split(b"\0") if output else ()):
+            meta, sep, raw_path = entry.partition(b"\t")
+            fields = meta.split(b" ")
+            if not sep or len(fields) != 3:
+                return None
+            try:
+                modes[raw_path.decode("utf-8", "strict")] = fields[0].decode("ascii", "strict")
+            except UnicodeDecodeError:
+                return None
+    return modes
+
+
+def _shared_ordinary_overlap(clone: Path, *, reviewed_base: str, reviewed_head: str,
+                             base: str, head: str, is_ordinary: Callable[[str], bool]) -> bool:
+    pr_paths = _diff_paths(clone, reviewed_base, reviewed_head)
+    base_paths = _diff_paths(clone, reviewed_base, base)
+    if pr_paths is None or base_paths is None:
+        return False
+    pr_parents = set().union(*map(_parents, pr_paths)) if pr_paths else set()
+    base_parents = set().union(*map(_parents, base_paths)) if base_paths else set()
+    overlap = sorted((pr_paths & (base_paths | base_parents)) | (base_paths & (pr_paths | pr_parents)))
+    if not overlap or not all(is_ordinary(path) is True for path in overlap):
+        return False
+    per_commit = [_tree_modes(clone, c, overlap) for c in (reviewed_base, reviewed_head, base, head)]
+    return (all(modes is not None for modes in per_commit)
+            and all(len(s := {modes.get(p) for modes in per_commit if modes is not None}) == 1
+                    and s <= _REGULAR_MODES for p in overlap))
+
+
+def _structural_chain(clone: Path, *, reviewed_base: str, reviewed_head: str,
+                      base: str, head: str) -> tuple[list[tuple[str, str, str]], bytes] | None:
+    if not all(map(valid_sha, (reviewed_base, reviewed_head, base, head))):
+        return None
+    # With an older common ancestor, a change that the base branch made and took back
+    # could return without a new review.
+    if (not _is_whole(clone)
+            or git(clone, "merge-base", "--all", reviewed_head, base,
+                   **_REAL_HISTORY) != (0, f"{reviewed_base}\n".encode())):
+        return None
+    chain = _merge_chain(clone, reviewed_head, base, head)
+    if chain is None:
+        return None
+    reviewed = _changes(clone, reviewed_base, reviewed_head)
+    return None if reviewed == b"" else (chain, reviewed)
+
+
+def can_check_shared_ordinary(clone: Path, *, reviewed_base: str, reviewed_head: str,
+                              base: str, head: str,
+                              is_ordinary: Callable[[str], bool]) -> bool:
+    """Tree-only precheck for the shared-ordinary slow path (safe on blobless clones)."""
+    try:
+        return (_structural_chain(clone, reviewed_base=reviewed_base,
+                                  reviewed_head=reviewed_head, base=base, head=head) is not None
+                and _shared_ordinary_overlap(clone, reviewed_base=reviewed_base,
+                                             reviewed_head=reviewed_head, base=base, head=head,
+                                             is_ordinary=is_ordinary))
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def _merge_tree_equals(scratch: Path, settings: Mapping[str, str], *, attr_source: str,
+                       left: str, right: str, expected_commit: str,
+                       merge_base: str | None = None) -> bool:
+    st, raw = git(scratch, "rev-parse", "--verify", f"{expected_commit}^{{tree}}", **settings)
+    expected = raw.decode("ascii", "replace").removesuffix("\n")
+    if st != 0 or not valid_sha(expected):
+        return False
+    mb = (f"--merge-base={merge_base}",) if merge_base is not None else ()
+    st, raw = git(scratch, f"--attr-source={attr_source}", "merge-tree", "--write-tree",
+                  *mb, left, right, **settings)
+    return st == 0 and raw.decode("ascii", "replace").removesuffix("\n") == expected
+
+
+def _verify_merge_trees(clone: Path, *, chain: Sequence[tuple[str, str, str]],
+                        reviewed_base: str, reviewed_head: str, base: str, head: str) -> bool:
+    st, out = git(clone, "rev-parse", "--path-format=absolute",
+                  "--is-shallow-repository", "--git-path", "objects", **_REAL_HISTORY)
+    shallow, _, objects = out.decode("utf-8", "replace").removesuffix("\n").partition("\n")
+    if st != 0 or shallow != "false" or not objects or "\n" in objects:
+        return False
+    with tempfile.TemporaryDirectory(prefix="merge-guard-refresh-") as tmpdir:
+        scratch = Path(tmpdir)
+        settings = {**_REAL_HISTORY, **_IDENTITY, "HOME": str(scratch),
+                    "XDG_CONFIG_HOME": str(scratch), "GIT_CONFIG_NOSYSTEM": "1",
+                    "GIT_CONFIG_GLOBAL": os.devnull, "GIT_ATTR_NOSYSTEM": "1",
+                    "GIT_TERMINAL_PROMPT": "0"}
+        if git(scratch, "-c", f"core.hooksPath={os.devnull}", "init", "--quiet",
+               "--bare", "--object-format=sha1", "--template=", **settings)[0] != 0:
+            return False
+        alternates = scratch / "objects/info/alternates"
+        alternates.parent.mkdir(parents=True, exist_ok=True)
+        alternates.write_text(f"{objects}\n", encoding="utf-8")
+        return (all(_merge_tree_equals(scratch, settings, attr_source=p1, left=p1,
+                                       right=p2, expected_commit=c) for c, p1, p2 in chain)
+                and _merge_tree_equals(scratch, settings, attr_source=base, left=base,
+                                       right=reviewed_head, merge_base=reviewed_base,
+                                       expected_commit=head))
+
+
 def is_clean_refresh(clone: Path, *, reviewed_base: str, reviewed_head: str,
-                     base: str, head: str) -> bool:
+                     base: str, head: str,
+                     allow_shared_ordinary: bool = False,
+                     is_ordinary: Callable[[str], bool] | None = None) -> bool:
     """Whether ``head`` only merges the base branch into the reviewed commit.
 
     False also when git cannot tell. A wrong False costs one more review, and a wrong True
     merges a change that nobody read.
     """
-    if not all(map(valid_sha, (reviewed_base, reviewed_head, base, head))):
-        return False
     try:
-        # With an older common ancestor, a change that the base branch made and took back
-        # could return without a new review.
-        return (_is_whole(clone)
-                and git(clone, "merge-base", "--all", reviewed_head, base,
-                        **_REAL_HISTORY) == (0, f"{reviewed_base}\n".encode())
-                and _only_merges_base(clone, reviewed_head, base, head)
-                and (reviewed := _changes(clone, reviewed_base, reviewed_head)) != b""
-                and _changes(clone, base, head) == reviewed)
+        found = _structural_chain(clone, reviewed_base=reviewed_base,
+                                  reviewed_head=reviewed_head, base=base, head=head)
+        if found is None:
+            return False
+        chain, reviewed = found
+        if _changes(clone, base, head) == reviewed:
+            return True
+        if not allow_shared_ordinary or is_ordinary is None:
+            return False
+        if not _shared_ordinary_overlap(clone, reviewed_base=reviewed_base,
+                                        reviewed_head=reviewed_head, base=base, head=head,
+                                        is_ordinary=is_ordinary):
+            return False
+        return _verify_merge_trees(clone, chain=chain, reviewed_base=reviewed_base,
+                                   reviewed_head=reviewed_head, base=base, head=head)
     except (OSError, subprocess.TimeoutExpired):
         return False
 
 
-def _only_merges_base(clone: Path, reviewed_head: str, base: str, head: str) -> bool:
-    """Each added commit merges a commit of the base branch into the line of the review."""
+def _merge_chain(clone: Path, reviewed_head: str, base: str,
+                 head: str) -> list[tuple[str, str, str]] | None:
+    """Ordered first-parent merge links from ``head`` to ``reviewed_head``, or None."""
     if not _contains(clone, head, base):
-        return False
-    status, output = git(clone, "rev-list", "--parents", head, f"^{reviewed_head}", f"^{base}",
-                         **_REAL_HISTORY)
+        return None
+    status, output = git(clone, "rev-list", "--parents",
+                         f"--max-count={MAX_CLEAN_REFRESH_MERGES + 1}",
+                         head, f"^{reviewed_head}", f"^{base}", **_REAL_HISTORY)
     rows = [line.split() for line in output.decode("ascii", "replace").splitlines()]
-    if status != 0 or not rows or any(len(row) != 3 for row in rows):
-        return False
+    if (status != 0 or not rows or len(rows) > MAX_CLEAN_REFRESH_MERGES
+            or any(len(row) != 3 or not all(map(valid_sha, row)) for row in rows)):
+        return None
     # A first parent leads to another of these merges and in the end to the reviewed head.
     line_of_the_review = {reviewed_head, *(row[0] for row in rows)}
     if any(first not in line_of_the_review for _, first, _ in rows):
-        return False
+        return None
     # A merged commit that the base branch does not contain is printed here.
     status, output = git(clone, "rev-list", "--max-count=1", *(second for *_, second in rows),
                          f"^{base}", **_REAL_HISTORY)
-    return status == 0 and output == b""
+    if status != 0 or output != b"":
+        return None
+    by_commit = {commit: (first, second) for commit, first, second in rows}
+    chain: list[tuple[str, str, str]] = []
+    current = head
+    while current != reviewed_head:
+        parents = by_commit.get(current)
+        if parents is None or len(chain) >= len(rows):
+            return None
+        first, second = parents
+        chain.append((current, first, second))
+        current = first
+    return chain if len(chain) == len(rows) else None
+
+
+def _only_merges_base(clone: Path, reviewed_head: str, base: str, head: str) -> bool:
+    """Each added commit merges a commit of the base branch into the line of the review."""
+    return _merge_chain(clone, reviewed_head, base, head) is not None
 
 
 def run_base_proof(clone: Path, *, recorded_base: str, run_base: str, main_tip: str) -> str:

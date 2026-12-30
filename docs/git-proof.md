@@ -31,10 +31,26 @@ is `True` only when all of these are true:
   and the same content as before, on the base and on the head.
 
 So the answer is `False` after a rebase, after one more commit, after a conflict that a
-person resolved in a reviewed file, and after the base branch changed a reviewed file. It
+person resolved in a reviewed file, and after the base branch changed a reviewed file
+(unless `allow_shared_ordinary=True` below). It
 is also `False` after the base branch merged commits of the pull request that it did not
-have at the review, even when it reverted them later. It is `False` in a shallow clone and
-when git cannot tell. `False` means: get a new review.
+have at the review, even when it reverted them later. It is `False` when more than
+`MAX_CLEAN_REFRESH_MERGES` (64) merge commits sit between `reviewed_head` and `head`,
+in a shallow clone, and when git cannot tell. `False` means: get a new review.
+
+With `allow_shared_ordinary=True` and an `is_ordinary` predicate (enabled on GitHub by
+`[review] allow_clean_refresh_shared_ordinary = true`), a mismatch in the fast check falls
+back to a slow path only when the overlap between `reviewed_base..reviewed_head` and
+`reviewed_base..base` (including rename endpoints and parent/child path collisions) is
+non-empty, every overlapping path satisfies `is_ordinary(path) is True`, and each keeps one
+regular file mode (`100644` or `100755`) across `reviewed_base`, `reviewed_head`, `base`,
+and `head`. `can_check_shared_ordinary` exposes this tree-only precheck for blobless
+clones. In an isolated bare scratch repository (`objects/info/alternates`, no system or
+global config, no system attributes, no hooks, no replace refs, no grafts, no lazy fetch),
+every merge commit `M(p1, p2)` along the first-parent chain must match
+`git --attr-source=p1 merge-tree --write-tree p1 p2` with exit `0`, and `head^{tree}`
+must match `git --attr-source=base merge-tree --write-tree --merge-base=reviewed_base base reviewed_head`
+with exit `0`. Any conflict, missing blob, error, or timeout returns `False`.
 
 As the base of the review, name the merge base of the reviewed head and the base branch at
 the time of the review (`git merge-base <reviewed head> <base>`). GitHub starts the diff of
