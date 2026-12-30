@@ -40,6 +40,7 @@ def descriptions(row: Mapping[str, Any], queued: list[int], active_reason: str,
     active = row["active"]
     active_pr = active["pr"] if active is not None else None
     batch = row.get("batch")
+    staging = staging_prs(row)
     batch_members = (
         {m["pr"] for m in batch.get("members", ()) if isinstance(m, Mapping) and type(m.get("pr")) is int}
         if isinstance(batch, Mapping) else set()
@@ -47,6 +48,8 @@ def descriptions(row: Mapping[str, Any], queued: list[int], active_reason: str,
     position = 1 if active_pr is not None else 0
     described: dict[int, tuple[str, str | None]] = {}
     for pr in queued:
+        if pr in staging:
+            continue
         parked = row["parked"].get(str(pr))
         if pr == active_pr:
             described[pr] = (f"queue=active reason={active_reason} owner=queue pos=1", None)
@@ -77,6 +80,7 @@ def publish(turn: RepositoryTurn, row: dict[str, Any], described: dict[int, tupl
     before = row.get("published", {})
     retained = {str(pr) for pr in retain_published}
     dropped = {str(pr) for pr in drop_published}
+    described = {pr: pair for pr, pair in described.items() if str(pr) not in dropped}
     preserved = {key: pair for key, pair in before.items()
                  if key in retained and key not in dropped and int(key) not in described}
     finished = [int(key) for key in before

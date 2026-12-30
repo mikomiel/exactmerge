@@ -48,7 +48,7 @@ def test_the_active_one_shows_its_reason_also_with_a_park():
 def test_open_batch_members_show_batch_waiting_until_batch_ends():
     batch = {"pr": 9, "members": [{"pr": 1}, {"pr": 3}, {"pr": True}, "bad"]}
     row = {"active": None, "parked": {"3": parked("conflict")}, "batch": batch}
-    assert qs.descriptions(row, [1, 2, 3, 4], "-") == {
+    assert qs.descriptions(row, [1, 2, 3, 4, 9], "-") == {
         1: eligible(1, "batch_waiting"),
         2: eligible(2),
         3: ("queue=parked reason=conflict owner=author pos=-", A),
@@ -142,8 +142,10 @@ def test_the_log_and_damaged_state(caplog):
 
 @pytest.mark.parametrize(("described", "expected_sent", "expected_after"), [
     (NEW, [{1: ("new", None)}], {"1": [B, "new"]}),
+    ({**NEW, 9: eligible(2)}, [{1: ("new", None)}], {"1": [B, "new"]}),
+    ({9: eligible(1)}, [], {}),
     ({}, [], {}),
-], ids=["non-empty", "empty"])
+], ids=["non-empty", "mixed-dropped", "only-dropped", "empty"])
 def test_drop_published_removes_stale_record_without_queue_done(described, expected_sent, expected_after):
     row = {"published": {"9": HELD}}
     ok, sent, after = publish(row, described, retain_published={9}, drop_published={9})
