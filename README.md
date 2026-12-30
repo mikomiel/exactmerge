@@ -1,8 +1,13 @@
 # merge-guard
 
-merge-guard is a gate that runs before a merge on GitHub. It merges a pull request only
-when the approval and green CI are for its head, the latest commit of the pull request.
-It is for repositories where AI agents or people open many pull requests.
+merge-guard is a gate that runs before a merge on GitHub. By default, it merges a pull
+request only when the approval and green CI are for its head, the latest commit of the
+pull request. On GitHub, opt-in `[review] allow_clean_refresh` (off by default, requires
+`require_reviewed_head = true` and `carry_unchanged_diff = false`, enabled on this
+repository) also accepts an earlier unedited approval from the configured reviewer when
+git proves the new head only merges the base branch
+([clean refresh](docs/cli.md#clean-refresh)). It is for repositories where AI agents or
+people open many pull requests.
 
 The branch must also be up to date and be in your repository, not in a fork, and every
 changed path must be on your allowlist. A person merges the rest. The gate publishes a
@@ -33,7 +38,8 @@ Pull request 42 at 9b2e4d7a10c5: the gate would not merge it.
 ```
 
 When the reviewer approves `9b2e4d7a10c5`, the gate can turn the `review` status green and
-merge. The `docs/` paths in the output are files of merge-guard.
+merge (unless opt-in `allow_clean_refresh` already accepted an earlier git-proven
+base-branch merge). The `docs/` paths in the output are files of merge-guard.
 
 ## Try it in two minutes
 
@@ -63,8 +69,10 @@ merge-guard works on top of branch protection and adds:
 - one named reviewer for every path, which can be a GitHub App. Code owners are users or
   teams;
 - a stable code and a next step for each refusal, as JSON that an agent can act on;
-- one decision about one exact commit: approval, checks and changed paths. A skipped or
-  neutral required check is not a pass, although GitHub branch protection accepts it;
+- one decision about one exact commit: approval (or, with opt-in `allow_clean_refresh`,
+  an earlier approval proven by git to differ only by base-branch merges), checks and
+  changed paths. A skipped or neutral required check is not a pass, although GitHub branch
+  protection accepts it;
 - at most one merge in each run.
 
 Do not use it if:
@@ -101,9 +109,10 @@ refusal code keeps its meaning. Read [docs/pin-bump.md](docs/pin-bump.md) before
 to a new release.
 
 AI coding agents write most of the code and documents. An independent AI reviewer reviews
-each pull request at its exact commit, and CI must be green. The maintainer sets the
-direction and decides on every release. Read the code before you give it write access to
-your repository.
+each pull request at its exact commit (unless git proves a clean refresh, which is enabled
+on this repository via `[review] allow_clean_refresh`), and CI must be green. The maintainer
+sets the direction and decides on every release. Read the code before you give it write
+access to your repository.
 
 ## Links
 
