@@ -285,7 +285,8 @@ before merging" with at least one approval, and dismiss stale approvals.
 
 3. To remove the gate for good, delete these four files in one pull request:
    `.github/workflows/merge-guard-merge.yml`, `.github/workflows/merge-guard-review.yml`,
-   `.github/workflows/review-relay.yml` and `.github/merge-guard.toml`.
+   `.github/workflows/review-relay.yml` and `.github/merge-guard.toml`. If you use serial
+   auto-advance, delete `.github/workflows/merge-guard-advance.yml` too.
 
 [Switch the gate off](pin-bump.md#switch-the-gate-off) covers rulesets, other file names
 and how to switch the gate on again.
