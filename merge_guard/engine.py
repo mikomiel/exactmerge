@@ -211,6 +211,8 @@ def _verify_clean_refresh_still_valid(
     pr: dict[str, Any],
     policy: mg.Policy,
     proof: CleanRefreshProof,
+    *,
+    require_live_base: bool = True,
 ) -> bool:
     """Revalidate that the proven approval is still unedited, unrevoked, and on the live base."""
     candidate_id, target = proof
@@ -230,7 +232,7 @@ def _verify_clean_refresh_still_valid(
     fresh_base_changed_at = api.base_changed_at(pr["number"])
     if mg.clean_refresh_target(fresh_attached, fresh_base_changed_at, head=head) != target:
         return False
-    return api.branch_head(policy.base_branch) == base_sha
+    return not require_live_base or api.branch_head(policy.base_branch) == base_sha
 
 
 def _prove_clean_refresh(
@@ -243,9 +245,10 @@ def _prove_clean_refresh(
     base_changed_read: bool,
     base_changed_at: str | None,
     silence: Silence | None = None,
+    base_override: str | None = None,
 ) -> CleanRefreshProof | None:
     """Return ``(candidate_id, target)`` when an earlier approval proves a clean refresh."""
-    head, base_sha = pr["head"]["sha"], pr["base"]["sha"]
+    head, base_sha = pr["head"]["sha"], base_override or pr["base"]["sha"]
     candidate = mg.clean_refresh_candidate(
         reviews, head, pr["user"]["login"], maintainers, policy)
     if candidate is None:
@@ -268,7 +271,7 @@ def _prove_clean_refresh(
     target = mg.clean_refresh_target(attached, base_changed_at, head=head)
     if target is None:
         return None
-    if api.branch_head(policy.base_branch) != base_sha:
+    if base_override is None and api.branch_head(policy.base_branch) != base_sha:
         return None
     reviewed_base, reviewed_head = target
     key = (reviewed_base, reviewed_head, base_sha, head)
@@ -291,9 +294,19 @@ def _prove_clean_refresh(
     if not isinstance(fresh_pr.get("user"), dict) or fresh_pr["user"].get("login") != author:
         return None
     proof: CleanRefreshProof = (candidate["id"], target)
-    if not _verify_clean_refresh_still_valid(api, pr, policy, proof):
+    if not _verify_clean_refresh_still_valid(
+            api, pr, policy, proof, require_live_base=base_override is None):
         return None
     return proof
+
+
+def _prove_behind_clean_refresh(api: Forge, pr: dict[str, Any], comp_base: str,
+                                policy: mg.Policy, silence: Silence) -> CleanRefreshProof | None:
+    """Prove a behind pull request previously clean-refreshed onto ``comp_base``."""
+    return silence.read(
+        _prove_clean_refresh, api, pr, pr["reviews"], set(pr["maintainers"]), policy,
+        base_changed_read=False, base_changed_at=None,
+        silence=silence, base_override=comp_base)
 
 
 def _clean_refresh_proven(
@@ -1087,13 +1100,214 @@ def run_explain(api: Forge, policy: mg.Policy, number: int) -> dict[str, Any]:
     return result
 
 
+def _advance_ci_state(runs: Any, statuses: Any, head: str,
+                      policy: mg.Policy) -> tuple[str | None, bool]:
+    remaining = [(code, blocking) for code, _names, blocking
+                 in mg.check_findings(runs, statuses, head, policy)
+                 if code != "review_status_not_success"]
+    if not remaining:
+        return None, False
+    latest_statuses: dict[str, dict[str, Any]] = {}
+    for status in statuses:
+        key = status["context"]
+        if key != policy.gate_context and (key not in latest_statuses or status["id"] > latest_statuses[key]["id"]):
+            latest_statuses[key] = status
+    status_failed = any(s.get("state") not in ("success", "pending") for s in latest_statuses.values())
+    status_pending = any(s.get("state") == "pending" for s in latest_statuses.values())
+    in_flight = (not status_failed) and all(
+        (code == "additional_status_not_green" and status_pending)
+        or (code in ("required_check_not_success", "additional_check_not_green")
+            and bool(blocking) and all(run.get("status") != "completed" for run in blocking))
+        for code, blocking in remaining)
+    return remaining[0][0], in_flight
+
+
+def _adv(number: int, head: str, **extra: Any) -> dict[str, Any]:
+    return {"number": number, "head": head, "eligible": False, "advanced": False, **extra}
+
+
+def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, Any]]:
+    """Advance at most one approved behind pull request onto the live base branch."""
+    if not policy.advance_enabled:
+        return []
+    counts, unread, approved_refresh = Counter(), [], {}
+    silence, errors, decisions, waits = Silence(), [], [], MAX_MERGEABILITY_WAITS
+    snapshot = collect_reviews(api, counts, policy, unread=unread, silence=silence,
+                               approved_refresh=approved_refresh)
+    plan = _plan_with_clean_refresh(snapshot, policy, approved_refresh)
+    for item in unread:
+        decisions.append(_adv(item.number, item.heads[-1], reason=str(item.error), **_detail(item.error)))
+        errors.append(item.error)
+    try:
+        live_tip = silence.read(api.branch_head, policy.base_branch)
+    except (ApiError, mg.Unusable) as exc:
+        decisions.extend(_adv(p["number"], p["head"]["sha"], reason=str(exc), **_detail(exc)) for p in snapshot)
+        raise MergeRunFailed(exc, decisions) from exc
+    ordinary_ready = ordinary_in_flight = sensitive_ready = False
+    ord_cands, sens_cands = [], []
+    for pr in snapshot:
+        number, head = pr["number"], pr["head"]["sha"]
+        decision = _adv(number, head)
+        decisions.append(decision)
+        if counts[head] > 1 or pr["draft"]:
+            decision["reason"] = "shared_head" if counts[head] > 1 else "pull_request_is_draft"
+            continue
+        try:
+            current = silence.read(api.pull, number)
+            _count_move(counts, current, head, policy)
+            if waits and mg.same_refs(pr, current, policy) and _mergeability(current) == "not_computed":
+                waits -= 1
+                time.sleep(MERGEABILITY_WAIT_SECONDS)
+                current = silence.read(api.pull, number)
+                _count_move(counts, current, head, policy)
+            if not mg.same_refs(pr, current, policy):
+                decision["reason"] = "refs_changed"
+                continue
+            repo = (current.get("head") or {}).get("repo") if isinstance(current.get("head"), dict) else None
+            if not isinstance(repo, dict) or repo.get("full_name") != policy.repository:
+                decision["reason"] = "pull_request_from_fork"
+                continue
+            comparison = silence.read(api.compare, live_tip, head)
+            mb = comparison.get("merge_base_commit") if isinstance(comparison, dict) else None
+            start = mb.get("sha") if isinstance(mb, dict) else None
+            if not mg.valid_sha(start):
+                decision["reason"] = "comparison_base_mismatch"
+                continue
+            on_live = start == live_tip and comparison.get("status") == "ahead"
+            pr_comp, comp_base = (comparison, live_tip) if on_live else (silence.read(api.compare, start, head), start)
+            verdict = plan[head]
+            refresh_proof = approved_refresh.get(number) if verdict[1] == "approved_clean_refresh" else None
+            if (verdict[0] != "success" and not on_live and policy.allow_clean_refresh
+                    and verdict in mg.CLEAN_REFRESH_VERDICTS):
+                refresh_proof = _prove_behind_clean_refresh(api, pr, comp_base, policy, silence)
+                if refresh_proof is not None:
+                    verdict = ("success", "approved_clean_refresh")
+            if verdict[0] != "success":
+                decision["reason"] = verdict[1]
+                continue
+            if (verdict[1] != "approved_clean_refresh"
+                    and mg.review_verdict(pr["reviews"], head, pr["user"]["login"], set(),
+                                          policy, pr["head_committed_at"], pr["base_changed_at"])[0] != "success"):
+                decision["reason"] = "configured_reviewer_required_for_automerge"
+                continue
+            paths = mg.changed_paths(pr_comp, current.get("changed_files"), comp_base)
+            is_ord = mg.dependency_update_only(paths, policy) or all(mg.ordinary(p, policy) for p in paths)
+            ci_blocker, in_flight = _advance_ci_state(
+                silence.read(api.check_runs, head), silence.read(api.statuses, head), head, policy)
+        except (ApiError, mg.Unusable) as exc:
+            decision.update(reason=str(exc), **_detail(exc))
+            errors.append(exc)
+            continue
+        if on_live:
+            if current.get("mergeable") is False or _mergeability(current) == "conflict":
+                decision.update(reason="mergeability_not_clean", mergeability=_mergeability(current))
+            elif ci_blocker is None:
+                ordinary_ready, sensitive_ready = ordinary_ready or is_ord, sensitive_ready or not is_ord
+                decision["reason"] = "advance_already_up_to_date"
+            elif in_flight:
+                ordinary_in_flight, sensitive_ready = ordinary_in_flight or is_ord, sensitive_ready or not is_ord
+                decision["reason"] = "advance_already_up_to_date"
+            else:
+                decision["reason"] = ci_blocker
+        elif not is_ord and not policy.advance_include_sensitive:
+            decision["reason"] = "sensitive_paths"
+        elif current.get("mergeable") is not True or current.get("mergeable_state") != "behind":
+            decision.update(reason="mergeability_not_clean", mergeability=_mergeability(current))
+        elif ci_blocker is not None:
+            decision["reason"] = ci_blocker
+        else:
+            (ord_cands if is_ord else sens_cands).append((decision, current, pr, refresh_proof))
+    hold, held = (("advance_ordinary_ready", ord_cands + sens_cands) if ordinary_ready
+                  else ("advance_ordinary_in_flight", ord_cands + sens_cands) if ordinary_in_flight
+                  else ("advance_ordinary_first", sens_cands) if ord_cands
+                  else ("advance_sensitive_ready", sens_cands) if sens_cands and sensitive_ready
+                  else (None, []))
+    for item, *_ in held:
+        item["reason"] = hold
+    pool = ord_cands if hold == "advance_ordinary_first" else ([] if hold else sens_cands)
+    if not apply:
+        for item, *_ in pool:
+            item.update(eligible=True, reason="eligible")
+    else:
+        for idx, (decision, current, pr, refresh_proof) in enumerate(pool):
+            number, head, author = decision["number"], decision["head"], pr["user"]["login"]
+            reading_tip = False
+            try:
+                latest = silence.read(api.pull, number)
+                _count_move(counts, latest, head, policy)
+                reading_tip = True
+                fresh_tip = silence.read(api.branch_head, policy.base_branch)
+            except (ApiError, mg.Unusable) as exc:
+                decision.update(reason=str(exc), **_detail(exc))
+                errors.append(exc)
+                if reading_tip:
+                    break
+                continue
+            if fresh_tip != live_tip:
+                decision["reason"] = "refs_changed"
+                break
+            if (not mg.same_refs(current, latest, policy) or latest.get("mergeable") is not True
+                    or latest.get("mergeable_state") != "behind"):
+                decision["reason"] = "refs_changed"
+                continue
+            if counts[head] > 1:
+                decision["reason"] = "shared_head"
+                continue
+            try:
+                if refresh_proof is not None:
+                    if (not isinstance(latest.get("user"), dict)
+                            or latest["user"].get("login") != author
+                            or not silence.read(_verify_clean_refresh_still_valid, api, pr, policy,
+                                                refresh_proof, require_live_base=False)):
+                        decision["reason"] = "current_head_approval_required"
+                        continue
+                else:
+                    reviews = silence.read(api.reviews, number)
+                    maintainers = silence.read(maintainer_ids, api, reviews, author)
+                    reviews = silence.read(with_edit_state, api, latest, reviews, maintainers, policy)
+                    base_changed_at = silence.read(api.base_changed_at, number)
+                    if (mg.review_verdict(reviews, head, author, maintainers, policy,
+                                          pr["head_committed_at"], base_changed_at)[0] != "success"
+                            or mg.review_verdict(reviews, head, author, set(), policy,
+                                                 pr["head_committed_at"], base_changed_at)[0] != "success"):
+                        decision["reason"] = "configured_reviewer_required_for_automerge"
+                        continue
+                fresh_ci, _ = _advance_ci_state(
+                    silence.read(api.check_runs, head), silence.read(api.statuses, head), head, policy)
+            except (ApiError, mg.Unusable) as exc:
+                decision.update(reason=str(exc), **_detail(exc))
+                errors.append(exc)
+                continue
+            if fresh_ci is not None:
+                decision["reason"] = fresh_ci
+                continue
+            try:
+                api.update_branch(number, head)
+            except ApiError as exc:
+                decision.update(reason=str(exc), **exc.detail)
+                errors.append(exc)
+                if str(exc) == "advance_update_refused":
+                    continue
+                break
+            decision.update(eligible=True, advanced=True, reason="advanced")
+            for later, *_ in pool[idx + 1:]:
+                later["reason"] = "advance_one_per_run"
+            break
+    if errors and not any(item["advanced" if apply else "eligible"] for item in decisions):
+        raise MergeRunFailed(errors[0], decisions) from errors[0]
+    return decisions
+
+
 def trusted_context_problem(policy: mg.Policy, mode: str) -> str | None:
     """Return the fixed name of the first failing trusted-context check, or None."""
-    workflow = policy.review_workflow if mode == "review" else policy.merge_workflow
-    events = ({"workflow_run", "schedule", "pull_request_target"} if mode == "review"
-              else {"workflow_run", "schedule"})
-    if mode == "merge" and policy.request_sender_id is not None:
-        events = {"repository_dispatch"}
+    if mode == "advance":
+        workflow, events = policy.advance_workflow, {"push", "workflow_run", "schedule"}
+    else:
+        workflow = policy.review_workflow if mode == "review" else policy.merge_workflow
+        events = ({"workflow_run", "schedule", "pull_request_target"} if mode == "review"
+                  else {"workflow_run", "schedule"})
+        if mode == "merge" and policy.request_sender_id is not None:
+            events = {"repository_dispatch"}
     if os.environ.get("GITHUB_ACTIONS") != "true":
         return "not_github_actions"
     if os.environ.get("GITHUB_REPOSITORY") != policy.repository:
