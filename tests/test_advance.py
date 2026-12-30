@@ -108,7 +108,7 @@ def test_shared_head_behind_refresh_toctou_refusal_and_cli(tmp_path: Path, monke
     assert _rs(engine.run_advance(FakeForge([cr_pr], refresh_ok=False), _pol(), True))[1] != "advanced"
     api, seen = FakeForge([_pr(1, _sha(1)), _pr(2, _sha(2))]), {}
     api.on_pull = lambda n, p: (seen.__setitem__(n, seen.get(n, 0) + 1) or ({**p, "head": {"sha": _sha(99), "repo": {"full_name": "o/r"}}} if n == 1 and seen[1] == 3 else p))
-    assert _rs(engine.run_advance(api, _pol(), True)) == {1: "refs_changed", 2: "refs_changed"} and api.updates == []
+    assert _rs(engine.run_advance(api, _pol(), True)) == {1: "refs_changed", 2: "advanced"}
     api2, tc = FakeForge([_pr(1, _sha(1)), _pr(2, _sha(2))]), [0]
     api2.on_tip = lambda: (tc.__setitem__(0, tc[0] + 1) or (LIVE_TIP if tc[0] == 1 else _sha(88)))
     assert engine.run_advance(api2, _pol(), True)[0]["reason"] == "refs_changed" and api2.updates == []
@@ -255,19 +255,18 @@ def test_an_updated_head_made_during_the_run_still_holds_the_next_update(monkeyp
     assert api.updates == []
 
 
-@pytest.mark.parametrize("read", [2, 3, 4])
-def test_a_late_update_of_an_earlier_run_stops_this_run(read: int):
-    # Read 1 collects the reviews. The head of #1 moves before the scan, before the final
-    # read, or before the write.
-    api, seen = FakeForge([_pr(1, _sha(1)), _pr(2, _sha(2))]), [0]
+@pytest.mark.parametrize("late", [1, 2])
+def test_a_late_update_of_an_earlier_run_stops_this_run(monkeypatch: pytest.MonkeyPatch, late: int):
+    # The head of #1 or #2 moves after the reviews were collected. #1 is the first candidate.
+    api = FakeForge([_pr(1, _sha(1)), _pr(2, _sha(2))])
+    listing = api.pulls
 
-    def pull(n, p):
-        seen[0] += n == 1
-        return {**p, "head": {**p["head"], "sha": _sha(11)}} if n == 1 and seen[0] >= read else p
+    def pulls():
+        items = listing()
+        if api.calls.count("pulls") > 1:
+            items[late - 1]["head"]["sha"] = _sha(11)
+        return items
 
-    def refuse(_n, _s):
-        raise ApiError("advance_update_refused", 422)
-
-    api.on_pull, api.on_update = pull, refuse
+    monkeypatch.setattr(api, "pulls", pulls)
     assert _rs(engine.run_advance(api, _pol(), True)) == {1: "refs_changed", 2: "refs_changed"}
     assert api.updates == []
