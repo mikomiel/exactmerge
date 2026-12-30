@@ -245,12 +245,13 @@ def _prove_clean_refresh(
     silence: Silence | None = None,
 ) -> CleanRefreshProof | None:
     """Return ``(candidate_id, target)`` when an earlier approval proves a clean refresh."""
+    head, base_sha = pr["head"]["sha"], pr["base"]["sha"]
     candidate = mg.clean_refresh_candidate(
-        reviews, pr["head"]["sha"], pr["user"]["login"], maintainers, policy)
+        reviews, head, pr["user"]["login"], maintainers, policy)
     if candidate is None:
         return None
     if (silence is not None and silence.proof_seconds >= MAX_CLEAN_REFRESH_SECONDS
-            and not silence.proven_refreshes):
+            and not any(k[2] == base_sha and k[3] == head for k in silence.proven_refreshes)):
         return None
     attached = candidate
     if "edit_state" not in attached:
@@ -260,7 +261,6 @@ def _prove_clean_refresh(
             raise ApiError("review_edit_state_unusable")
         attached = {**candidate, "edit_state": {
             "body": state["body"], "last_edited_at": state["last_edited_at"]}}
-    head = pr["head"]["sha"]
     if mg.clean_refresh_target(attached, None, head=head) is None:
         return None
     if not base_changed_read:
@@ -268,7 +268,6 @@ def _prove_clean_refresh(
     target = mg.clean_refresh_target(attached, base_changed_at, head=head)
     if target is None:
         return None
-    base_sha = pr["base"]["sha"]
     if api.branch_head(policy.base_branch) != base_sha:
         return None
     reviewed_base, reviewed_head = target
