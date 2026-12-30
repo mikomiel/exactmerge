@@ -30,6 +30,10 @@ require_reviewed_head = true
 # Reuse an earlier unedited approval from the configured reviewer only when git
 # proves the new head only merges the base branch. See docs/cli.md#clean-refresh.
 allow_clean_refresh = true
+# An outside author is one without verified write access, however many pull requests
+# they have merged. After the reviewer, a person with write access approves the same
+# head. See docs/cli.md#outside-authors. To stop it, a person removes this key.
+human_approval_below = "write"
 
 [paths]
 # An allowlist. The gate never merges anything outside it: self-gate core
