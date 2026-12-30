@@ -37,10 +37,12 @@ from .queue_state import CONSENT_REASONS
 from .queue_turn import Election, RepositoryTurn, failure_record
 
 LOGGER = logging.getLogger(__name__)
-#: How many pull requests without a park one election reads. A parked one does not count.
+#: How many pull requests without a park one election reads. A parked one and a failed read do not count.
 SELECTION_INSPECTIONS = 10
 #: How many of those can be from Renovate while others wait in the same priority.
 SELECTION_RENOVATE_CAP = 5
+#: The hard limit on the reads of ones without a park, also of failed reads.
+SELECTION_READS = 20
 
 #: The readiness, the Renovate slot and the position. The lowest rank wins.
 _Ranked = tuple[tuple[int, bool, int], int, dict[str, Any]]
@@ -107,7 +109,9 @@ def _rank(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, number
     effective = effective_priorities(row, facts.priorities, order, rules)
     slot_due = (row.get("agent_streak", 0) >= rules.renovate_slot_every
                 and any(pr in facts.renovate and str(pr) not in parks for pr in order))
-    group, scanned, renovate_scanned = None, 0, 0
+    # A draft of the listing costs no read. The active one is read: its turn and mark must end.
+    unread = {pr for pr in facts.drafts if str(pr) not in parks and (row["active"] or {}).get("pr") != pr}
+    group, scanned, renovate_scanned, reads = None, 0, 0, 0
     for position, pr in enumerate(order):
         renovate, parked = pr in facts.renovate, parks.get(str(pr))
         if effective[pr] != group:
@@ -115,20 +119,28 @@ def _rank(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, number
                 break
             group, renovate_scanned = effective[pr], 0
         if parked is None:
-            if renovate and renovate_scanned >= SELECTION_RENOVATE_CAP and any(
-                    later not in facts.renovate and str(later) not in parks and effective[later] == group
-                    for later in order[position + 1:]):
+            if pr in unread:
+                numbers.remove(pr)
+                turn.queued.remove(pr)
                 continue
-            if scanned >= SELECTION_INSPECTIONS:
+            if renovate and renovate_scanned >= SELECTION_RENOVATE_CAP and any(
+                    later not in facts.renovate and later not in unread and str(later) not in parks
+                    and effective[later] == group for later in order[position + 1:]):
+                continue
+            if scanned >= SELECTION_INSPECTIONS or reads >= SELECTION_READS:
                 LOGGER.info("automerge: %s selection ranked %d PRs; %d later PRs wait",
                             turn.name, scanned, len(order) - position)
                 break
             scanned += 1
             renovate_scanned += renovate
+            reads += 1
         elif parked["reason"] in HOLD_PARK_REASONS:
             continue  # only the prepare step ends it
         inspected = turn.inspect(pr)
         if not inspected.get("ok"):
+            if parked is None:  # it cannot win, so it must not hold back the ones behind it
+                scanned -= 1
+                renovate_scanned -= renovate
             if turn.record({"pr": pr, "outcome": "retained",
                             "reason": str(inspected.get("code") or "INSPECT_FAILED")}):
                 return True

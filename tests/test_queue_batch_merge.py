@@ -151,6 +151,20 @@ def test_after_a_merge_the_members_are_gone(caplog, read, answer, level):
     assert event["cleanup_incomplete"] is (level == "WARNING" and answer.get("tree_tested") is not False)
 
 
+@pytest.mark.parametrize(("read", "merge", "gone"), [
+    (GREEN, DONE, {1, 2, 9}), (MERGED, DONE, {1, 2, 9}), ({**GREEN, "pr_state": "closed"}, None, {9}),
+    ({**GREEN, "base_sha": OTHER}, None, {9}), ({**GREEN, "ci_state": "pending"}, None, set())],
+    ids=["merged", "recovered", "closed", "base-moved", "waits"])
+def test_a_staging_one_that_the_listing_did_not_name_leaves_the_orders(read, merge, gone):
+    row = {"active": None, "parked": {}, "batch": {**deepcopy(BATCH), "wait_since": NOW}}
+    gate = SimpleNamespace(inspect=lambda *_: read, batch_merge=lambda *_: merge, batch_abort=lambda *_: {"ok": True})
+    facts = listing_facts({"main_head_sha": BASE, "head_refs": {}}, [1, 2, 9, 3], QueueRules("owner"))
+    turn = RepositoryTurn("example", gate, lambda: NOW, TurnRules(batching="off"), queued=[1, 2, 9, 3], base_head=BASE)
+    numbers = [1, 2, 9, 3]
+    assert batch_row(turn, row, facts, numbers, open_prs={1, 2, 9, 3}, save=lambda: None) is False
+    assert numbers == turn.queued == [pr for pr in (1, 2, 9, 3) if pr not in gone]
+
+
 @pytest.mark.parametrize("head", [None, "x", NEW.upper(), 5, [NEW]])
 def test_a_damaged_new_head_and_the_owed_turn_of_another_one_change_nothing(head):
     row = {"active": None, "parked": {}, "batch": deepcopy(BATCH), "serial_due": 3}

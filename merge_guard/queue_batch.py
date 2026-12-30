@@ -394,8 +394,12 @@ def batch_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, nu
         return _halt(turn, orphan, "BATCH_ORPHAN_UNTRUSTED")
     if batch is not None or turn.recovery_only:
         _clear_linger(row, save)
-    if batch is not None and _follow(turn, row, numbers, open_prs, save):
-        return True
+    if batch is not None:
+        if _follow(turn, row, numbers, open_prs, save):
+            return True
+        if row["batch"] is None:  # landed or aborted: the listing need not have named its staging one
+            for order in (numbers, turn.queued or []):
+                order[:] = [pr for pr in order if pr != batch["pr"]]
     if turn.ended or row["active"] is not None:
         return False
     _clean_up(turn, row, facts, open_prs, save)
