@@ -1203,12 +1203,20 @@ def _adv(number: int, head: str, **extra: Any) -> dict[str, Any]:
     return {"number": number, "head": head, "eligible": False, "advanced": False, **extra}
 
 
+def _listed_heads(api: Forge, policy: mg.Policy) -> dict[Any, str | None]:
+    listing = api.pulls()
+    if not isinstance(listing, list) or not all(isinstance(item, dict) for item in listing):
+        raise ApiError(f"{_forge_name(api)}_pull_listing_unusable")
+    return {item.get("number"): _named_head(item, policy) for item in listing}
+
+
 def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, Any]]:
     """Advance at most one approved behind pull request onto the live base branch."""
     if not policy.advance_enabled:
         return []
     counts, unread, approved_refresh = Counter(), [], {}
     silence, errors, decisions, waits = Silence(), [], [], MAX_MERGEABILITY_WAITS
+    started = _listed_heads(api, policy)
     snapshot = collect_reviews(api, counts, policy, unread=unread, silence=silence,
                                approved_refresh=approved_refresh)
     plan = _plan_with_clean_refresh(snapshot, policy, approved_refresh)
@@ -1346,7 +1354,7 @@ def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, An
                         continue
                 fresh_ci, _ = _advance_ci_state(
                     silence.read(api.check_runs, head), silence.read(api.statuses, head), head, policy)
-                listed = {item.get("number"): _named_head(item, policy) for item in silence.read(api.pulls)}
+                listed = silence.read(_listed_heads, api, policy)
             except (ApiError, mg.Unusable) as exc:
                 decision.update(reason=str(exc), **_detail(exc))
                 errors.append(exc)
@@ -1355,7 +1363,7 @@ def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, An
                 decision["reason"] = fresh_ci
                 continue
             # A head that moved during the run can be the late update of an earlier run.
-            if any(listed.get(item["number"], item["head"]) != item["head"] for item in decisions):
+            if any(listed.get(item, was) != was for item, was in started.items()):
                 for item, *_ in pool[idx:]:
                     item["reason"] = "refs_changed"
                 break

@@ -270,3 +270,27 @@ def test_a_late_update_of_an_earlier_run_stops_this_run(monkeypatch: pytest.Monk
     monkeypatch.setattr(api, "pulls", pulls)
     assert _rs(engine.run_advance(api, _pol(), True)) == {1: "refs_changed", 2: "refs_changed"}
     assert api.updates == []
+
+
+def test_a_head_that_moved_before_its_reviews_were_read_stops_this_run(monkeypatch: pytest.MonkeyPatch):
+    # The new head of #2 has no approval, so #2 itself holds nothing.
+    api = FakeForge([_pr(1, _sha(1)), _pr(2, _sha(2))])
+    listing = api.pulls
+
+    def pulls():
+        items = listing()
+        api.prs[2] = _pr(2, _sha(11), reviews=[])
+        return items
+
+    monkeypatch.setattr(api, "pulls", pulls)
+    reasons = _rs(engine.run_advance(api, _pol(), True))
+    assert reasons[1] == "refs_changed" and reasons[2] != "refs_changed"
+    assert api.updates == []
+
+
+@pytest.mark.parametrize("listing", [None, [None]])
+def test_an_unusable_listing_ends_the_run(monkeypatch: pytest.MonkeyPatch, listing):
+    api = FakeForge([_pr(1, _sha(1))])
+    monkeypatch.setattr(api, "pulls", lambda: listing)
+    with pytest.raises(ApiError, match="^github_pull_listing_unusable$"):
+        engine.run_advance(api, _pol(), True)
