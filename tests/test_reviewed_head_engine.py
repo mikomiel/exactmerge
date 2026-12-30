@@ -308,6 +308,172 @@ def test_a_snapshot_carries_the_record_on_each_counted_approval():
     assert mg.review_plan(snapshot, strict()) == {HEAD: ("success", "approved_at_head")}
 
 
+# Outside authors ----------------------------------------------------------------------------
+
+AGENT = ("pending", "outside_agent_approval_required")
+HUMAN = ("pending", "outside_human_approval_required")
+GREEN = ("success", "approved_at_head")
+OWN, FORK = {"full_name": "o/r"}, {"full_name": "author/r", "owner": {"id": 5}}
+
+
+def role(uid, name, legacy=None):
+    return {"user": {"id": uid}, "role_name": name, "permission": legacy or name}
+
+
+class People(Edits):
+    """Answers the permission of each login, and names the base change if there is one."""
+
+    def __init__(self, reviews, author, maintainer=None, kind="User", repo=FORK, base_changed=None,
+                 login="author"):
+        super().__init__([{item["id"]: record(edited=item.get("edited")) for item in reviews}],
+                         reviews={"default": reviews})
+        self.prs = [{**pull(), "user": {"login": login, "id": 5, "type": kind},
+                     "head": {"sha": HEAD, "repo": repo}}]
+        self.people = {"author": author, "maint": maintainer or role(MAINTAINER_ID, "write")}
+        self.base_changed, self.reads = base_changed, []
+
+    def base_changed_at(self, number):
+        return self.base_changed
+
+    def request(self, path):
+        self.reads.append(login := path.split("/")[1])
+        if isinstance(self.people[login], Exception):
+            raise self.people[login]
+        return self.people[login]
+
+
+def at(seconds, item, **changes):
+    return {**item, "submitted_at": f"2026-11-11T07:30:{seconds:02}Z", **changes}
+
+
+def outside_rule(level="write", app_only=False):
+    return replace(strict(), forge="github", human_approval_below=level, require_app_approval=app_only)
+
+
+def verdict_of(fake, rule):
+    """The verdict of ``review``, after a check that ``merge`` and ``explain`` say the same."""
+    ((_, state, reason),) = publish(fake, rule)
+    decided = [runner.run_merge(fake, rule, apply=True)[0]["reason"],
+               runner.run_explain(fake, rule, 1)["reason"]]
+    fork = not mg.head_in_repository(fake.prs[0], rule)
+    if state == "success":
+        assert decided == ["pull_request_from_fork" if fork else "eligible"] * 2
+    else:
+        assert decided == [reason] * 2
+    assert bool(fake.merged) == (state == "success" and not fork)
+    return state, reason
+
+
+@pytest.mark.parametrize(("author", "changes", "expected"), [
+    (role(5, "write"), {"repo": OWN}, GREEN),
+    (role(5, "write"), {}, GREEN),
+    (role(5, "admin"), {"repo": {**FORK, "owner": {"id": 6}}}, HUMAN),
+    (role(5, "admin"), {"repo": {"full_name": "author/r"}}, HUMAN),
+    (role(5, "admin"), {"repo": None}, HUMAN),
+    (role(5, "none"), {"repo": OWN, "kind": "Bot"}, GREEN),
+    (role(5, "admin"), {"kind": "Bot"}, HUMAN),
+    (role(5, "read"), {}, HUMAN),
+    (role(5, "triage", "read"), {"repo": OWN}, HUMAN),
+    (role(5, "release", "write"), {}, GREEN),
+    (role(5, "release", "read"), {}, HUMAN),
+    (role(6, "admin"), {"repo": OWN}, HUMAN),
+    ({"user": {"id": 5}, "permission": None}, {"repo": OWN}, HUMAN),
+    (runner.ApiError("github_api_failed", 404), {"repo": OWN}, HUMAN),
+    (role(5, "admin"), {"repo": OWN, "login": "a/b"}, HUMAN),
+], ids=["branch", "own fork", "fork of another", "fork without owner", "deleted fork", "bot on a branch",
+        "bot on a fork", "read", "triage", "custom write", "custom read", "other id", "no permission",
+        "not found", "unusable login"])
+def test_who_is_outside(author, changes, expected):
+    assert verdict_of(People([rest(1)], author, **changes), outside_rule()) == expected
+
+
+@pytest.mark.parametrize("status", [403, 502])
+def test_a_failed_read_of_the_author_is_no_verdict(status):
+    fake = People([rest(1)], runner.ApiError("github_api_failed", status))
+    with pytest.raises(runner.ApiError, match="github_api_failed"):
+        publish(fake, outside_rule())
+    assert fake.published == [(HEAD, "pending", "review_snapshot_unavailable")]
+
+
+@pytest.mark.parametrize("level", mg.PERMISSION_LEVELS)
+@pytest.mark.parametrize("rank", range(4))
+def test_each_level_judges_the_author_and_the_last_approver(rank, level):
+    held = [("read", None), ("write", None), ("maintain", "write"), ("admin", None)][rank]
+    enough = rank > mg.PERMISSION_LEVELS.index(level)
+    assert verdict_of(People([rest(1)], role(5, *held)), outside_rule(level)) == (GREEN if enough else HUMAN)
+    fake = People([rest(1), at(31, rest(2, maintainer=True))], role(5, "read"), role(MAINTAINER_ID, *held))
+    assert verdict_of(fake, outside_rule(level)) == (GREEN if enough else HUMAN)
+
+
+APP, PERSON = at(20, rest(1)), at(40, rest(2, maintainer=True))
+VETO = {"state": "CHANGES_REQUESTED"}
+
+
+@pytest.mark.parametrize("app_only", [False, True])
+@pytest.mark.parametrize(("reviews", "expected"), [
+    ([APP, PERSON], GREEN),
+    ([{**APP, "id": 3}, PERSON], GREEN),  # A review started first and submitted last.
+    ([APP], HUMAN),
+    ([at(40, APP), at(20, PERSON)], HUMAN),
+    ([at(40, APP), PERSON], HUMAN),
+    ([APP, PERSON, at(50, rest(3))], HUMAN),
+    ([APP, {**PERSON, "edited": EDITED_AT}], HUMAN),
+    ([APP, {**PERSON, "commit_id": OLD}], HUMAN),
+    ([APP, {**PERSON, "state": "DISMISSED"}], HUMAN),
+    ([PERSON], AGENT),
+    ([{**APP, "commit_id": OLD}, PERSON], AGENT),
+    ([{**APP, "edited": EDITED_AT}, PERSON], AGENT),
+    ([{**APP, "state": "DISMISSED"}, PERSON], AGENT),
+    ([APP, PERSON, at(50, rest(3), **VETO)], ("failure", "changes_requested")),
+    ([APP, PERSON, at(50, rest(3, maintainer=True), **VETO)], ("failure", "changes_requested")),
+])
+def test_the_person_approves_the_same_head_after_the_app(reviews, expected, app_only):
+    if app_only and expected == AGENT:
+        # The ordinary verdict already refuses. A person's approval must not change that.
+        edited = reviews[0].get("edited")
+        expected = ("pending", "reviewed_head_edited" if edited else "current_head_approval_required")
+    assert verdict_of(People(reviews, role(5, "read")), outside_rule(app_only=app_only)) == expected
+
+
+def test_a_base_change_voids_the_first_approval():
+    fake = People([APP, PERSON], role(5, "read"), base_changed="2026-11-11T07:30:30Z")
+    assert verdict_of(fake, outside_rule()) == AGENT
+
+
+def test_an_unusable_approval_of_a_person_stops_only_its_own_pull_request():
+    fake = People([APP, PERSON], role(5, "read"), repo=OWN)
+    fake.prs.insert(0, {**fake.prs[0], "number": 2, "head": {"sha": OTHER, "repo": OWN}})
+    fake.reviews_by[2] = [{**APP, "commit_id": OTHER},
+                          {**PERSON, "commit_id": OTHER, "submitted_at": "soon"}]
+    fake.review_edit_state = lambda number: dict.fromkeys(
+        (1, 2), record(f"Reviewed-Head: {fake.pull(number)['head']['sha']}"))
+    with pytest.raises(mg.Unusable, match="invalid_review_submitted_at"):
+        publish(fake, outside_rule(app_only=True))
+    assert sorted(fake.published) == [(HEAD, *GREEN), (OTHER, "pending", "review_snapshot_unavailable")]
+
+
+def test_a_fork_with_the_same_head_does_not_change_an_internal_pull_request():
+    fake = People([rest(1)], role(5, "write"), repo=OWN)
+    fake.prs.append({**pull(2), "user": {"login": "other", "id": 7, "type": "User"},
+                     "head": {"sha": HEAD, "repo": {"full_name": "other/r", "owner": {"id": 7}}}})
+    assert verdict_of(fake, outside_rule()) == GREEN
+    fake.prs.reverse()
+    assert publish(fake, outside_rule())[-1] == (HEAD, *GREEN)
+
+
+def test_the_author_is_read_only_for_an_approved_head_and_never_without_the_key():
+    off = replace(outside_rule(), human_approval_below=None)
+    for rule, reviews, changed, reads in [
+            (off, [APP, PERSON], None, ["maint"]), (outside_rule(), [], None, []),
+            (outside_rule(), [APP], None, ["author"]),
+            (outside_rule(), [APP], "2026-11-11T07:30:30Z", [])]:  # The base change voids it.
+        fake = People(reviews, role(5, "read"), base_changed=changed)
+        publish(fake, rule)
+        assert fake.reads == reads
+    with pytest.raises(mg.Unusable, match="invalid_pull_snapshot"):
+        mg.review_plan(runner.collect_reviews(People([APP], None), set(), off), outside_rule())
+
+
 # The switch off --------------------------------------------------------------------------
 
 

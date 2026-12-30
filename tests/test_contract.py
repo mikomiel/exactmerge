@@ -43,6 +43,7 @@ FROZEN_SCHEMA = {
         "gate_context", "review_workflow", "merge_workflow", "carry_unchanged_diff",
         "require_reviewed_head", "request_sender_id", "require_app_approval",
         "allow_clean_refresh", "allow_clean_refresh_shared_ordinary",
+        "human_approval_below",
     },
     "paths": {"ordinary", "dependency_update_exemption"},
     "advance": {"enabled", "workflow", "include_sensitive"},
@@ -60,6 +61,9 @@ def test_the_example_uses_exactly_the_frozen_schema():
     # The optional sender changes the trigger, so the queue example omits it.
     assert "request_sender_id" not in example["review"]
     example["review"]["request_sender_id"] = 1
+    # Absent is the only way to say off, so the example has it in a comment.
+    assert "human_approval_below" not in example["review"]
+    example["review"]["human_approval_below"] = "write"
     assert {section: set(fields) for section, fields in example.items()} == FROZEN_SCHEMA
 
 
@@ -168,6 +172,22 @@ def test_the_documents_cover_the_clean_refresh_field_and_each_of_its_codes():
     exit_codes = {line.split("|")[1].strip(): line for line in cli_text.splitlines()
                   if line.startswith("| 2 |")}
     assert "policy_clean_refresh_forge_unsupported" in exit_codes["2"]
+
+
+OUTSIDE_CODES = {
+    "outside_agent_approval_required": "`pending` reason",
+    "outside_human_approval_required": "`pending` reason",
+    "policy_human_approval_below_invalid": "unusable input, exit 2",
+    "policy_human_approval_requires_reviewed_head": "unusable input, exit 2",
+    "policy_human_approval_forge_unsupported": "unusable input, exit 2",
+}
+
+
+def test_the_document_covers_the_outside_author_field_and_each_of_its_codes():
+    cli_text = (ROOT / "docs" / "cli.md").read_text(encoding="utf-8")
+    assert "| `human_approval_below` |" in cli_text
+    for code, channel in OUTSIDE_CODES.items():
+        assert f"| `{code}` | {channel} |" in cli_text, code
 
 
 ADVANCE_POLICY_CODES = {
