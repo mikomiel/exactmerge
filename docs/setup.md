@@ -14,7 +14,7 @@ You need:
 - the default branch as the base branch of your pull requests;
 - a paid GitHub plan, if the repository is private, for branch protection;
 - a reviewer: another person, or a GitHub App that submits approving reviews;
-- `gh`, logged in. For the checks in step 5 also `git` and Python 3.11 or newer.
+- `gh`, logged in. For the checks in step 5 also `git` and Python 3.13 or newer.
 
 merge-guard does not review. The pull request author never counts as the reviewer.
 Another person with write access can turn `review` green, but only the configured
@@ -170,7 +170,7 @@ To undo this step, or when the gate itself is broken, see
 
 If it stays open, the summary of the merge run gives the reason. To see every reason, run
 this at the root of your repository, with the SHA from step 1 and the number of the pull
-request. It needs Python 3.11 or later and a `gh` that is logged in, and it changes
+request. It needs Python 3.13 or later and a `gh` that is logged in, and it changes
 nothing on GitHub:
 
 ```sh

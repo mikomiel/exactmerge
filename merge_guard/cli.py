@@ -21,6 +21,7 @@ from .doctor import run_doctor
 from .engine import (
     ApiError,
     MergeRunFailed,
+    run_advance,
     run_batch,
     run_explain,
     run_merge,
@@ -31,7 +32,7 @@ from .engine import (
 from .forgejo import Forgejo
 from .github import GitHub
 
-MODES = ("status", "review", "merge", "batch", "explain", "doctor")
+MODES = ("status", "review", "merge", "advance", "batch", "explain", "doctor")
 #: The modes that never write, and how each one refuses ``--apply``.
 READ_ONLY = {"status": "status_is_read_only", "batch": "batch_is_read_only",
              "explain": "explain_is_read_only", "doctor": "doctor_is_read_only"}
@@ -216,6 +217,8 @@ def main(argv: list[str] | None = None) -> int:
             result = run_review(api, policy, args.apply, os.environ.get("EVENT_HEAD"))
         elif args.mode == "merge":
             result = run_merge(api, policy, args.apply)
+        elif args.mode == "advance":
+            result = run_advance(api, policy, args.apply)
         elif args.mode == "batch":
             result = run_batch(api, policy)
         elif args.mode == "explain":

@@ -20,9 +20,16 @@ runs:
         ref: ${{ github.sha }}
         fetch-depth: 0
         persist-credentials: false
+    - id: python
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+      with:
+        python-version: "3.14"
+        update-environment: false
     - id: release
       shell: bash
-      run: python3 -I "$GITHUB_ACTION_PATH/../release-verify/release_verify.py"
+      env:
+        MERGE_GUARD_PYTHON: ${{ steps.python.outputs.python-path }}
+      run: '"$MERGE_GUARD_PYTHON" -I "$GITHUB_ACTION_PATH/../release-verify/release_verify.py"'
     - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
       with:
         registry: ghcr.io
@@ -90,7 +97,9 @@ runs:
         persist-credentials: false
     - id: now
       shell: bash
-      run: python3 -I "$GITHUB_ACTION_PATH/../release-verify/release_verify.py"
+      env:
+        MERGE_GUARD_PYTHON: ${{ steps.python.outputs.python-path }}
+      run: '"$MERGE_GUARD_PYTHON" -I "$GITHUB_ACTION_PATH/../release-verify/release_verify.py"'
     - name: Check the image as a user without an account, then tag it
       id: publish
       shell: bash

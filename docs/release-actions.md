@@ -14,6 +14,10 @@ Release becomes visible only when every other channel already works.
 | `actions/release-image` | Builds amd64 and arm64 with an SBOM and an attestation, then tags the image | An image that has no attestation or that nobody can pull without an account |
 | `actions/release-finalize` | Replaces the files of the draft with the files of this run and `SHA256SUMS`, attests them and publishes the release | Two files with one name, a moved tag, files that differ from PyPI, or a published release with other files |
 
+`release-verify`, `release-go`, `release-image`, `release-finalize` and `go-check` install
+Python 3.14 for their helper and do not change the Python of your job. `release-python`
+installs Python 3.14 and makes it the Python of the job.
+
 Every refusal prints `release_<action>_refused:` and a reason. A refused image gets no
 version tag. A refusal before the publication leaves the release a draft. A refusal can
 also come later, when the release is or can be public:

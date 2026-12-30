@@ -224,9 +224,17 @@ class GitHub:
         return [item for chunk in self._each_page(path, **options) for item in chunk]
 
     def pulls(self) -> list[dict[str, Any]]:
-        """The number and the head of each open pull request into the base branch."""
-        base = quote(self.policy.base_branch, safe="")
-        return self.pages(f"pulls?state=open&base={base}", jq=PULL_LIST_FIELDS)
+        """The number and the head of each open pull request into the base branch.
+
+        A list of more than one page is read twice, and it is refused when the two
+        reads differ.
+        """
+        path = f"pulls?state=open&base={quote(self.policy.base_branch, safe='')}"
+        listing = self.pages(path, jq=PULL_LIST_FIELDS)
+        # An entry that leaves between two pages moves the others up.
+        if len(listing) >= 100 and self.pages(path, jq=PULL_LIST_FIELDS) != listing:
+            raise ApiError("github_pull_listing_changed")
+        return listing
 
     def pull(self, number: int) -> dict[str, Any]:
         if type(number) is not int or number < 1:

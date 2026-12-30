@@ -68,8 +68,21 @@ def test_text_that_is_not_utf8_is_checked(tmp_path, encoding):
 # Built at run time, so that the tree scan of this file stays clean.
 LOCAL = "." + "local"
 NUMBER = 100 + 23
+ADDRESS = "10" + ".1.2.3"
+# Source text and URLs: what stands directly before the value is a letter or a digit.
+ESCAPES = [r"\n", r"\t", r"\r", "%20", "%2F", "%3d"]
+TOKENS = {
+    "github-token": "gh" + "p_" + "a" * 20,
+    "github-pat": "github" + "_pat_" + "a" * 20,
+    "aws-access-key": "AK" + "IA" + "A" * 16,
+    "slack-token": "xo" + "xb-" + "a" * 10,
+}
 MATCHES = {
-    "container-number": [f"ct{NUMBER}", f"Ct{NUMBER}", f"see cT{NUMBER}.", f"pve/ct{NUMBER}"],
+    "private-ipv4": [ADDRESS, f"ip_{ADDRESS}", f"v{ADDRESS}", f"host.{ADDRESS}", f"..{ADDRESS}",
+                     *(escape + ADDRESS for escape in ESCAPES)],
+    "container-number": [f"ct{NUMBER}", f"Ct{NUMBER}", f"see cT{NUMBER}.", f"pve/ct{NUMBER}",
+                         *(f"{escape}{prefix}{NUMBER}" for escape in ESCAPES for prefix in ("ct", "CT"))],
+    **{rule: [token, *(escape + token for escape in ESCAPES)] for rule, token in TOKENS.items()},
     "internal-hostname": [
         f"db.{'LAN'}", f"Build.{'lan'}", f"wiki.{'IntraNet'}", f"DB.{'internal'}", f"my-db.{'internal'}",
         f"http://nas{LOCAL}/x", f"//nas{LOCAL}/share", f"URL=https://user@nas{LOCAL}", f"ssh root@a.b{LOCAL}",
@@ -88,6 +101,8 @@ ORDINARY_TEXT = [
     f"//my-x{LOCAL}e", f"host = threading{LOCAL}()", f"codes.{'Internal'}", f"SpanKind.{'INTERNAL'}",
     f"http://api.default.svc.cluster{LOCAL}/x", f"http://api.default.svc.cluster{LOCAL}:8080/x",
     f"DB_HOST=api.default.svc.cluster{LOCAL}:443",
+    # A longer number, a longer word, and a percent sign without two hex digits.
+    f"1{ADDRESS}", f"1.{ADDRESS}", f"act{NUMBER}", f"%zzct{NUMBER}", "a" + TOKENS["github-token"],
     # Compressed data.
     f"\x01ct{NUMBER}\x02",
 ]

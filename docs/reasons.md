@@ -75,6 +75,12 @@ Ordinary `approved_at_head` is not in this table.
 | `comparison_not_ahead`, `comparison_base_mismatch` | Decision | The comparison is not of commits ahead of the current base | Update the branch, then run again |
 | `incomplete_changed_files`, `invalid_changed_file_count`, `invalid_changed_path` | Decision | The list of changed files is incomplete or has an entry that the gate cannot judge | A person reviews and merges, or make the change smaller |
 | `invalid_comparison_commits`, `comparison_head_mismatch`, `invalid_head_commit_time` | Decision or refusal | The forge did not prove the commit time of the head | Run again. If it repeats, a person merges |
+| `advance_already_up_to_date` | Decision | The pull request is already on the live base tip | Wait for CI and merge |
+| `advance_ordinary_ready` | Decision | An ordinary pull request on the live base tip is already green and waiting to merge | Wait for that pull request to merge |
+| `advance_ordinary_in_flight` | Decision | An ordinary pull request on the live base tip has non-failing CI in flight | Wait for that pull request to finish |
+| `advance_ordinary_first` | Decision | An eligible ordinary pull request takes priority | Wait for ordinary pull requests first |
+| `advance_sensitive_ready` | Decision | A sensitive pull request on the live base tip is already in flight or green | Wait for that pull request to finish |
+| `advance_one_per_run` | Decision | Another pull request was already updated in this run | Wait for the next advance run |
 
 ## A forge read or write failed
 
@@ -87,7 +93,7 @@ These appear as a decision, a refusal with exit 1, or inside
 | `github_api_failed`, `forgejo_api_failed` | The forge answered with an error or with more than 4 MiB. On GitHub also a failed `gh` call, for example without a network | On GitHub, outside a workflow: check the login with `gh auth status`, then run `gh auth login` or set `GH_TOKEN`. In a workflow, and on Forgejo: check the permissions of the token. Check the rate limit too, then run again |
 | `forge_read_time_exhausted` | Not read, because earlier reads of this run used up the time to wait for an answer | Run again when the forge answers |
 | `github_response_unreadable`, `forgejo_response_unreadable` | The answer cannot be read as JSON. On GitHub it must also be UTF-8 | Run again |
-| `github_check_runs_total_changed`, `github_check_runs_incomplete`, `forgejo_page_total_changed`, `forgejo_page_item_repeated`, `forgejo_pagination_incomplete` | A list changed, or was not complete, while the gate read it | Run again when the checks are quiet |
+| `github_check_runs_total_changed`, `github_check_runs_incomplete`, `forgejo_page_total_changed`, `forgejo_page_item_repeated`, `forgejo_pagination_incomplete`, `github_pull_listing_changed` | A list changed, or was not complete, while the gate read it | Run again when the checks and the pull requests are quiet |
 | `github_pagination_exhausted`, `forgejo_pagination_exhausted` | A list is longer than the gate reads | Close old pull requests, or a person merges this one |
 | `github_page_unreadable`, `github_check_runs_unreadable`, `github_check_runs_total_unusable`, `github_status_unusable`, `forgejo_page_unreadable`, `forgejo_page_total_unusable`, `forgejo_status_unusable`, `forgejo_review_unusable`, `forgejo_run_unusable`, `forgejo_job_unusable`, `forgejo_compare_unusable`, `forgejo_settings_unusable`, `forgejo_identity_unusable` | The answer of the forge does not have the expected shape | Run again. If it repeats, report a bug with the code |
 | `github_pull_unreadable`, `forgejo_pull_unreadable`, `github_pull_scope_unusable`, `forgejo_pull_scope_unusable`, `github_pull_listing_unusable`, `forgejo_pull_listing_unusable`, `github_pull_listing_head_unusable`, `forgejo_pull_listing_head_unusable` | A pull request, or the list of them, could not be used | Run again. If it repeats, a person handles that pull request |

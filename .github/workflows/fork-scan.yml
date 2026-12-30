@@ -54,12 +54,19 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           persist-credentials: false
+      - id: python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+          update-environment: false
       - id: find
         name: List the heads that have no result yet
         env:
           GH_TOKEN: ${{ github.token }}
           PULL_REQUEST: ${{ inputs.pull_request }}
-        run: python3 -I scripts/fork_scan.py find "$PULL_REQUEST"
+          MERGE_GUARD_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: >-
+          "$MERGE_GUARD_PYTHON" -I scripts/fork_scan.py find "$PULL_REQUEST"
 
   scan:
     needs: find
@@ -84,10 +91,17 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           persist-credentials: false
+      - id: python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+          update-environment: false
       - id: fetch
         name: Fetch the pull request as data
+        env:
+          MERGE_GUARD_PYTHON: ${{ steps.python.outputs.python-path }}
         run: >-
-          python3 -I scripts/fork_scan.py fetch "$NUMBER" "$HEAD" "$BASE"
+          "$MERGE_GUARD_PYTHON" -I scripts/fork_scan.py fetch "$NUMBER" "$HEAD" "$BASE"
           "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$RUNNER_TEMP/pull.git"
 
       # Each scanner runs also when an earlier one found something.
@@ -95,6 +109,7 @@ jobs:
         if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
         env:
           MERGE_BASE: ${{ steps.fetch.outputs.merge-base }}
+          MERGE_GUARD_PYTHON: ${{ steps.python.outputs.python-path }}
         run: |
           set -euo pipefail
           tools="$(mktemp -d "$RUNNER_TEMP/gitleaks.XXXXXXXX")"
@@ -105,7 +120,7 @@ jobs:
             '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb' \
             "$tools/gitleaks.tar.gz" | sha256sum --check -
           tar --extract --gzip --file "$tools/gitleaks.tar.gz" --directory "$tools" gitleaks
-          python3 -I scripts/fork_scan.py secrets \
+          "$MERGE_GUARD_PYTHON" -I scripts/fork_scan.py secrets \
             "$RUNNER_TEMP/pull.git" "$MERGE_BASE" "$HEAD" "$tools/gitleaks"
       - name: Dependency review
         if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
@@ -146,17 +161,25 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           persist-credentials: false
+      - id: python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+          update-environment: false
       - id: fetch
         name: Fetch the pull request as data
+        env:
+          MERGE_GUARD_PYTHON: ${{ steps.python.outputs.python-path }}
         run: >-
-          python3 -I scripts/fork_scan.py fetch "$NUMBER" "$HEAD" "$BASE"
+          "$MERGE_GUARD_PYTHON" -I scripts/fork_scan.py fetch "$NUMBER" "$HEAD" "$BASE"
           "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$RUNNER_TEMP/pull.git"
       - id: files
         name: Write its files without a checkout
         env:
           MERGE_BASE: ${{ steps.fetch.outputs.merge-base }}
+          MERGE_GUARD_PYTHON: ${{ steps.python.outputs.python-path }}
         run: >-
-          python3 -I scripts/fork_scan.py files
+          "$MERGE_GUARD_PYTHON" -I scripts/fork_scan.py files
           "$RUNNER_TEMP/pull.git" "$MERGE_BASE" "$HEAD" "$GITHUB_WORKSPACE/pull/candidate"
       # The Python extractor starts Python in `source-root`, and Python imports from there.
       # So `pull` holds only the directory `candidate`. The workflow files have to be at
@@ -186,8 +209,9 @@ jobs:
         env:
           MERGE_BASE: ${{ steps.fetch.outputs.merge-base }}
           LANGUAGE: ${{ matrix.language }}
+          MERGE_GUARD_PYTHON: ${{ steps.python.outputs.python-path }}
         run: >-
-          python3 -I scripts/fork_scan.py findings
+          "$MERGE_GUARD_PYTHON" -I scripts/fork_scan.py findings
           "$RUNNER_TEMP/pull.git" "$MERGE_BASE" "$HEAD" "$RUNNER_TEMP/sarif" "$LANGUAGE"
 
   publish:
@@ -207,8 +231,15 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           persist-credentials: false
+      - id: python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+          update-environment: false
       - name: Write the status of each head
         env:
           GH_TOKEN: ${{ github.token }}
           TARGETS: ${{ needs.find.outputs.targets }}
-        run: python3 -I scripts/fork_scan.py publish "$TARGETS"
+          MERGE_GUARD_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: >-
+          "$MERGE_GUARD_PYTHON" -I scripts/fork_scan.py publish "$TARGETS"
