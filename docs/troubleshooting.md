@@ -168,6 +168,28 @@ for an event that this token causes.
 one pull request, so the job runs once for each. If the workflow also keeps its
 `push` trigger, it still runs after a merge by a person.
 
+## Advance does not update a pull request
+
+**Symptom.** `advance` is on, a pull request is approved and behind the base branch, and
+nothing updates it.
+
+**What to do.** Read the reason in the summary of the `merge-guard advance` run. Most
+reasons are a normal wait: another pull request goes first
+([codes](cli.md#serial-auto-advance)). These need an action:
+
+- **`advance_update_refused` with status 403.** The App may not write what the update
+  contains. The usual cause is a workflow file that changed on the base branch: the App
+  has no `Workflows` permission, on purpose. Update the branch once with "Update branch"
+  on the page of the pull request. The same run still tries the other pull requests.
+- **`advance_update_refused` with status 409 or 422.** The head changed during the run, or
+  the branch cannot be updated. The next run reads the new state. If it repeats, look for
+  a conflict.
+- **`current_head_approval_required` after an update.** The new head has no usable
+  approval. Turn on [`allow_clean_refresh`](cli.md#clean-refresh), or ask for a new review.
+- **The job fails before the gate step.** The App is not installed on the repository, a
+  permission from the [setup](setup.md#optional-update-pull-requests-one-at-a-time) is
+  missing, or the client ID or key in the environment `merge-guard-advance` is wrong.
+
 ## The gate stopped
 
 **Symptom.** Pull requests stay open. The `review` status is missing or old.

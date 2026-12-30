@@ -184,6 +184,62 @@ python3 ../merge-guard/scripts/merge_guard.py explain --pr NUMBER --text
 pull request does not merge. An agent leaves out `--text` and gets JSON.
 [docs/reasons.md](reasons.md) gives the next action for each code.
 
+## Optional: update pull requests one at a time
+
+The branch protection of step 4 requires up-to-date branches, so each merge puts the
+other open pull requests behind. The `advance` mode updates one approved pull request
+after each merge run, and the merge workflow then merges it when its CI is green
+([rules and reason codes](cli.md#serial-auto-advance)). It is off by default and works
+only on GitHub.
+
+It needs its own GitHub App. GitHub starts no CI for a commit that the workflow token
+makes, so an update with that token would leave the pull request without its checks.
+
+1. In the policy, set `allow_clean_refresh = true` with `require_reviewed_head = true`
+   ([clean refresh](cli.md#clean-refresh)). Without it, each update needs a new approval.
+2. Create a GitHub App without a webhook, only for your account. Give it these
+   repository permissions and no other: Contents and Pull requests `write`; Actions,
+   Checks, Commit statuses and Issues `read`. Install it only on this repository.
+   Generate a private key.
+3. Create the environment `merge-guard-advance`, allow only your base branch to use it,
+   and store the client ID and the key in it. A workflow on another branch then cannot
+   read the key:
+
+   ```sh
+   gh api -X PUT repos/OWNER/REPO/environments/merge-guard-advance --input - <<'JSON'
+   {"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
+   JSON
+   gh api -X POST repos/OWNER/REPO/environments/merge-guard-advance/deployment-branch-policies \
+     -f name=main
+   gh variable set ADVANCE_APP_CLIENT_ID -R OWNER/REPO --env merge-guard-advance --body CLIENT_ID
+   gh secret set ADVANCE_APP_PRIVATE_KEY -R OWNER/REPO --env merge-guard-advance < PRIVATE_KEY.pem
+   ```
+
+   Then delete the key file.
+4. Try it without a write. Copy the policy to a file outside the repository, set
+   `enabled = true` under `[advance]` in the copy, and run this with the clone of step 5.
+   It lists the pull requests that can be updated. A real run updates only the first one:
+
+   ```sh
+   python3 ../merge-guard/scripts/merge_guard.py advance --policy ../advance-trial.toml \
+     | jq '.result[] | select(.eligible)'
+   ```
+
+5. In one pull request, copy [`examples/advance.yml`](../examples/advance.yml) to
+   `.github/workflows/merge-guard-advance.yml`, replace the 40 zeros with your release
+   SHA, and set `enabled = true` under `[advance]`. A person merges it. Every
+   merge-guard workflow must pin 0.24.0 or later first, because an older release refuses
+   a policy with an `[advance]` section.
+
+Set `include_sensitive = true` only if it must also update pull requests that a person
+merges.
+
+The App has no `Workflows` permission. When the update would bring a changed workflow
+file into the pull request, GitHub refuses it with 403
+([what to do](troubleshooting.md#advance-does-not-update-a-pull-request)).
+
+To switch it off, set `enabled = false`. Then delete the workflow and uninstall the App.
+
 ## How to undo
 
 Also use this when the gate itself is broken. While the branch requires the status

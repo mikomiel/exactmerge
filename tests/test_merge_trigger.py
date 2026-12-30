@@ -10,10 +10,14 @@ that `docs/trusted-relay.md` owns.
 
 from __future__ import annotations
 
+import tomllib
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
+
+from merge_guard import engine
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -140,3 +144,50 @@ def test_review_workflow_uses_trusted_workflow_run_and_default_branch_checkout(
     assert guard["uses"].startswith("mikomiel/merge-guard@")
     assert guard["with"] == {"mode": "review", "token": "${{ github.token }}"}
     assert "EVENT_HEAD" not in _workflow(path).read_text(encoding="utf-8")
+
+
+def test_the_advance_example_runs_after_the_merge_workflow_with_the_app_token():
+    text = _workflow("examples/advance.yml")
+    document = _load(text)
+    triggers = _triggers(text)
+    assert triggers["workflow_run"] == {
+        "workflows": [_load(_workflow("examples/merge.yml"))["name"]],
+        "types": ["completed"],
+    }
+    assert set(triggers) == {"workflow_run", "schedule"}
+    assert document["permissions"] == {"contents": "read"}
+    job = document["jobs"]["advance"]
+    assert set(document["jobs"]) == {"advance"} and "permissions" not in job
+    # The key stays in an environment that only the base branch can use.
+    assert job["environment"] == {"name": "merge-guard-advance", "deployment": False}
+    checkout, token, guard = job["steps"]
+    assert checkout["with"]["persist-credentials"] is False
+    assert {key: value for key, value in token["with"].items() if key.startswith("permission-")} == {
+        "permission-contents": "write",
+        "permission-pull-requests": "write",
+        "permission-actions": "read",
+        "permission-checks": "read",
+        "permission-issues": "read",
+        "permission-statuses": "read",
+    }
+    assert token["id"] == "app-token"
+    assert guard["with"] == {
+        "mode": "advance", "token": "${{ steps.app-token.outputs.token }}"}
+
+
+def test_the_engine_accepts_every_trigger_of_the_advance_example(monkeypatch):
+    policy = tomllib.loads(_workflow("examples/merge-guard.toml").read_text(encoding="utf-8"))
+    name, branch = policy["repository"]["name"], policy["repository"]["base_branch"]
+    workflow = policy["advance"]["workflow"]
+    settings = SimpleNamespace(repository=name, base_branch=branch, advance_workflow=workflow)
+    for key, value in {
+        "GITHUB_ACTIONS": "true",
+        "GITHUB_REPOSITORY": name,
+        "GITHUB_REF": f"refs/heads/{branch}",
+        "GITHUB_REF_PROTECTED": "true",
+        "GITHUB_WORKFLOW_REF": f"{name}/.github/workflows/{workflow}@refs/heads/{branch}",
+    }.items():
+        monkeypatch.setenv(key, value)
+    for event in _triggers(_workflow("examples/advance.yml")):
+        monkeypatch.setenv("GITHUB_EVENT_NAME", event)
+        assert engine.trusted_context_problem(settings, "advance") is None
