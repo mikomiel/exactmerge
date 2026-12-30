@@ -437,6 +437,31 @@ def test_pypi_must_serve_the_same_distributions_first(github, files, monkeypatch
         assert github.writes == []
 
 
+@pytest.mark.parametrize(
+    ("extra", "accepted"),
+    [
+        ("x-0.9.0-py3-none-any.whl", False),
+        ("X-1.0.0.0-1-cp312-abi3-win_amd64.whl", False),
+        ("x_extra-0.9.0-py3-none-any.whl", True),
+        ("x-0.9.0-linux.tar.gz", True),
+    ],
+    ids=["another version", "an equal version, written another way", "another project",
+         "another archive"],
+)
+def test_a_wheel_of_another_version_is_refused_before_any_write(
+        github, files, monkeypatch, extra, accepted):
+    (files / extra).write_text(extra)
+    served = {"x-1.0.0-py3-none-any.whl": True, "x-1.0.0.tar.gz": True}
+    _serve(monkeypatch, served, finalize.digests(files))
+    if accepted:
+        _publish(files, pypi="x")
+        assert github.writes[-1] == EDIT
+    else:
+        with pytest.raises(finalize.Refused, match=f"pypi_mismatch: {extra} "):
+            _publish(files, pypi="x")
+        assert github.writes == []
+
+
 LINUX = "my_tool-1.0.0-py3-none-manylinux_2_17_x86_64.whl"
 MAC = "my_tool-1.0.0-py3-none-macosx_11_0_arm64.whl"
 WINDOWS = "my_tool-1.0.0-py3-none-win_amd64.whl"
