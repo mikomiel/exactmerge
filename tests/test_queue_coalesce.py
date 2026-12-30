@@ -38,7 +38,7 @@ def refused(code, pr=None, key="member_pr"):
 
 
 def turn_of(*answers, numbers=(1, 2, 3), row=None, reads=None, later=None, high=(), batching="coalesce", red=False, stops=(), save=None,
-            full=None, marks=False, withheld=(), unread=(), refresh=(), clock=lambda events: 100, **listed):
+            full=None, marks=False, withheld=(), unread=(), refresh=(), clock=lambda events: 100, linger=0, **listed):
     """One turn. ``answers`` are those of ``batch_open``; without one it opens what it is asked for. ``later`` changes the reads after it.
 
     A list in ``reads`` has one value for each read of a pull request, and ``full`` has the values that only ``inspect`` gives.
@@ -75,7 +75,7 @@ def turn_of(*answers, numbers=(1, 2, 3), row=None, reads=None, later=None, high=
     gate.inspect, gate.refresh = inspect("elect"), refresh_branch
     listed = {"main_head_sha": BASE, "head_refs": {}, "labels": {str(pr): ["queue/high"] if pr in high else [] for pr in numbers},
               "queue_label_events": {str(pr): HIGH for pr in high}, **listed}
-    facts = listing_facts(listed, list(numbers), QueueRules("owner"))
+    facts = listing_facts(listed, list(numbers), QueueRules("owner", linger_seconds=linger))
     row, order = {"active": None, "parked": {}, **deepcopy(row or {})}, sorted({*numbers} - {*unread}, key=facts.priorities.get)
     before = deepcopy(row)
     turn = RepositoryTurn("example", CheckedOperations(gate, batching=batching != "off"), lambda: clock(events),
@@ -309,3 +309,54 @@ def test_batch_member_isolated_refusal_remains_fail_closed():
     assert dropped.decision["left_out"] == {"BATCH_MEMBER_ISOLATED": [2]}
     alone = turn_of(refused("BATCH_MEMBER_ISOLATED", 1), numbers=(1, 2))
     assert (alone.asked, alone.active, alone.decision["reason"]) == ([[1, 2]], 1, "gate_refused")
+
+
+_PENDING = {"ci_state": "pending", "ci_run_conclusion": None}
+_MISS = {"ci_state": "missing", "ci_run_conclusion": None}
+
+
+@pytest.mark.parametrize("warm", [UNREADY, _PENDING, {**_MISS, "ci_reason": "CI_RUN_IN_PROGRESS"}, {**_MISS, "blocking_reason": "CI_RUN_QUEUED"}])
+def test_linger_activation_no_extend_expiry(warm):
+    assert turn_of(reads={3: warm}).batch == [1, 2]
+    first = turn_of(linger=60, reads={3: warm})
+    assert (first.asked, first.turn.ended, first.decision["reason"], first.row["linger_since"]) == ([], True, "linger_waiting", 100)
+    held = turn_of(numbers=(1, 2, 3, 4), linger=60, row={"linger_since": 100}, reads={3: warm, 4: UNREADY}, clock=lambda _: 159)
+    assert (held.asked, held.decision["reason"], held.row["linger_since"], any(isinstance(e, dict) for e in held.events)) == ([], "linger_waiting", 100, False)
+    exp = turn_of(linger=60, row={"linger_since": 100}, reads={3: warm}, clock=lambda _: 160)
+    assert (exp.batch, "linger_since" in exp.row) == ([1, 2], False)
+
+
+@pytest.mark.parametrize("opts", [
+    {"high": (1,), "reads": {3: UNREADY}}, {"row": {"serial_due": 1}, "reads": {3: UNREADY}},
+    {"numbers": range(1, 10), "reads": {9: UNREADY}}, {"reads": {3: UNREADY}, "clock": lambda _: 50},
+    *({"reads": {3: r}} for r in (
+        {"ci_state": "red", "ci_run_conclusion": "failure"}, {**_MISS, "blocking_reason": "CI_RUN_MISSING"},
+        {"batch_isolated": True}, {"ci_state": "pending", "ci_reason": "CI_BASE_STALE", "ci_run_conclusion": "failure"},
+        {**_MISS, "ci_reason": [], "blocking_reason": {}})),
+])
+def test_linger_bypass_clears(opts):
+    row, want = {"linger_since": 90, **opts.pop("row", {})}, [*range(1, 9)] if len(opts.get("numbers", (1, 2, 3))) > 8 else [1, 2]
+    seen = turn_of(linger=60, row=row, **opts)
+    assert (seen.batch, "linger_since" in seen.row) == (want, False)
+
+
+@pytest.mark.parametrize("opts", [
+    {"row": {"serial_due": 1}, "reads": {1: {"batch_isolated": True}, 3: UNREADY}},
+    {"numbers": (1,), "reads": {1: UNREADY}}, {"batching": "off"}, {"batching": "off", "row": {"active": ACTIVE}},
+    {"red": True}, {"red": True, "row": {"active": ACTIVE}},
+    {"row": {"batch": {"pr": 99, "branch": BRANCH, "base": BASE, "head": HEAD, "tree": OTHER, "members": opened([1])["members"],
+                       "run": [None, None], "wait_since": 1, "rerun_used": False}}, "head_refs": {"99": BRANCH},
+     "numbers": (1, 2, 3, 99), "reads": {99: _PENDING}},
+])
+def test_linger_clears_on_transitions(opts):
+    assert "linger_since" not in turn_of(linger=60, row={"linger_since": 90, **opts.pop("row", {})}, **opts).row
+
+
+def test_open_clears_linger_since():
+    from merge_guard.queue_coalesce import _open
+
+    turn = turn_of(linger=60, row={"linger_since": 90}, reads={3: UNREADY}).turn
+    turn.batch_decision, row, saved = {"ready": [1, 2], "left_out": {}}, {"active": ACTIVE, "parked": {}, "linger_since": 90}, []
+    facts = listing_facts({"main_head_sha": BASE, "head_refs": {}, "labels": {}}, [1, 2], QueueRules("owner", linger_seconds=60))
+    assert not _open(turn, row, facts, [1, 2], [1, 2], BASE, open_prs=frozenset([1, 2]), save=lambda: saved.append(dict(row)))
+    assert "linger_since" not in row and "linger_since" not in saved[0]
