@@ -29,6 +29,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # Holds the App key. Allow only the base branch to use this environment.
+    # `deployment: false` uses it without a deployment record:
+    # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idenvironment
     environment:
       name: merge-guard-advance
       deployment: false
