@@ -141,11 +141,14 @@ class Silence:
     not count, so a long list of pull requests alone does not use the time up.
     ``proof_seconds`` tracks clean-refresh git proof time separately so exhausting it
     skips further proofs without aborting ordinary reads or status publication.
+    ``proven_refreshes`` caches successful clean-refresh git proofs by immutable
+    ``(reviewed_base, reviewed_head, base_sha, head)`` tuple within one run.
     """
 
     def __init__(self) -> None:
         self.seconds = 0.0
         self.proof_seconds = 0.0
+        self.proven_refreshes: set[tuple[str, str, str, str]] = set()
 
     def read(self, call: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         if self.seconds >= MAX_SILENCE_SECONDS:
@@ -246,7 +249,8 @@ def _prove_clean_refresh(
         reviews, pr["head"]["sha"], pr["user"]["login"], maintainers, policy)
     if candidate is None:
         return None
-    if silence is not None and silence.proof_seconds >= MAX_CLEAN_REFRESH_SECONDS:
+    if (silence is not None and silence.proof_seconds >= MAX_CLEAN_REFRESH_SECONDS
+            and not silence.proven_refreshes):
         return None
     attached = candidate
     if "edit_state" not in attached:
@@ -268,12 +272,18 @@ def _prove_clean_refresh(
     if api.branch_head(policy.base_branch) != base_sha:
         return None
     reviewed_base, reviewed_head = target
-    started = time.perf_counter()
-    proven = api.prove_clean_refresh(reviewed_base, reviewed_head, base_sha, head) is True
-    if silence is not None:
-        silence.proof_seconds += max(0.0, time.perf_counter() - started)
-    if not proven:
-        return None
+    key = (reviewed_base, reviewed_head, base_sha, head)
+    if silence is None or key not in silence.proven_refreshes:
+        if silence is not None and silence.proof_seconds >= MAX_CLEAN_REFRESH_SECONDS:
+            return None
+        started = time.perf_counter()
+        proven = api.prove_clean_refresh(reviewed_base, reviewed_head, base_sha, head) is True
+        if silence is not None:
+            silence.proof_seconds += max(0.0, time.perf_counter() - started)
+        if not proven:
+            return None
+        if silence is not None:
+            silence.proven_refreshes.add(key)
     # Re-read mutable review, base-change, and base-tip state after the git fetch (TOCTOU guard).
     fresh_pr = _read_pull(api, pr["number"])
     if not mg.same_refs(pr, fresh_pr, policy):
