@@ -1223,6 +1223,58 @@ def test_clean_refresh_failed_proof_not_cached_and_budget_blocks_new_tuple(tmp_p
     assert len(fake.proof_calls) == 3
 
 
+def test_clean_refresh_budget_skips_api_reads_for_uncached_pair_after_cache_hit(tmp_path, monkeypatch):
+    data = _make_clean_refresh_repo(tmp_path)
+    rule = _policy()
+    fake = _build_fake(data, base_changed_at=BEFORE_SUBMIT)
+    silence = engine.Silence()
+    reviews = fake.reviews(1)
+    cached_pr = fake.prs[0]
+
+    assert engine._prove_clean_refresh(
+        fake, cached_pr, reviews, set(), rule,
+        base_changed_read=True, base_changed_at=BEFORE_SUBMIT, silence=silence,
+    ) is not None
+    assert len(fake.proof_calls) == 1
+
+    silence.proof_seconds = engine.MAX_CLEAN_REFRESH_SECONDS
+    calls: list[str] = []
+    real_edit_state = fake.review_edit_state
+    real_base_changed_at = fake.base_changed_at
+    real_branch_head = fake.branch_head
+
+    def track_edit_state(number):
+        calls.append("review_edit_state")
+        return real_edit_state(number)
+
+    def track_base_changed_at(number):
+        calls.append("base_changed_at")
+        return real_base_changed_at(number)
+
+    def track_branch_head(branch):
+        calls.append("branch_head")
+        return real_branch_head(branch)
+
+    monkeypatch.setattr(fake, "review_edit_state", track_edit_state)
+    monkeypatch.setattr(fake, "base_changed_at", track_base_changed_at)
+    monkeypatch.setattr(fake, "branch_head", track_branch_head)
+
+    other_base = "e" * 40
+    other_pr = {**cached_pr, "base": {**cached_pr["base"], "sha": other_base}}
+    assert engine._prove_clean_refresh(
+        fake, other_pr, reviews, set(), rule,
+        base_changed_read=False, base_changed_at=None, silence=silence,
+    ) is None
+    assert calls == []
+    assert len(fake.proof_calls) == 1
+
+    assert engine._prove_clean_refresh(
+        fake, cached_pr, reviews, set(), rule,
+        base_changed_read=False, base_changed_at=None, silence=silence,
+    ) is not None
+    assert len(fake.proof_calls) == 1
+
+
 @pytest.mark.parametrize("mutation", [
     "edited",
     "base_moved",
