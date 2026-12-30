@@ -6,6 +6,12 @@ name in a fixture, a home directory in a docstring, a container number in a
 comment. This check fails on the *classes* of identifier such a leak produces,
 so the rules themselves carry no private names.
 
+A private address matches unless a digit, or a digit and a dot, stands directly
+before it. Container numbers and tokens start at a word boundary. All of these
+also match directly after a percent-encoded character. Container numbers and tokens also
+match after `n`, `t` or `r` with a backslash, as source text writes a newline,
+a tab or a return.
+
 Container numbers match in any case, and so do names under `.lan` and
 `.intranet`. `.internal` must be in lower case, because source code has names
 that end with it in upper case. `.local` is also an attribute and a file name, so it
@@ -43,12 +49,17 @@ SKIP_SUFFIXES = {
     ".whl", ".so", ".woff", ".woff2", ".ttf", ".pyc",
 }
 
+# In source text and URLs, a letter or a digit of an escape stands directly before the value.
+PERCENT = r"(?<=%[0-9A-Fa-f]{2})"
+START = r"(?:\b|(?<=\\[ntr])|" + PERCENT + ")"
+
 RULES: list[tuple[str, re.Pattern[str]]] = [
-    ("private-ipv4", re.compile(r"\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b")),
+    ("private-ipv4", re.compile(r"(?:(?<!\d)(?<!\d\.)|" + PERCENT + r")(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b")),
     ("estate-absolute-path", re.compile(r"/(?:opt|srv|home|Users)/(?:[._-]*[A-Za-z0-9]|[._-]+/)")),
     # In lower case, not beside a control character or invalid text: compressed data has such matches.
     ("container-number", re.compile(
-        r"\bCT\d{2,4}\b|(?<![\ufffd\x00-\x08\x0e-\x1f])\b(?i:ct)\d{2,4}\b(?![\ufffd\x00-\x08\x0e-\x1f])"
+        START + r"CT\d{2,4}\b|(?<![\ufffd\x00-\x08\x0e-\x1f])" + START
+        + r"(?i:ct)\d{2,4}\b(?![\ufffd\x00-\x08\x0e-\x1f])"
     )),
     # Only the end of a name is matched where possible: a match from its start is slow on long lines.
     ("internal-hostname", re.compile(
@@ -59,10 +70,10 @@ RULES: list[tuple[str, re.Pattern[str]]] = [
         r"|(?<![\w./-])(?!docker-compose\.)[a-z0-9]{2,}(?:-[a-z0-9]+)+\.local\b(?![-.]\w|\())"
     )),
     ("private-key-block", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
-    ("github-token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}")),
-    ("github-pat", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}")),
-    ("aws-access-key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
-    ("slack-token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}")),
+    ("github-token", re.compile(START + r"gh[pousr]_[A-Za-z0-9]{20,}")),
+    ("github-pat", re.compile(START + r"github_pat_[A-Za-z0-9_]{20,}")),
+    ("aws-access-key", re.compile(START + r"AKIA[0-9A-Z]{16}\b")),
+    ("slack-token", re.compile(START + r"xox[baprs]-[A-Za-z0-9-]{10,}")),
 ]
 
 
