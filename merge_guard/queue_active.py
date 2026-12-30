@@ -261,7 +261,7 @@ def _attempt(turn: RepositoryTurn, row: dict[str, Any], inspected: Mapping[str, 
 
 
 def _judged(turn: RepositoryTurn, row: dict[str, Any], inspected: Mapping[str, Any],
-            result: dict[str, Any], *, red_renovate: bool) -> _Verdict:
+            result: dict[str, Any], *, red_renovate: bool, save: Callable[[], None]) -> _Verdict:
     """The verdict for a result of ``_attempt``. Lost CI runs again in place of its park."""
     active, park = row["active"], park_reason(result, inspected)
     consent = row.get("consented", {}).get(str(active["pr"]))
@@ -276,6 +276,7 @@ def _judged(turn: RepositoryTurn, row: dict[str, Any], inspected: Mapping[str, A
     if park == "ci_failed" and (rerun := rerun_lost(turn, active["pr"])) is not None:
         if rerun["reason"] not in turn.rules.stop_codes:  # a stop code is no started rerun: the wait stands
             active.update(wait_since=turn.now(), started=False)
+            save()  # at once, as for a new mark
         return rerun, None, True
     # A new mark starts a run that the forge does not show at once, and a park would clear the mark.
     # The step that sets the mark must start this wait again.
@@ -509,7 +510,9 @@ def active_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, n
                 active.update(wait_since=turn.now(), started=False)
             if row.get("serial_due") == pr and (marked or result["outcome"] == "merged"):
                 del row["serial_due"]
-            found = _judged(turn, row, inspected, result, red_renovate=red_renovate)
+            if marked:  # at once: a crash must not leave a new mark with the old wait
+                save()
+            found = _judged(turn, row, inspected, result, red_renovate=red_renovate, save=save)
         if found[1] == "pull_ref_stale":
             LOGGER.warning("automerge: %s#%s CI last got the head %s and not %s", turn.name, pr,
                            inspected["ci_head_sha"], inspected.get("head_sha"))

@@ -30,6 +30,11 @@ CLAIM_ERROR_CODES = frozenset({
 _STALE_BASE = frozenset({"CI_BASE_STALE", "PR_BASE_STALE"})
 
 
+def is_renovate_hold(hold: object) -> bool:
+    """Whether ``hold`` is a text in ``RENOVATE_HOLD_REASONS``. A value of another type is not."""
+    return isinstance(hold, str) and hold in RENOVATE_HOLD_REASONS
+
+
 @dataclass(frozen=True)
 class EvidenceRules:
     """What a repository expects of CI.
@@ -207,8 +212,10 @@ class EvidenceAdmission:
     evidence_unknown: str | None
 
 
-def admit_evidence(inspected: Mapping[str, Any], rules: EvidenceRules = EvidenceRules()) -> EvidenceAdmission:
+def admit_evidence(inspected: Mapping[str, Any], rules: EvidenceRules | None = None) -> EvidenceAdmission:
     """Evaluate all CI and review evidence admission questions over one ``inspect`` answer."""
+    if rules is None:
+        rules = EvidenceRules()
     ci_state, blocker = inspected.get("ci_state"), inspected.get("blocking_reason")
     conclusion = inspected.get("ci_run_conclusion")
     base_sha, recorded = inspected.get("base_sha"), inspected.get("recorded_base_sha")
