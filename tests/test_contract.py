@@ -40,7 +40,7 @@ FROZEN_SCHEMA = {
         "reviewer_id", "reviewer_login", "reviewer_type", "required_checks",
         "gate_context", "review_workflow", "merge_workflow", "carry_unchanged_diff",
         "require_reviewed_head", "request_sender_id", "require_app_approval",
-        "allow_clean_refresh",
+        "allow_clean_refresh", "allow_clean_refresh_shared_ordinary",
     },
     "paths": {"ordinary", "dependency_update_exemption"},
 }
@@ -121,6 +121,8 @@ CLEAN_REFRESH_CODES = {
     "policy_allow_clean_refresh_invalid": "unusable input, exit 2",
     "policy_clean_refresh_requires_reviewed_head": "unusable input, exit 2",
     "policy_clean_refresh_forge_unsupported": "unusable input, exit 2",
+    "policy_allow_clean_refresh_shared_ordinary_invalid": "unusable input, exit 2",
+    "policy_shared_ordinary_requires_clean_refresh": "unusable input, exit 2",
 }
 
 
@@ -135,6 +137,7 @@ def test_the_documents_cover_the_clean_refresh_field_and_each_of_its_codes():
     cli_text = (ROOT / "docs" / "cli.md").read_text(encoding="utf-8")
     reasons_text = (ROOT / "docs" / "reasons.md").read_text(encoding="utf-8")
     assert "`allow_clean_refresh`" in cli_text
+    assert "`allow_clean_refresh_shared_ordinary`" in cli_text
     for code, channel in CLEAN_REFRESH_CODES.items():
         assert f"| `{code}` | {channel} |" in cli_text, code
         assert f"`{code}`" in reasons_text, code
