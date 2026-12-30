@@ -52,7 +52,8 @@ python -m pytest -q
   straight to a pull request.
 - Do not push to `main`. Branch protection requires the checks and the
   `review` status on the exact head. A new commit needs fresh CI and a fresh
-  review.
+  review. The one exception to the fresh review is a proven
+  [clean refresh](docs/cli.md#clean-refresh).
 - This repository runs the gate on itself. The author of a pull request does
   not merge it. When the gate cannot merge, report the pull request and the
   tested head to the maintainer.

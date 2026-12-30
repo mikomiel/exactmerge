@@ -144,4 +144,5 @@ regeneration commit is the one that counts. The release notes do not state the c
 ## Response expectations
 
 This is a spare-time project with one maintainer. Expect an acknowledgement within a few
-days, not an immediate review. A new commit restarts both CI and the review cycle.
+days, not an immediate review. A new commit restarts CI, and the review cycle too unless it is
+a proven clean refresh.
