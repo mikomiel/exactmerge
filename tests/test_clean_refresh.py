@@ -801,8 +801,7 @@ def test_clean_refresh_rechecks_evidence_after_proof(tmp_path, monkeypatch, mode
 
     def fail_check_during_proof(rb, rh, b, h):
         assert real_prove(rb, rh, b, h) is True
-        if mode != "merge" or len(fake.proof_calls) == 2:
-            red_arrived[0] = True
+        red_arrived[0] = True
         return True
 
     def dynamic_checks(sha):
@@ -839,26 +838,19 @@ def test_clean_refresh_final_merge_recheck_catches_red_check_after_decide(tmp_pa
     data = _make_clean_refresh_repo(tmp_path)
     rule = _policy()
     fake = _build_fake(data, base_changed_at=BEFORE_SUBMIT)
-    proof_count = [0]
-    post_proof_seen = [False]
+    check_calls = [0]
     red_arrived = [False]
-    real_prove = fake.prove_clean_refresh
     real_pull = fake.pull
     real_check_runs = fake.check_runs
 
-    def count_prove(rb, rh, b, h):
-        proof_count[0] += 1
-        return real_prove(rb, rh, b, h)
-
     def flip_check_before_merge(number):
-        if proof_count[0] == 2:
-            if not post_proof_seen[0]:
-                post_proof_seen[0] = True
-            else:
-                red_arrived[0] = True
+        # _decide_with_refresh calls check_runs twice; the next pull is the final merge recheck.
+        if check_calls[0] == 2:
+            red_arrived[0] = True
         return real_pull(number)
 
     def dynamic_checks(sha):
+        check_calls[0] += 1
         if red_arrived[0]:
             return [{
                 "id": 1, "name": "checks", "head_sha": sha, "status": "completed",
@@ -866,7 +858,6 @@ def test_clean_refresh_final_merge_recheck_catches_red_check_after_decide(tmp_pa
             }]
         return real_check_runs(sha)
 
-    monkeypatch.setattr(fake, "prove_clean_refresh", count_prove)
     monkeypatch.setattr(fake, "pull", flip_check_before_merge)
     monkeypatch.setattr(fake, "check_runs", dynamic_checks)
 
@@ -1013,25 +1004,22 @@ def test_clean_refresh_rejects_base_advance_after_proof_before_publish_and_merge
 
     fake_merge = _build_fake(data, base_changed_at=BEFORE_SUBMIT)
     tip_merge = [base]
-    proof_count = [0]
-    real_prove_merge = fake_merge.prove_clean_refresh
+    check_calls = [0]
+    real_merge_checks = fake_merge.check_runs
     real_pull = fake_merge.pull
 
-    def count_prove(rb, rh, b, h):
-        proof_count[0] += 1
-        return real_prove_merge(rb, rh, b, h)
+    def count_merge_checks(sha):
+        check_calls[0] += 1
+        return real_merge_checks(sha)
 
     def advance_on_final_pull(number):
-        # First pull after _decide's proof (post-proof re-read is #1; final merge recheck is #2).
-        if proof_count[0] == 2:
-            if not getattr(advance_on_final_pull, "skipped_post_proof", False):
-                advance_on_final_pull.skipped_post_proof = True
-            else:
-                tip_merge[0] = "e" * 40
+        # _decide_with_refresh calls check_runs twice; the next pull is the final merge recheck.
+        if check_calls[0] == 2:
+            tip_merge[0] = "e" * 40
         return real_pull(number)
 
     monkeypatch.setattr(fake_merge, "branch_head", lambda branch: tip_merge[0])
-    monkeypatch.setattr(fake_merge, "prove_clean_refresh", count_prove)
+    monkeypatch.setattr(fake_merge, "check_runs", count_merge_checks)
     monkeypatch.setattr(fake_merge, "pull", advance_on_final_pull)
     decisions = engine.run_merge(fake_merge, rule, apply=True)
     assert decisions[0]["eligible"] is False
@@ -1100,29 +1088,190 @@ def test_clean_refresh_revoked_before_final_merge_recheck_refuses(
     head = str(data["head"])
     rule = _policy()
     fake = _build_fake(data, base_changed_at=BEFORE_SUBMIT)
-    proof_count = [0]
-    post_proof_seen = [False]
-    real_prove = fake.prove_clean_refresh
+    check_calls = [0]
+    real_check_runs = fake.check_runs
     real_pull = fake.pull
 
-    def count_prove(rb, rh, b, h):
-        proof_count[0] += 1
-        return real_prove(rb, rh, b, h)
+    def count_checks(sha):
+        check_calls[0] += 1
+        return real_check_runs(sha)
 
     def revoke_before_final_merge(number):
-        if proof_count[0] == 2:
-            if not post_proof_seen[0]:
-                post_proof_seen[0] = True
-            elif mutation == "dismissed":
+        # _decide_with_refresh calls check_runs twice; the next pull is the final merge recheck.
+        if check_calls[0] == 2:
+            if mutation == "dismissed":
                 fake.reviews_by[1].append(_review(2, head, state="DISMISSED", maintainer=True))
             else:
                 fake.edit_states[1][1]["last_edited_at"] = AFTER_SUBMIT
         return real_pull(number)
 
-    monkeypatch.setattr(fake, "prove_clean_refresh", count_prove)
+    monkeypatch.setattr(fake, "check_runs", count_checks)
     monkeypatch.setattr(fake, "pull", revoke_before_final_merge)
     decisions = engine.run_merge(fake, rule, apply=True)
     assert decisions[0]["eligible"] is False
     assert decisions[0]["merged"] is False
     assert decisions[0]["reason"] == "current_head_approval_required"
     assert fake.merged == []
+
+
+def test_clean_refresh_proves_once_per_run_and_does_not_share_across_runs(tmp_path):
+    data = _make_clean_refresh_repo(tmp_path)
+    rule = _policy()
+    expected = (data["reviewed_base"], data["reviewed_head"], data["base"], data["head"])
+    head = str(data["head"])
+
+    for mode in ("review", "merge", "explain", "batch"):
+        fake = _build_fake(data, base_changed_at=BEFORE_SUBMIT)
+        if mode == "review":
+            assert engine.run_review(fake, rule, apply=True, event_head=None)["heads"][head] == (
+                "success", "approved_clean_refresh"
+            )
+        elif mode == "merge":
+            decisions = engine.run_merge(fake, rule, apply=True)
+            assert decisions[0]["merged"] is True
+            assert fake.merged == [(1, head)]
+        elif mode == "explain":
+            result = engine.run_explain(fake, rule, 1)
+            assert (result["eligible"], result["reason"]) == (True, "eligible")
+        else:
+            result = engine.run_batch(fake, rule)
+            assert result["ready"] == 1
+            assert result["left_out"][0]["reason"] == "batch_alone"
+        assert fake.proof_calls == [expected]
+
+    fake = _build_fake(data, base_changed_at=BEFORE_SUBMIT)
+    assert engine.run_merge(fake, rule, apply=False)[0]["eligible"] is True
+    assert engine.run_merge(fake, rule, apply=False)[0]["eligible"] is True
+    assert fake.proof_calls == [expected, expected]
+
+
+@pytest.mark.parametrize("mode", ["merge", "explain", "batch"])
+def test_clean_refresh_reuses_slow_120s_proof_within_run(tmp_path, monkeypatch, mode):
+    data = _make_clean_refresh_repo(tmp_path)
+    rule = _policy()
+    fake = _build_fake(data, base_changed_at=BEFORE_SUBMIT)
+    clock = [0.0]
+    real_prove = fake.prove_clean_refresh
+    real_prove_fn = engine._prove_clean_refresh
+    seen: list[engine.Silence] = []
+
+    def slow_prove(rb, rh, b, h):
+        assert real_prove(rb, rh, b, h) is True
+        clock[0] += engine.MAX_CLEAN_REFRESH_SECONDS
+        return True
+
+    def spy_prove(*args, **kwargs):
+        if kwargs.get("silence") is not None:
+            seen.append(kwargs["silence"])
+        return real_prove_fn(*args, **kwargs)
+
+    monkeypatch.setattr(engine.time, "perf_counter", lambda: clock[0])
+    monkeypatch.setattr(fake, "prove_clean_refresh", slow_prove)
+    monkeypatch.setattr(engine, "_prove_clean_refresh", spy_prove)
+
+    if mode == "merge":
+        decisions = engine.run_merge(fake, rule, apply=True)
+        assert decisions[0]["eligible"] is True
+        assert decisions[0]["merged"] is True
+        assert decisions[0]["reason"] != "current_head_approval_required"
+    elif mode == "explain":
+        result = engine.run_explain(fake, rule, 1)
+        assert (result["eligible"], result["reason"]) == (True, "eligible")
+    else:
+        result = engine.run_batch(fake, rule)
+        assert result["ready"] == 1
+        assert result["left_out"][0]["reason"] == "batch_alone"
+
+    assert len(fake.proof_calls) == 1
+    assert len(seen) == 2 and seen[0] is seen[1]
+    assert seen[0].proof_seconds == engine.MAX_CLEAN_REFRESH_SECONDS
+
+
+def test_clean_refresh_failed_proof_not_cached_and_budget_blocks_new_tuple(tmp_path, monkeypatch):
+    data = _make_clean_refresh_repo(tmp_path)
+    rule = _policy()
+    fake = _build_fake(data, base_changed_at=BEFORE_SUBMIT)
+    real_prove = fake.prove_clean_refresh
+    outcomes: list[object] = [False, 1, True]
+    silence = engine.Silence()
+
+    def scripted_prove(rb, rh, b, h):
+        result = outcomes.pop(0)
+        if result is True:
+            return real_prove(rb, rh, b, h)
+        fake.proof_calls.append((rb, rh, b, h))
+        return result
+
+    monkeypatch.setattr(fake, "prove_clean_refresh", scripted_prove)
+    args = (fake, fake.prs[0], fake.reviews(1), set(), rule)
+    kw = {"base_changed_read": True, "base_changed_at": BEFORE_SUBMIT, "silence": silence}
+
+    assert engine._prove_clean_refresh(*args, **kw) is None
+    assert engine._prove_clean_refresh(*args, **kw) is None
+    assert silence.proven_refreshes == set()
+    assert engine._prove_clean_refresh(*args, **kw) is not None
+    assert len(fake.proof_calls) == 3
+
+    silence.proof_seconds = engine.MAX_CLEAN_REFRESH_SECONDS
+    assert engine._prove_clean_refresh(*args, **kw) is not None
+    assert len(fake.proof_calls) == 3
+
+    other_base = "e" * 40
+    other_pr = {**fake.prs[0], "base": {**fake.prs[0]["base"], "sha": other_base}}
+    monkeypatch.setattr(fake, "branch_head", lambda branch: other_base)
+    assert engine._prove_clean_refresh(fake, other_pr, fake.reviews(1), set(), rule, **kw) is None
+    assert len(fake.proof_calls) == 3
+
+
+@pytest.mark.parametrize("mutation", [
+    "edited",
+    "base_moved",
+    "head_moved",
+    "changes_requested",
+    "dismissed",
+    "maintainer_changed",
+])
+def test_clean_refresh_cache_hit_revalidates_mutable_state(tmp_path, monkeypatch, mutation):
+    data = _make_clean_refresh_repo(tmp_path)
+    reviewed_head = str(data["reviewed_head"])
+    head = str(data["head"])
+    rule = _policy()
+    reviews = [_review(1, reviewed_head)]
+    if mutation == "maintainer_changed":
+        reviews.append(_review(2, head, state="CHANGES_REQUESTED", maintainer=True))
+    fake = _build_fake(data, reviews=reviews, base_changed_at=BEFORE_SUBMIT)
+    perm = ["read"]
+    if mutation == "maintainer_changed":
+        monkeypatch.setattr(
+            fake,
+            "request",
+            lambda path: {"user": {"id": MAINTAINER_ID}, "permission": perm[0]},
+        )
+    stale_pr = fake.prs[0]
+    stale_reviews = fake.reviews(1)
+    silence = engine.Silence()
+
+    assert engine._prove_clean_refresh(
+        fake, stale_pr, stale_reviews, set(), rule,
+        base_changed_read=True, base_changed_at=BEFORE_SUBMIT, silence=silence,
+    ) is not None
+    assert len(fake.proof_calls) == 1
+
+    if mutation == "edited":
+        fake.edit_states[1][1]["last_edited_at"] = AFTER_SUBMIT
+    elif mutation == "base_moved":
+        monkeypatch.setattr(fake, "branch_head", lambda branch: "e" * 40)
+    elif mutation == "head_moved":
+        fake.prs[0] = {**fake.prs[0], "head": {**fake.prs[0]["head"], "sha": "f" * 40}}
+    elif mutation == "changes_requested":
+        fake.reviews_by[1].append(_review(2, head, state="CHANGES_REQUESTED", maintainer=True))
+    elif mutation == "dismissed":
+        fake.reviews_by[1].append(_review(2, head, state="DISMISSED", maintainer=True))
+    elif mutation == "maintainer_changed":
+        perm[0] = "write"
+
+    assert engine._prove_clean_refresh(
+        fake, stale_pr, stale_reviews, set(), rule,
+        base_changed_read=True, base_changed_at=BEFORE_SUBMIT, silence=silence,
+    ) is None
+    assert len(fake.proof_calls) == 1
