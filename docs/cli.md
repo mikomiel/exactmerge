@@ -519,6 +519,7 @@ warning: a typo would otherwise silently change which rule runs.
 | | `carry_unchanged_diff` | **Deprecated.** Boolean, `false` by default. The old rule behind it is removed, so `true` has no effect in this release: a new head needs a new approval. An older release reads an absent key as `true`, so keep an explicit `false`. A later release removes the key ([#48](https://github.com/mikomiel/merge-guard/issues/48)) |
 | | `require_reviewed_head` | Off by default. When enabled each counted approval needs an unedited body ending in `Reviewed-Head: <head>`. Refuses `carry_unchanged_diff = true`. See [The reviewed head](#the-reviewed-head). |
 | | `allow_clean_refresh` | Off by default. When enabled on GitHub with `require_reviewed_head = true`, allows an earlier unedited approval from the configured reviewer to count when git proves the new head only merges the base branch. See [Clean refresh](#clean-refresh). |
+| | `allow_clean_refresh_shared_ordinary` | Off by default. Requires `allow_clean_refresh = true`. Also allows non-conflicting base edits to shared ordinary files when isolated `merge-tree` matches every merge commit tree. See [Clean refresh](#clean-refresh). |
 | `[paths]` | `ordinary` | Allowlist of paths an authorised merge may touch; anything else is human-only |
 | | `dependency_update_exemption` | Whether a dependency update is ordinary, off by default |
 
@@ -727,12 +728,28 @@ reads (`review_edit_state`, `base_changed_at`, or git fetch) so pending statuses
 still publish within the workflow timeout, and git proof duration is never
 charged to `Silence.seconds`.
 
+When `allow_clean_refresh_shared_ordinary = true` (which requires
+`allow_clean_refresh = true`) and the strict blobless check returns `False`,
+the GitHub adapter computes the exact missing blob OIDs for overlapping
+ordinary paths and ancestor `.gitattributes` files
+(`git_proof.shared_ordinary_blob_oids`), enforcing a non-empty overlap where
+every overlapping path is ordinary (`paths.ordinary`) and keeps one regular
+file mode (`100644` or `100755`) across `reviewed_base`, `reviewed_head`,
+`base`, and `head`. Only when that passes does it hydrate those exact blob
+OIDs via `git/blobs/{sha}` (strict base64 decode, capped at
+`MAX_SHARED_ORDINARY_BLOBS` = 64 blobs, 1 MiB per blob, 4 MiB total, and a 30s
+monotonic deadline charged to `Silence.proof_seconds`), verify each stored
+SHA with `git hash-object -w --stdin`, and verify every merge link and the
+combined `base`/`reviewed_head` tree via isolated `git merge-tree --write-tree`.
+
 | Code | Where | Meaning |
 | --- | --- | --- |
 | `approved_clean_refresh` | `success` reason | Git proved that the new head only merges the base branch into an earlier unedited approval from the configured reviewer |
 | `policy_allow_clean_refresh_invalid` | unusable input, exit 2 | The switch is not a boolean |
 | `policy_clean_refresh_requires_reviewed_head` | unusable input, exit 2 | The switch is on without `require_reviewed_head = true` |
 | `policy_clean_refresh_forge_unsupported` | unusable input, exit 2 | The switch is on and the forge is `forgejo` |
+| `policy_allow_clean_refresh_shared_ordinary_invalid` | unusable input, exit 2 | The switch is not a boolean |
+| `policy_shared_ordinary_requires_clean_refresh` | unusable input, exit 2 | `allow_clean_refresh_shared_ordinary` is on without `allow_clean_refresh = true` |
 
 ## The forge
 

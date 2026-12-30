@@ -42,6 +42,10 @@ require_reviewed_head = false
 # the configured reviewer only when git proves the new head only merges the base
 # branch. It needs GitHub: see "Clean refresh" in docs/cli.md.
 allow_clean_refresh = false
+# Set allow_clean_refresh_shared_ordinary = true only together with
+# allow_clean_refresh = true. Also allows non-conflicting base edits to shared
+# ordinary files when an isolated merge-tree matches every merge commit tree.
+allow_clean_refresh_shared_ordinary = false
 
 [paths]
 # An allowlist. Anything not matched is human-only.

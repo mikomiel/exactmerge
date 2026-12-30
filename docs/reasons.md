@@ -151,11 +151,12 @@ cannot be read or is not TOML gives the error text in place of the codes
 | `policy_reviewer_id_invalid` | `reviewer_id` is not a positive integer | Use the numeric user ID |
 | `policy_required_checks_invalid` | `required_checks` is not a list of job names, or is empty | Name at least one job |
 | `policy_ordinary_paths_invalid` | An `ordinary` entry has an unsupported form | See [the policy schema](cli.md#policy-schema) |
-| `policy_dependency_exemption_invalid`, `policy_carry_unchanged_diff_invalid`, `policy_require_reviewed_head_invalid`, `policy_require_app_approval_invalid`, `policy_allow_clean_refresh_invalid` | A switch is not `true` or `false` | Write a TOML boolean |
+| `policy_dependency_exemption_invalid`, `policy_carry_unchanged_diff_invalid`, `policy_require_reviewed_head_invalid`, `policy_require_app_approval_invalid`, `policy_allow_clean_refresh_invalid`, `policy_allow_clean_refresh_shared_ordinary_invalid` | A switch is not `true` or `false` | Write a TOML boolean |
 | `policy_reviewed_head_requires_carry_off` | `require_reviewed_head` is on and `carry_unchanged_diff` is `true` | Set `carry_unchanged_diff = false` |
 | `policy_reviewed_head_forge_unsupported` | `require_reviewed_head` is on for Forgejo | Turn it off for that policy |
 | `policy_clean_refresh_requires_reviewed_head` | `allow_clean_refresh` is on without `require_reviewed_head = true` | Set `require_reviewed_head = true` (with `carry_unchanged_diff = false`) |
 | `policy_clean_refresh_forge_unsupported` | `allow_clean_refresh` is on for Forgejo | Turn it off for that policy |
+| `policy_shared_ordinary_requires_clean_refresh` | `allow_clean_refresh_shared_ordinary` is on without `allow_clean_refresh = true` | Set `allow_clean_refresh = true` |
 | `policy_merge_method_invalid` | `merge_method` is not `"squash"` or `"merge"` | Correct the value, or remove the key |
 | `policy_merge_method_requires_carry_off` | `merge_method` is `"merge"` and `carry_unchanged_diff` is `true` | Set `carry_unchanged_diff = false` |
 | `policy_merge_method_requires_reviewed_head` | `merge_method` is `"merge"` on GitHub and `require_reviewed_head` is not `true` | Set `require_reviewed_head = true`, or use `"squash"` |
