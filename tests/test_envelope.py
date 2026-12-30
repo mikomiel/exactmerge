@@ -41,43 +41,69 @@ def test_an_applied_merge_that_landed_a_pull_request_reports_true(tmp_path):
         "apply": True,
         "result": [{"number": 1, "merged": False}, {"number": 2, "merged": True}],
     }
-    assert _run(tmp_path, envelope) == (0, "merged=true\n")
+    assert _run(tmp_path, envelope) == (0, "merged=true\nadvanced=false\n")
 
 
 def test_a_sweep_that_landed_nothing_reports_false(tmp_path):
     envelope = {"mode": "merge", "apply": True, "result": [{"number": 1, "merged": False}]}
-    assert _run(tmp_path, envelope) == (0, "merged=false\n")
+    assert _run(tmp_path, envelope) == (0, "merged=false\nadvanced=false\n")
 
 
 def test_an_empty_merge_result_reports_false(tmp_path):
     envelope = {"mode": "merge", "apply": True, "result": []}
-    assert _run(tmp_path, envelope) == (0, "merged=false\n")
+    assert _run(tmp_path, envelope) == (0, "merged=false\nadvanced=false\n")
 
 
 def test_a_truthy_non_boolean_never_reports_a_merge(tmp_path):
     # The engine prints real booleans; a string must not be read as one.
     envelope = {"mode": "merge", "apply": True, "result": [{"merged": "true"}]}
-    assert _run(tmp_path, envelope) == (0, "merged=false\n")
+    assert _run(tmp_path, envelope) == (0, "merged=false\nadvanced=false\n")
 
 
 def test_a_result_that_is_not_a_list_reports_false(tmp_path):
     envelope = {"mode": "merge", "apply": True, "result": {"merged": True}}
-    assert _run(tmp_path, envelope) == (0, "merged=false\n")
+    assert _run(tmp_path, envelope) == (0, "merged=false\nadvanced=false\n")
 
 
 def test_a_review_run_never_claims_a_merge(tmp_path):
     envelope = {"mode": "review", "apply": True, "result": [{"merged": True}]}
-    assert _run(tmp_path, envelope) == (0, "merged=false\n")
+    assert _run(tmp_path, envelope) == (0, "merged=false\nadvanced=false\n")
 
 
 def test_a_dry_run_never_claims_a_merge(tmp_path):
     envelope = {"mode": "merge", "apply": False, "result": [{"merged": True}]}
-    assert _run(tmp_path, envelope) == (0, "merged=false\n")
+    assert _run(tmp_path, envelope) == (0, "merged=false\nadvanced=false\n")
 
 
 def test_a_refusal_never_reports_a_merge(tmp_path):
     refusal = {"mode": "merge", "apply": True, "result": None, "error": "github_api_failed"}
-    assert _run(tmp_path, refusal) == (0, "merged=false\n")
+    assert _run(tmp_path, refusal) == (0, "merged=false\nadvanced=false\n")
+
+
+@pytest.mark.parametrize(("envelope", "expected"), [
+    ({"mode": "advance", "apply": True, "result": [{"number": 4, "advanced": True}]},
+     "merged=false\nadvanced=true\n"),
+    ({"mode": "advance", "apply": False, "result": [{"number": 4, "advanced": True}]},
+     "merged=false\nadvanced=false\n"),
+    ({"mode": "merge", "apply": True, "result": [{"number": 4, "advanced": True}]},
+     "merged=false\nadvanced=false\n"),
+    ({"mode": "advance", "apply": True, "result": [{"number": 4, "advanced": "true"}]},
+     "merged=false\nadvanced=false\n"),
+    ({"mode": "advance", "apply": True, "result": None, "error": "github_api_failed"},
+     "merged=false\nadvanced=false\n"),
+])
+def test_advanced_output_derivation(tmp_path, envelope, expected):
+    assert _run(tmp_path, envelope) == (0, expected)
+
+
+def test_the_summary_of_an_advance_run(tmp_path):
+    text = _summary(tmp_path, {"mode": "advance", "apply": True, "result": [
+        {"number": 4, "advanced": True, "reason": "advanced"},
+        {"number": 5, "advanced": False, "reason": "advance_one_per_run"},
+    ]})
+    assert text.startswith("### merge-guard advance\n\n| Pull request | Outcome | Reason | Next action |\n")
+    assert "| #4 | advanced | `advanced` | - |" in text
+    assert "| #5 | not advanced | `advance_one_per_run` | Wait for the next advance run |" in text
 
 
 def test_an_unreadable_envelope_fails_closed_without_writing_an_output(tmp_path):

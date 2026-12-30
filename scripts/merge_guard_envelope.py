@@ -91,12 +91,31 @@ def _review_row(head: str, verdict: Any, texts: dict[str, Any]) -> tuple[str, st
             state if state in STATES else "-", _reason({}, codes), _next(codes, texts))
 
 
+def advanced(envelope: dict[str, Any]) -> bool:
+    """True only for an applied advance run that updated one pull request."""
+    if envelope.get("mode") != "advance" or envelope.get("apply") is not True:
+        return False
+    result = envelope.get("result")
+    return isinstance(result, list) and any(
+        isinstance(item, dict) and item.get("advanced") is True for item in result
+    )
+
+
+def _advance_row(item: dict[str, Any], texts: dict[str, Any]) -> tuple[str, str, str, str]:
+    number = item.get("number")
+    name = f"#{number}" if type(number) is int else "-"
+    codes = _codes(item.get("reason"))
+    outcome = "advanced" if item.get("advanced") is True else "not advanced"
+    return name, outcome, _reason(item, codes), "-" if outcome == "advanced" else _next(codes, texts)
+
+
 def summary(envelope: Any, texts: dict[str, Any]) -> str:
     """The envelope as Markdown. ``texts`` is the table of ``merge_guard/reasons.py``."""
     if not isinstance(envelope, dict) or not {"mode", "result"} <= envelope.keys():
         return f"### merge-guard\n\n{NO_RESULT}\n"
     mode, result = envelope["mode"], envelope["result"]
-    lines = [f"### merge-guard {mode}" if mode in ("merge", "review") else "### merge-guard", ""]
+    lines = [f"### merge-guard {mode}" if mode in ("merge", "review", "advance")
+             else "### merge-guard", ""]
     if "error" in envelope:
         codes = _codes(envelope["error"])
         # The merge can have landed, so "run again" is not the first thing to do.
@@ -106,6 +125,8 @@ def summary(envelope: Any, texts: dict[str, Any]) -> str:
     heads = result.get("heads") if isinstance(result, dict) else None
     if mode == "merge" and isinstance(result, list):
         first, rows = "Pull request", [_merge_row(item, texts) for item in result]
+    elif mode == "advance" and isinstance(result, list):
+        first, rows = "Pull request", [_advance_row(item, texts) for item in result]
     elif mode == "review" and isinstance(heads, dict):
         first, rows = "Head commit", [_review_row(*item, texts) for item in sorted(heads.items())]
     else:
@@ -153,6 +174,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     with output_path.open("a", encoding="utf-8") as handle:
         handle.write(f"merged={'true' if merged(envelope) else 'false'}\n")
+        handle.write(f"advanced={'true' if advanced(envelope) else 'false'}\n")
     return 0
 
 
