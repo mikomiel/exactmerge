@@ -18,7 +18,7 @@ ruff check .
 python -m pytest -q
 ```
 
-- Prerequisites: Python 3.14. `requirements-dev.txt` pins the tools.
+- Prerequisites: Python 3.13 or newer. `requirements-dev.txt` pins the tools.
 - Run these commands without asking. The tests need no credential and no
   forge access.
 - A change is ready for a pull request when every command passes.

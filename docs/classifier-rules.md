@@ -163,7 +163,7 @@ Importing the module reads no file, so a copy of `scripts/assurance.py` works
 without `reference-rules.toml` beside it. `REFERENCE_RULES_PATH` names that
 example file next to the module, for a caller that wants it as
 `load_rules(REFERENCE_RULES_PATH)`; it is a path and is read only then. The
-module supports Python 3.14 or newer.
+module supports Python 3.13 or newer.
 
 ## The file format
 

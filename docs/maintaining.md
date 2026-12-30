@@ -33,13 +33,13 @@ file, never in the tree.
 | Context | What it proves |
 | --- | --- |
 | `checks` | The public-content scan passed, the release manifest matches the tree, and the lint and test suite passed on Python 3.14. |
-| `python 3.15` | The test suite passed on Python 3.15. |
+| `python 3.13`, `python 3.15` | The test suite passed on this Python version. |
 | `review` | `merge-guard review` published an approval for this exact head. |
 | `dependency-review` | The change does not add a dependency with a known vulnerability. |
 
 These contexts are enforced twice: GitHub branch protection requires them on the pull
 request, and this repository's gate re-reads the subset in `.github/merge-guard.toml`
-(`checks`, `python 3.15` and `dependency-review`) before its own merge. Both must agree with this
+(each one except `review`) before its own merge. Both must agree with this
 table; a missing or skipped check is a refusal, not a pass.
 
 GitHub also holds the workflows of a first-time contributor until the maintainer

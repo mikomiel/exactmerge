@@ -625,8 +625,8 @@ These stay outside the closure:
 - `tests/`, the workflows, the policy file `.github/merge-guard.toml`,
   `examples/` and `docs/`.
 
-**Python.** merge-guard supports Python 3.14 or newer, and `pyproject.toml`
-declares `requires-python = ">=3.14"`. CI runs the tests on 3.14 and 3.15.
+**Python.** merge-guard supports Python 3.13 or newer, and `pyproject.toml`
+declares `requires-python = ">=3.13"`. CI runs the tests on 3.13, 3.14 and 3.15.
 Releases up to 0.23.0 named 3.11 as the minimum. `scripts/merge_guard.py` refuses
 an older Python; no module of the closure refuses on import. The closure needs no
 third-party Python package. The GitHub adapter runs the `gh` command; the Forgejo
