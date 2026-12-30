@@ -222,6 +222,14 @@ class _HoldPass:
         else:
             inspected = self.turn.inspect(pr)
             if inspected.get("ok"):
+                # Only a merged or closed one can lack a commit. It needs no park, and the state takes none.
+                if not (SHA.fullmatch(str(inspected.get("head_sha") or ""))
+                        and SHA.fullmatch(str(inspected.get("base_sha") or ""))):
+                    if withdraw:
+                        self.consents.pop(str(pr), None)
+                    self.numbers.remove(pr)
+                    self.queued.remove(pr)
+                    return False
                 kw = {}
             else:
                 if self.unreadable(pr, inspected):
