@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.23.0](https://github.com/mikomiel/merge-guard/compare/v0.22.0...v0.23.0) (2026-12-30)
+
+
+### Features
+
+* **doctor:** warn on invalid workflow names, gate_context, and ordinary paths ([#326](https://github.com/mikomiel/merge-guard/issues/326)) ([166ee5a](https://github.com/mikomiel/merge-guard/commit/166ee5a903c7ee6efb2ef97f71ad22c4d43da822))
+* **git-proof:** allow opt-in clean refresh across shared ordinary files ([#357](https://github.com/mikomiel/merge-guard/issues/357)) ([40a10de](https://github.com/mikomiel/merge-guard/commit/40a10de019392016b74a13278088855fba0a8fef))
+* **io:** record forge, git, and gate operation calls per phase ([#331](https://github.com/mikomiel/merge-guard/issues/331)) ([629929d](https://github.com/mikomiel/merge-guard/commit/629929dc0d9eee8cb5bf5caccabb0867d3eec472))
+* **queue:** add conditional short linger window to Coalesce batching ([#351](https://github.com/mikomiel/merge-guard/issues/351)) ([da01843](https://github.com/mikomiel/merge-guard/commit/da01843ac359a40cb7549c3c23ddf416acbd0c24)), refs [#332](https://github.com/mikomiel/merge-guard/issues/332)
+* **queue:** add EvidenceAdmission and admit_evidence owner ([#338](https://github.com/mikomiel/merge-guard/issues/338)) ([1b65121](https://github.com/mikomiel/merge-guard/commit/1b651215f68bfa926af0ebfcb3587f978f8359ef))
+* **queue:** add linger_seconds config and linger_since state field (Refs [#332](https://github.com/mikomiel/merge-guard/issues/332)) ([#350](https://github.com/mikomiel/merge-guard/issues/350)) ([14e5ecd](https://github.com/mikomiel/merge-guard/commit/14e5ecd29448096d1cd936566bee269566f366da))
+* **queue:** honor optional batch_isolated signal before batch_open ([#343](https://github.com/mikomiel/merge-guard/issues/343)) ([fec2439](https://github.com/mikomiel/merge-guard/commit/fec2439a4cc8b1d2eb21ccb8328982010549c690))
+* **queue:** record per-pass phase timings, I/O counts, and inspected tiers ([#336](https://github.com/mikomiel/merge-guard/issues/336)) ([6614bfc](https://github.com/mikomiel/merge-guard/commit/6614bfcde8c6584c3bed8ce6ba6fead7116fe241))
+
+
+### Bug Fixes
+
+* **doctor:** escape text names and reject C1 controls in workflow names ([#328](https://github.com/mikomiel/merge-guard/issues/328)) ([466ec94](https://github.com/mikomiel/merge-guard/commit/466ec948a1e12e4e6de6c48360a37ec23b083d1f))
+* **engine:** reuse clean-refresh Git proof per immutable SHA tuple ([#352](https://github.com/mikomiel/merge-guard/issues/352)) ([2249a48](https://github.com/mikomiel/merge-guard/commit/2249a487c68c11253bc75ea62cc7ea8cb054e532)), refs [#344](https://github.com/mikomiel/merge-guard/issues/344)
+* **evidence:** fast-fail _missing_profile on non-int run id ([#341](https://github.com/mikomiel/merge-guard/issues/341)) ([c0bb34d](https://github.com/mikomiel/merge-guard/commit/c0bb34d39134a2f7c899aba6b73ccf80692a4cf1))
+* **evidence:** handle startup_failure in CI evidence ([#317](https://github.com/mikomiel/merge-guard/issues/317)) ([61188c9](https://github.com/mikomiel/merge-guard/commit/61188c9abc2cdfb19e9b173530cfff4df4e2d09b))
+* **examples:** slow idle review schedule and skip scheduled review in merge ([#321](https://github.com/mikomiel/merge-guard/issues/321)) ([4fbd841](https://github.com/mikomiel/merge-guard/commit/4fbd8413bacc87b2b74384b01fe2a2e598439338)), refs [#220](https://github.com/mikomiel/merge-guard/issues/220)
+* **github:** fail closed on GraphQL errors and deduplicate helper ([#323](https://github.com/mikomiel/merge-guard/issues/323)) ([6856f2f](https://github.com/mikomiel/merge-guard/commit/6856f2fd7ac49416d3d10198c899fe1aa2c0e84d)), refs [#224](https://github.com/mikomiel/merge-guard/issues/224)
+* **policy:** reject dot segments in repository.name ([#325](https://github.com/mikomiel/merge-guard/issues/325)) ([52baa6a](https://github.com/mikomiel/merge-guard/commit/52baa6a83c267f7b00b866267ee82612b276841a)), refs [#222](https://github.com/mikomiel/merge-guard/issues/222)
+* **queue:** clamp reported head_wait_s and park_wait_s at zero ([#353](https://github.com/mikomiel/merge-guard/issues/353)) ([6aad63f](https://github.com/mikomiel/merge-guard/commit/6aad63f41b427fbee673749733b5b4b2ab638de3)), refs [#345](https://github.com/mikomiel/merge-guard/issues/345)
+* **queue:** do not park concurrently approved PR as changes_requested ([#342](https://github.com/mikomiel/merge-guard/issues/342)) ([070ba18](https://github.com/mikomiel/merge-guard/commit/070ba18336d62b5aa992c5a111546b5ae3a9a940))
+* **release-image:** clean up temporary files on exit ([#322](https://github.com/mikomiel/merge-guard/issues/322)) ([0eaaeb6](https://github.com/mikomiel/merge-guard/commit/0eaaeb63f9c8d97a6e1cfbc584a8f66b140d490d)), refs [#227](https://github.com/mikomiel/merge-guard/issues/227)
+
 ## [0.22.0](https://github.com/mikomiel/merge-guard/compare/v0.21.0...v0.22.0) (2026-12-28)
 
 
