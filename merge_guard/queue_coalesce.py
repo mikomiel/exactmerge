@@ -19,6 +19,7 @@ from typing import Any
 from .policy import Unusable
 from .queue_batch import (
     CI_WAIT_SECONDS,
+    _clear_linger,
     _drop_dead_due,
     _drop_due,
     _halt,
@@ -40,6 +41,7 @@ from .queue_scan import (
     SCAN_READS,
     Stale,
     fill_low,
+    has_warm_pr,
     moved_parks,
     needs_refresh_ahead,
     no_scan,
@@ -184,10 +186,27 @@ def coalesce(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, num
     if (solo := _solo_turn(turn, row, facts, numbers, reads)) is not None:
         if turn.ended:
             return True
+        _clear_linger(row, save)
         _give_turn(turn, numbers, solo)
         turn.batch_decision["reason"] = "solo_turn"
         return False
-    return base is not None and _open_scanned(turn, row, facts, numbers, base, stale, open_prs=open_prs, save=save, reads=reads)
+    if base is None:
+        _clear_linger(row, save)
+        return False
+    ready, priorities = turn.batch_decision["ready"], facts.priorities | turn.priorities
+    if (facts.rules.linger_seconds > 0 and 2 <= len(ready) < BATCH_MEMBERS
+            and row.get("serial_due") not in ready
+            and all(priorities.get(pr) != PRIORITY_HIGH for pr in ready)
+            and has_warm_pr(turn.batch_decision, reads)):
+        now, since = turn.now(), row.get("linger_since")
+        if since is None:
+            row["linger_since"] = since = now
+            save()
+        if 0 <= now - since < facts.rules.linger_seconds:
+            turn.batch_decision["reason"], turn.ended = "linger_waiting", True
+            return False
+    _clear_linger(row, save)
+    return _open_scanned(turn, row, facts, numbers, base, stale, open_prs=open_prs, save=save, reads=reads)
 
 
 def _open_scanned(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, numbers: list[int], base: str,
@@ -541,6 +560,7 @@ def _open(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, number
         answer = turn.batch_write(turn.gate.batch_open, group, base)
         if answer.get("ok") is True:
             row["batch"], row["active"] = _record(turn, answer, group, base, open_prs), None
+            row.pop("linger_since", None)
             turn.active_reason = "-"
             if first not in group:  # it goes first in the next batch
                 row.setdefault("serial_due", first)
