@@ -733,10 +733,11 @@ checks still run unchanged.
 One run enforces a separate wall-clock clean-refresh proof budget
 (`MAX_CLEAN_REFRESH_SECONDS`, 120 seconds) tracked in `Silence.proof_seconds`
 independently of `Silence.seconds`. Once `Silence.proof_seconds` reaches that
-limit, remaining clean-refresh candidates return `False` before proof-only API
-reads (`review_edit_state`, `base_changed_at`, or git fetch) so pending statuses
-still publish within the workflow timeout, and git proof duration is never
-charged to `Silence.seconds`.
+limit, remaining uncached clean-refresh `(base, head)` candidates return `False`
+before proof-only API reads (`review_edit_state`, `base_changed_at`, `branch_head`,
+or git fetch) so pending statuses still publish within the workflow timeout, while an
+already-proven `(base, head)` tuple can still reuse its cached proof after
+mutable-state checks. Git proof duration is never charged to `Silence.seconds`.
 
 When `allow_clean_refresh_shared_ordinary = true` (which requires
 `allow_clean_refresh = true`) and the strict blobless check returns `False`,
