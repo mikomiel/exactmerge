@@ -287,7 +287,7 @@ def test_a_requested_change_is_read_again_for_the_park(again, outcome, reasons, 
 @pytest.mark.parametrize(("ref", "again", "clears"), [
     ("task/x", {"review_state": "approved"}, True),
     ("task/x", {"review_state": "approved", "merge_candidate": False}, False),
-    (BOT, {"latest_delegated_review_state": "APPROVE", "latest_delegated_review_id": 5}, True),
+    (BOT, {"latest_delegated_review_state": "APPROVED", "latest_delegated_review_id": 5}, True),
 ])
 def test_a_cleared_rejection_on_readback_releases_without_parking(ref, again, clears):
     one = follow({**CHANGE, "latest_delegated_review_id": 4}, again, ref=ref)
@@ -319,7 +319,7 @@ def test_a_standing_rejection_on_readback_still_parks(ref, again):
 def test_run_turns_reevaluates_a_concurrently_approved_pull_request():
     reads = [
         {**READY, **CHANGE, "latest_delegated_review_id": 4},
-        {**READY, "latest_delegated_review_state": "APPROVE", "latest_delegated_review_id": 5},
+        {**READY, "latest_delegated_review_state": "APPROVED", "latest_delegated_review_id": 5},
         {**READY, "merge_candidate": False},
     ]
     calls, saved = [], []
@@ -784,6 +784,53 @@ def test_the_head_of_a_refresh_is_marked_when_its_run_is_there(reads, marks, sle
     assert one.results == [{"pr": 1, "outcome": "refreshed", "head_sha": C}]
     assert (one.calls.count((1, True)), one.sleeps, one.merges) == (marks, [2.0] * sleeps, [])
     assert (one.active["wait_since"] == NOW, "serial_due" in one.row) == (marks == 1, marks == 0)
+
+
+def test_ordinary_refresh_persists_consent_and_refreshed_head_immediately():
+    for second, marked, expected_saves in ((NEW_HEAD, OSError("mark boom"), 2), (OSError("inspect boom"), NEW_MARK, 2)):
+        one = follow(OLD, second, ref=BOT, row=consent(), refresh=MOVED, marked=marked)
+        assert one.saved == expected_saves
+        assert one.stored["consented"] == consent(C)["consented"]
+        assert one.stored["active"]["refreshed_head"] == C
+    # Also verify non-Renovate, unconsented ordinary refresh does not perform an extra save.
+    plain = follow(OLD, NEW_HEAD, refresh=MOVED, marked=OSError("mark boom"))
+    assert plain.saved == 1
+    assert "refreshed_head" not in plain.stored["active"] and "consented" not in plain.stored
+
+
+def test_ordinary_refresh_saves_before_post_refresh_inspect():
+    calls, saved, seen_at_inspect = [], [], []
+    reads = [{**READY, **OLD}, {**READY, **NEW_HEAD}]
+
+    def inspect(_, pr):
+        assert pr == 1
+        calls.append("inspect")
+        seen_at_inspect.append(deepcopy(saved[-1]) if saved else None)
+        return reads.pop(0)
+
+    def refresh(_, pr, head, base):
+        calls.append(("refresh", pr, head, base))
+        return MOVED
+
+    def mark(_, pr, candidate):
+        calls.append((pr, candidate))
+        raise OSError("crash during mark")
+
+    gate = SimpleNamespace(**{
+        **dict.fromkeys(_OPERATIONS, lambda *_: pytest.fail("not expected")),
+        "inspect": inspect,
+        "refresh": refresh,
+        "mark_candidate": mark,
+    })
+    facts = listing_facts({"head_refs": {"1": BOT, "2": "task/x"}}, [1, 2], QueueRules("owner"))
+    row = {"active": {"pr": 1, "head": A, "base": B, "run": [7, 1], "wait_since": NOW - 10, "started": True},
+           "parked": {}, "agent_streak": 2, "normal_streak": 2, **consent()}
+    turn = RepositoryTurn("example", CheckedOperations(gate), lambda: NOW, TurnRules(EvidenceRules(True)), queued=[1, 2])
+    active_row(turn, row, facts, [1, 2], open_prs={1, 2}, save=lambda: saved.append(deepcopy(row)))
+    assert calls == ["inspect", CALLED, "inspect", (1, True)]
+    assert len(saved) == 2
+    assert seen_at_inspect[1]["consented"] == consent(C)["consented"]
+    assert seen_at_inspect[1]["active"]["refreshed_head"] == C
 
 
 @pytest.mark.parametrize(("answer", "reasons"), [(refused("PR_X"), []), (OSError(), []), (STOP, ["INTERNAL_ERROR"])])

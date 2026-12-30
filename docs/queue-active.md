@@ -68,7 +68,7 @@ The first row that fits wins.
 | `queue_hold` or a `renovate_hold` | Parked for the hold. `renovate_major` and `renovate_premerge` withdraw the consent |
 | another head than the one of the [consent](queue-holds.md#consent) | `RENOVATE_CONSENT_STALE`, parked with the reason of the consent |
 | from Renovate with no consent, and `major` or `premerge` in `label_history` | Parked as `renovate_consent_missing`. An absent or damaged history has the same effect |
-| `PR_REVIEW_CHANGES_REQUESTED` | Read again, then parked as `changes_requested`, from Renovate as `renovate_changes_requested` |
+| `PR_REVIEW_CHANGES_REQUESTED` | Read again, then parked as `changes_requested`, from Renovate as `renovate_changes_requested`, unless the readback clears it ([the park](#the-park)) |
 | `PR_NOT_MERGEABLE` | It waits. After 60 seconds with `mergeable` `false` and the same head and base, it is parked as `conflict`. Another value of `mergeable` starts the 60 seconds again |
 | a successful run on an older base | It can go on, to a refresh, or to the next checks when a [review comes first](queue-evidence.md#functions) |
 | a failed run on an older base | Parked as `ci_failed`, from Renovate as `renovate_ci_failed`. A Renovate branch can go on one time for each head, to a refresh. The label alone is not enough |
@@ -165,7 +165,7 @@ No refresh is made for one that is held, adds nothing, or waits for a review. No
 
 After success, the record has the outcome `refreshed` and the `head_sha` of the answer. The active record keeps the old
 head until the next read. The [consent](queue-holds.md#consent) and `refreshed_head` change only when `head_sha` is a
-full lower-case SHA. An answer with `ok` `true` that leaves the same head on an older base gives a new refresh in each
+full lower-case SHA, and the state is saved immediately after either changes. An answer with `ok` `true` that leaves the same head on an older base gives a new refresh in each
 pass, with no end.
 
 A refused ordinary refresh gives a record with its code, and the next checks apply to it. A failed run is not parked and

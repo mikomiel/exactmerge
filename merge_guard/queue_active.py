@@ -187,7 +187,7 @@ def before_write(active: Mapping[str, Any], inspected: Mapping[str, Any], rules:
 
 
 def _refresh(turn: RepositoryTurn, row: dict[str, Any], inspected: Mapping[str, Any], *,
-             renovate: bool) -> dict[str, Any]:
+             renovate: bool, save: Callable[[], None]) -> dict[str, Any]:
     """Refresh the active pull request from the head and base of ``inspected``, once for each turn.
 
     The consent moves only to a head that the gate gives: that head adds the base and nothing else.
@@ -204,10 +204,15 @@ def _refresh(turn: RepositoryTurn, row: dict[str, Any], inspected: Mapping[str, 
     if answer.get("head_sha"):
         result["head_sha"] = head = str(answer["head_sha"])
         if SHA.fullmatch(head):
+            changed = False
             if (consent := row.get("consented", {}).get(str(pr))) is not None:
                 consent[0] = head
+                changed = True
             if renovate:
                 active["refreshed_head"] = head  # when this head fails too, it parks
+                changed = True
+            if changed:
+                save()
     return result
 
 
@@ -227,7 +232,7 @@ def _repaired(turn: RepositoryTurn, row: dict[str, Any], inspected: Mapping[str,
     active["refreshed"] = active["head"]
     save()
     try:
-        repair = _refresh(turn, row, inspected, renovate=renovate)
+        repair = _refresh(turn, row, inspected, renovate=renovate, save=save)
     except Exception as exc:  # noqa: BLE001 - the head of the next read decides
         repair = failure_record(active["pr"], exc)
     if repair["outcome"] == "refreshed" or repair["reason"] in turn.rules.stop_codes:
@@ -236,7 +241,7 @@ def _repaired(turn: RepositoryTurn, row: dict[str, Any], inspected: Mapping[str,
 
 
 def _attempt(turn: RepositoryTurn, row: dict[str, Any], inspected: Mapping[str, Any], stage: Stage, *,
-             renovate: bool, red_renovate: bool) -> Attempt:
+             renovate: bool, red_renovate: bool, save: Callable[[], None]) -> Attempt:
     """Do the one write that is next, if any. Only a refresh of a green head can have a mark after it.
 
     ``stage`` comes before each mark, but not before that of the first read when the same turn looked for a batch.
@@ -249,7 +254,7 @@ def _attempt(turn: RepositoryTurn, row: dict[str, Any], inspected: Mapping[str, 
         return land(turn, row, stage)
     if step != REFRESH:
         return step, False, False
-    result = _refresh(turn, row, inspected, renovate=renovate)
+    result = _refresh(turn, row, inspected, renovate=renovate, save=save)
     marked = (result["outcome"] == "refreshed" and admit_evidence(inspected).refresh
               and mark_refreshed(turn, pr, result, stage))
     return result, marked, False
@@ -490,7 +495,8 @@ def active_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, n
         if found is None:
             try:
                 stage = partial(before_mark, turn, row, facts, numbers, open_prs=open_prs, save=save)
-                result, marked, refused = _attempt(turn, row, inspected, stage, renovate=renovate, red_renovate=red_renovate)
+                result, marked, refused = _attempt(turn, row, inspected, stage, renovate=renovate,
+                                                   red_renovate=red_renovate, save=save)
             except Exception as exc:  # one damaged answer must not end the pass
                 if turn.ended:  # but an open with an unknown outcome must
                     save()  # a refresh before it moved the consent
