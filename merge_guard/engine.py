@@ -21,6 +21,7 @@ import time
 from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from itertools import combinations
 from typing import Any
 
@@ -1100,8 +1101,30 @@ def run_explain(api: Forge, policy: mg.Policy, number: int) -> dict[str, Any]:
     return result
 
 
-def _advance_ci_state(runs: Any, statuses: Any, head: str,
-                      policy: mg.Policy) -> tuple[str | None, bool]:
+#: Grace window in which a newly updated live-tip head with no required check
+#: run listed yet still holds behind candidates as in-flight.
+ADVANCE_MISSING_RUN_GRACE_SECONDS = 600
+ADVANCE_CLOCK_SKEW_SECONDS = 60
+
+
+def _utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+def _missing_run_is_young(head_committed_at: Any, now: datetime | None = None) -> bool:
+    """Whether ``head_committed_at`` falls in ``[-60s, +600s)`` relative to ``now``."""
+    if not isinstance(head_committed_at, str) or not head_committed_at:
+        return False
+    try:
+        committed = mg._timestamp(head_committed_at, "invalid_head_commit_time")
+    except mg.Unusable:
+        return False
+    age = ((now or _utcnow()) - committed).total_seconds()
+    return -ADVANCE_CLOCK_SKEW_SECONDS <= age < ADVANCE_MISSING_RUN_GRACE_SECONDS
+
+
+def _advance_ci_state(runs: Any, statuses: Any, head: str, policy: mg.Policy, *,
+                      head_committed_at: Any = None, now: datetime | None = None) -> tuple[str | None, bool]:
     remaining = [(code, blocking) for code, _names, blocking
                  in mg.check_findings(runs, statuses, head, policy)
                  if code != "review_status_not_success"]
@@ -1114,8 +1137,10 @@ def _advance_ci_state(runs: Any, statuses: Any, head: str,
             latest_statuses[key] = status
     status_failed = any(s.get("state") not in ("success", "pending") for s in latest_statuses.values())
     status_pending = any(s.get("state") == "pending" for s in latest_statuses.values())
+    missing_young = _missing_run_is_young(head_committed_at, now)
     in_flight = (not status_failed) and all(
         (code == "additional_status_not_green" and status_pending)
+        or (code == "required_check_run_missing" and missing_young)
         or (code in ("required_check_not_success", "additional_check_not_green")
             and bool(blocking) and all(run.get("status") != "completed" for run in blocking))
         for code, blocking in remaining)
@@ -1130,6 +1155,7 @@ def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, An
     """Advance at most one approved behind pull request onto the live base branch."""
     if not policy.advance_enabled:
         return []
+    now = _utcnow()
     counts, unread, approved_refresh = Counter(), [], {}
     silence, errors, decisions, waits = Silence(), [], [], MAX_MERGEABILITY_WAITS
     snapshot = collect_reviews(api, counts, policy, unread=unread, silence=silence,
@@ -1193,7 +1219,8 @@ def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, An
             paths = mg.changed_paths(pr_comp, current.get("changed_files"), comp_base)
             is_ord = mg.dependency_update_only(paths, policy) or all(mg.ordinary(p, policy) for p in paths)
             ci_blocker, in_flight = _advance_ci_state(
-                silence.read(api.check_runs, head), silence.read(api.statuses, head), head, policy)
+                silence.read(api.check_runs, head), silence.read(api.statuses, head), head, policy,
+                head_committed_at=pr["head_committed_at"], now=now)
         except (ApiError, mg.Unusable) as exc:
             decision.update(reason=str(exc), **_detail(exc))
             errors.append(exc)

@@ -51,8 +51,7 @@ python3 scripts/merge_guard.py doctor [--text] [--policy PATH] [--forge github]
 - `advance` — GitHub only. With `--apply`, requests at most one asynchronous
   base-branch update on an approved behind pull request (ordinary before
   sensitive, oldest first); without `--apply`, reports eligible candidates.
-  The reference workflow (`examples/advance.yml`) and `doctor` checks ship
-  in a follow-up change.
+  The reference workflow (`examples/advance.yml`) ships in a follow-up change.
 - `batch` — read-only, **CLI only**. It shows which open pull requests could land
   together, and why each other one could not: see [The batch preview](#the-batch-preview).
   `--apply` with `batch` is an unusable input: exit 2, `batch_is_read_only`.
@@ -397,7 +396,7 @@ the exit code as a gate: read `problems` and `not_checked`.**
 
 | Check | What must be true | Permissions of the token |
 | --- | --- | --- |
-| `policy` | `review_workflow` and `merge_workflow` are bare `.yml` or `.yaml` file names (no `/`, `\`, whitespace, or control characters, and not `.yml` or `.yaml` alone), `gate_context` is not listed in `required_checks`, and each entry in `ordinary` has no leading or trailing whitespace, `\`, null byte, or empty, `.`, or `..` segment before any trailing `/**` | none: reads the policy file only |
+| `policy` | `review_workflow` and `merge_workflow` are bare `.yml` or `.yaml` file names (no `/`, `\`, whitespace, or control characters, and not `.yml` or `.yaml` alone), `gate_context` is not listed in `required_checks`, each entry in `ordinary` has no leading or trailing whitespace, `\`, null byte, or empty, `.`, or `..` segment before any trailing `/**`, and when `[advance].enabled` is `true`, `[review].allow_clean_refresh` is `true` (`setup_advance_without_clean_refresh`) | none: reads the policy file only |
 | `reviewer` | `reviewer_id`, `reviewer_login` and `reviewer_type` are one account | none: the data is public |
 | `repository` | `name` in `[repository]` is exactly the name on GitHub, with its letter case | `Metadata: read` |
 | `squash_merge` | The repository allows squash merging, and so does each active ruleset for the base branch | `Contents: write`: GitHub shows the merge settings of the repository to no token with less |
@@ -407,8 +406,8 @@ the exit code as a gate: read `problems` and `not_checked`.**
 | `strict` | The protection requires an up-to-date branch | `Contents: read`, and `Administration: read` without a ruleset that requires it |
 | `protection` | Administrators cannot bypass the required checks of the classic protection, and the base branch allows no force push and no deletion | `Contents: read`, and `Administration: read` for a classic protection without a ruleset that blocks both |
 | `ruleset_bypass` | Nobody can bypass a ruleset that the gate depends on for the required checks, the up-to-date branch, or the block of force pushes and deletions | `Contents: read`, and `Administration: write` when such a ruleset exists: GitHub shows the bypass list only to a token that can change the ruleset |
-| `workflows` | The files of `review_workflow` and `merge_workflow` are on the base branch, are enabled and have run, GitHub started the newest finished run of each event, and the newest 3 finished runs did not all fail | `Contents: read`, `Actions: read` |
-| `pins` | Both files use the action at one full commit SHA | `Contents: read` |
+| `workflows` | The files of `review_workflow`, `merge_workflow`, and (when `[advance].enabled` is `true`) `advance.workflow` are on the base branch, are enabled and have run, GitHub started the newest finished run of each event, and the newest 3 finished runs did not all fail | `Contents: read`, `Actions: read` |
+| `pins` | All checked workflow files use the action at one full commit SHA | `Contents: read` |
 
 - Only one of `squash_merge` and `merge_commit` runs: the one for the
   [`merge_method`](#policy-schema) of your policy.
@@ -439,7 +438,8 @@ the exit code as a gate: read `problems` and `not_checked`.**
 - A workflow has the problem `setup_workflow_failing` when its newest 3 finished runs, over
   all events, ended with `failure` or `timed_out`. Runs that ended with `cancelled` or
   `skipped` do not count, as a failure or as a success. Any other result ends the row.
-- `last_success_at` has one entry for each of the two workflow files. The value is the time
+- `last_success_at` has one entry for each checked workflow file (`review_workflow`,
+  `merge_workflow`, and `advance.workflow` when `[advance].enabled` is `true`). The value is the time
   when GitHub created the newest run that ended with `success`. It is `null` when no run
   that was read succeeded, or when the runs could not be read. The key is always present,
   also when `workflows` is not `ok`. It is in the JSON only, not in the `--text` output.
@@ -799,6 +799,24 @@ subsequent read. All fields are optional when the section is omitted:
 | `advance_ordinary_first` | advance decision | Held behind an eligible ordinary candidate |
 | `advance_sensitive_ready` | advance decision | Held because a sensitive pull request on the live base tip is already in flight or green |
 | `advance_one_per_run` | advance decision | Another candidate was already updated in this run |
+
+Hold and grace-window rules:
+
+- An approved pull request on the live base tip with `required_check_run_missing`
+  counts as in-flight (`advance_ordinary_in_flight` or `advance_sensitive_ready`)
+  only while `head_committed_at` falls in `[-60s, +600s)` relative to the current
+  UTC time (`ADVANCE_MISSING_RUN_GRACE_SECONDS = 600`,
+  `ADVANCE_CLOCK_SKEW_SECONDS = 60`). Back-to-back advance runs right after
+  `update_branch` therefore do not update a second pull request before CI starts,
+  and the hold expires automatically if checks never start or if a commit timestamp
+  is skewed more than 60 seconds into the future.
+- Active running CI (`advance_ordinary_in_flight`) and green ready pull requests
+  (`advance_ordinary_ready`) on the live base tip hold behind pull requests with
+  no wall-clock limit until CI completes or fails, or until the pull request merges.
+- When `allow_clean_refresh` is `false` (or when a clean-refresh proof fails), an
+  updated head has no qualifying approval until a fresh review arrives and does not
+  hold subsequent advance runs. `doctor` reports `setup_advance_without_clean_refresh`
+  when `[advance].enabled` is `true` without `allow_clean_refresh = true`.
 
 ## The forge
 

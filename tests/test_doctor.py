@@ -834,3 +834,48 @@ def test_the_text_escapes_control_characters_in_not_checked_names():
     text = cli.checkup(result)
     assert "\x1b" not in text
     assert "Not checked, pins: setup_pin_not_found (review\\n.yml, merge\\x1b[31m.yml)" in text
+
+
+ADVANCE = "merge-guard-advance.yml"
+
+
+def _advance_policy(*, enabled: bool = True, allow_clean_refresh: bool = True) -> str:
+    review_lines = [
+        "carry_unchanged_diff = false",
+        "require_reviewed_head = true",
+        f"allow_clean_refresh = {str(allow_clean_refresh).lower()}",
+    ]
+    return _policy_with(review_lines=review_lines) + f"\n[advance]\nenabled = {str(enabled).lower()}\n"
+
+
+def _advance_good() -> dict:
+    return {
+        f"{FILES}?ref=main": [{"name": REVIEW}, {"name": MERGE}, {"name": ADVANCE}],
+        f"{FILES}/{ADVANCE}?ref=main": PINNED,
+        f"{FLOWS}/{ADVANCE}": {"state": "active"},
+        f"{FLOWS}/{ADVANCE}/runs?per_page=100": runs(("push", "success")),
+    }
+
+
+def test_doctor_checks_advance_workflow_pin_and_clean_refresh(doctor, found):
+    policy = _advance_policy(enabled=True, allow_clean_refresh=True)
+    code, out, err = doctor(_advance_good(), policy=policy)
+    result = json.loads(out)["result"]
+    assert (code, err, result["ok"]) == (cli.EXIT_OK, "", True)
+    assert set(result["last_success_at"]) == {REVIEW, MERGE, ADVANCE}
+    assert result["last_success_at"][ADVANCE] == AT[0]
+    assert found(_advance_good(), policy=_advance_policy(enabled=True, allow_clean_refresh=False)) == [
+        problem("policy", "setup_advance_without_clean_refresh", "allow_clean_refresh")]
+    missing = {**_advance_good(), f"{FILES}?ref=main": [{"name": REVIEW}, {"name": MERGE}]}
+    assert found(missing, policy=policy) == [problem("workflows", "setup_workflow_missing", ADVANCE)]
+    differ = {**_advance_good(), f"{FILES}/{ADVANCE}?ref=main": uses(f"- uses: mikomiel/merge-guard@{OLD}")}
+    assert found(differ, policy=policy) == [problem("pins", "setup_pins_differ", SHA, OLD)]
+    zeros = {**_advance_good(), f"{FILES}/{ADVANCE}?ref=main": uses(f"- uses: mikomiel/merge-guard@{'0' * 40}")}
+    assert found(zeros, policy=policy) == [
+        problem("pins", "setup_pin_not_a_commit", ADVANCE),
+        problem("pins", "setup_pins_differ", "0" * 40, SHA)]
+    disabled = _advance_policy(enabled=False, allow_clean_refresh=False)
+    code, out, err = doctor(None, policy=disabled)
+    disabled_result = json.loads(out)["result"]
+    assert (code, err, disabled_result["ok"]) == (cli.EXIT_OK, "", True)
+    assert set(disabled_result["last_success_at"]) == {REVIEW, MERGE}
