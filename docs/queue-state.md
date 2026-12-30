@@ -65,12 +65,14 @@ when the first is. An object "by pull request" has the number as its key, as a s
 | `author_review_reruns` | by pull request: list of different SHAs | optional |
 | `batch` | batch or `null` | optional |
 | `pending_splits` | up to 16 lists of 1 to 8 different numbers | optional |
+| `linger_since` | time | optional |
 
 In `consented`, the reason is `renovate_major` or `renovate_premerge`. In `suspects`, the
 numbers are the staging pull request and the CI run that counted last, and the count is of the
 [red and slow runs](queue-batch.md#a-red-or-slow-batch) of that head alone. The second number can be `null`. In `main_rerun_checked`, the result is `RERUN_NOT_RED` or
 `RERUN_LIMIT_REACHED`. [The batch](queue-batch.md#a-red-or-slow-batch) says what fills `pending_splits` and `suspects`, its [groups](queue-batch.md#the-groups-of-a-failed-batch) what changes the order, and its [clean-up](queue-batch.md#the-clean-up) what ends `pending_splits`,
 `suspects` and `serial_due`. `review_ahead` is the number whose [waiting claim](queue-batch.md#the-claim-of-a-waiting-one) was read last.
+`linger_since` marks the linger window start; strip it when rolling back to older versions.
 
 ## Active
 

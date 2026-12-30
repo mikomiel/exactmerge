@@ -39,7 +39,7 @@ NOT_A_CODE = {
     # Conclusions of a run or a job that are not refusal codes.
     "action_required", "startup_failure", "timed_out",
     # Fields and a park reason of the queue state: docs/queue-state.md has them.
-    "author_review_reruns", "clear_candidates", "renovate_consent_stale",
+    "author_review_reruns", "clear_candidates", "linger_since", "renovate_consent_stale",
     # Hold reasons of the queue order: docs/queue-order.md has them.
     "author_hold", "hold_labels_unknown", "renovate_labels_unknown", "renovate_major", "renovate_premerge",
     # Park reasons and a review verdict of the queue state: docs/queue-state.md has them.
