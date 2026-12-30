@@ -45,6 +45,7 @@ runs:
     # adds no CLI flag and no second source of truth for the same fact.
     - name: Report whether this run merged a pull request
       id: envelope
+      if: always() && steps.guard.outcome != 'skipped'
       shell: bash
       env:
         MERGE_GUARD_ENVELOPE: ${{ runner.temp }}/merge-guard-envelope.json

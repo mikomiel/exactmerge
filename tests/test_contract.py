@@ -253,6 +253,7 @@ def test_the_action_captures_the_envelope_and_reports_it_through_github_output()
     guard, report = steps["guard"], steps["envelope"]
     envelope = "${{ runner.temp }}/merge-guard-envelope.json"
     assert guard["env"]["MERGE_GUARD_ENVELOPE"] == envelope
+    assert report["if"] == "always() && steps.guard.outcome != 'skipped'"
     assert report["env"]["MERGE_GUARD_ENVELOPE"] == envelope
     assert "set -o pipefail" in guard["run"]
     assert '| tee "$MERGE_GUARD_ENVELOPE"' in guard["run"]
