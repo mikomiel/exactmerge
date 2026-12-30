@@ -108,7 +108,7 @@ def test_shared_head_behind_refresh_toctou_refusal_and_cli(tmp_path: Path, monke
     assert _rs(engine.run_advance(FakeForge([cr_pr], refresh_ok=False), _pol(), True))[1] != "advanced"
     api, seen = FakeForge([_pr(1, _sha(1)), _pr(2, _sha(2))]), {}
     api.on_pull = lambda n, p: (seen.__setitem__(n, seen.get(n, 0) + 1) or ({**p, "head": {"sha": _sha(99), "repo": {"full_name": "o/r"}}} if n == 1 and seen[1] == 3 else p))
-    assert _rs(engine.run_advance(api, _pol(), True)) == {1: "refs_changed", 2: "advanced"}
+    assert _rs(engine.run_advance(api, _pol(), True)) == {1: "refs_changed", 2: "refs_changed"} and api.updates == []
     api2, tc = FakeForge([_pr(1, _sha(1)), _pr(2, _sha(2))]), [0]
     api2.on_tip = lambda: (tc.__setitem__(0, tc[0] + 1) or (LIVE_TIP if tc[0] == 1 else _sha(88)))
     assert engine.run_advance(api2, _pol(), True)[0]["reason"] == "refs_changed" and api2.updates == []
@@ -252,4 +252,22 @@ def test_an_updated_head_made_during_the_run_still_holds_the_next_update(monkeyp
     api.on_tip = tip
     assert _rs(engine.run_advance(api, _pol(), True)) == {
         1: "advance_already_up_to_date", 2: "advance_ordinary_in_flight"}
+    assert api.updates == []
+
+
+@pytest.mark.parametrize("read", [2, 3, 4])
+def test_a_late_update_of_an_earlier_run_stops_this_run(read: int):
+    # Read 1 collects the reviews. The head of #1 moves before the scan, before the final
+    # read, or before the write.
+    api, seen = FakeForge([_pr(1, _sha(1)), _pr(2, _sha(2))]), [0]
+
+    def pull(n, p):
+        seen[0] += n == 1
+        return {**p, "head": {**p["head"], "sha": _sha(11)}} if n == 1 and seen[0] >= read else p
+
+    def refuse(_n, _s):
+        raise ApiError("advance_update_refused", 422)
+
+    api.on_pull, api.on_update = pull, refuse
+    assert _rs(engine.run_advance(api, _pol(), True)) == {1: "refs_changed", 2: "refs_changed"}
     assert api.updates == []

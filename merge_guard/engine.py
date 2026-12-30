@@ -1203,6 +1203,10 @@ def _adv(number: int, head: str, **extra: Any) -> dict[str, Any]:
     return {"number": number, "head": head, "eligible": False, "advanced": False, **extra}
 
 
+def _head_moved(pr: Any, head: str, policy: mg.Policy) -> bool:
+    return _named_head(pr, policy) not in (None, head)
+
+
 def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, Any]]:
     """Advance at most one approved behind pull request onto the live base branch."""
     if not policy.advance_enabled:
@@ -1220,7 +1224,7 @@ def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, An
     except (ApiError, mg.Unusable) as exc:
         decisions.extend(_adv(p["number"], p["head"]["sha"], reason=str(exc), **_detail(exc)) for p in snapshot)
         raise MergeRunFailed(exc, decisions) from exc
-    ordinary_ready = ordinary_in_flight = sensitive_ready = False
+    ordinary_ready = ordinary_in_flight = sensitive_ready = moved = False
     ord_cands, sens_cands = [], []
     for pr in snapshot:
         number, head = pr["number"], pr["head"]["sha"]
@@ -1231,14 +1235,13 @@ def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, An
             continue
         try:
             current = silence.read(api.pull, number)
-            _count_move(counts, current, head, policy)
             if waits and mg.same_refs(pr, current, policy) and _mergeability(current) == "not_computed":
                 waits -= 1
                 time.sleep(MERGEABILITY_WAIT_SECONDS)
                 current = silence.read(api.pull, number)
-                _count_move(counts, current, head, policy)
             if not mg.same_refs(pr, current, policy):
                 decision["reason"] = "refs_changed"
+                moved = moved or _head_moved(current, head, policy)
                 continue
             repo = (current.get("head") or {}).get("repo") if isinstance(current.get("head"), dict) else None
             if not isinstance(repo, dict) or repo.get("full_name") != policy.repository:
@@ -1295,7 +1298,9 @@ def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, An
             decision["reason"] = ci_blocker
         else:
             (ord_cands if is_ord else sens_cands).append((decision, current, pr, refresh_proof))
-    hold, held = (("advance_ordinary_ready", ord_cands + sens_cands) if ordinary_ready
+    # A head that moved during the run can be the late update of an earlier run.
+    hold, held = (("refs_changed", ord_cands + sens_cands) if moved
+                  else ("advance_ordinary_ready", ord_cands + sens_cands) if ordinary_ready
                   else ("advance_ordinary_in_flight", ord_cands + sens_cands) if ordinary_in_flight
                   else ("advance_ordinary_first", sens_cands) if ord_cands
                   else ("advance_sensitive_ready", sens_cands) if sens_cands and sensitive_ready
@@ -1312,7 +1317,6 @@ def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, An
             reading_tip = False
             try:
                 latest = silence.read(api.pull, number)
-                _count_move(counts, latest, head, policy)
                 reading_tip = True
                 fresh_tip = silence.read(api.branch_head, policy.base_branch)
             except (ApiError, mg.Unusable) as exc:
@@ -1321,15 +1325,12 @@ def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, An
                 if reading_tip:
                     break
                 continue
-            if fresh_tip != live_tip:
-                decision["reason"] = "refs_changed"
+            if fresh_tip != live_tip or _head_moved(latest, head, policy):
+                moved = True
                 break
             if (not mg.same_refs(current, latest, policy) or latest.get("mergeable") is not True
                     or latest.get("mergeable_state") != "behind"):
                 decision["reason"] = "refs_changed"
-                continue
-            if counts[head] > 1:
-                decision["reason"] = "shared_head"
                 continue
             try:
                 if refresh_proof is not None:
@@ -1362,15 +1363,25 @@ def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, An
             try:
                 api.update_branch(number, head)
             except ApiError as exc:
+                refused = str(exc) == "advance_update_refused"
+                try:
+                    moved = refused and _head_moved(silence.read(api.pull, number), head, policy)
+                except (ApiError, mg.Unusable):
+                    refused = False
+                if moved:
+                    break
                 decision.update(reason=str(exc), **exc.detail)
                 errors.append(exc)
-                if str(exc) == "advance_update_refused":
+                if refused:
                     continue
                 break
             decision.update(eligible=True, advanced=True, reason="advanced")
             for later, *_ in pool[idx + 1:]:
                 later["reason"] = "advance_one_per_run"
             break
+        if moved:
+            for item, *_ in pool:
+                item.setdefault("reason", "refs_changed")
     if errors and not any(item["advanced" if apply else "eligible"] for item in decisions):
         raise MergeRunFailed(errors[0], decisions) from errors[0]
     return decisions

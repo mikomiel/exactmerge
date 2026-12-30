@@ -812,6 +812,9 @@ Hold and grace-window rules:
   `update_branch` therefore do not update a second pull request before CI starts,
   and the hold expires automatically if checks never start or if a commit timestamp
   is skewed more than 60 seconds into the future.
+- When the head of any pull request moves during a run, the run updates nothing and the
+  candidates get `refs_changed`. The move can be the late result of an earlier
+  `update_branch`. The next run decides.
 - Active running CI (`advance_ordinary_in_flight`) and green ready pull requests
   (`advance_ordinary_ready`) on the live base tip hold behind pull requests with
   no wall-clock limit until CI completes or fails, or until the pull request merges.
