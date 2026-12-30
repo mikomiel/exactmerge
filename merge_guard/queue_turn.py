@@ -15,8 +15,8 @@ from typing import Any
 from .operations import NOT_OFFERED, GateOperations, OperationRefused, Record
 from .policy import valid_sha
 from .queue_evidence import EvidenceRules
-from .queue_parks import CLAIM_ERROR_CODES
-from .queue_state import QueueStateError
+from .queue_parks import CLAIM_ERROR_CODES, run_identity
+from .queue_state import QueueStateError, storable_evidence
 
 #: After one of these codes nothing about the gate is certain. An adapter adds its own.
 STOP_CODES = frozenset({
@@ -71,6 +71,7 @@ def usable_read(answer: Record) -> dict[str, Any]:
     read = dict(answer)
     if read.get("ok") is True and (
             any(isinstance(read.get(key), (list, dict)) for key in _TEXT_KEYS)
+            or not storable_evidence(run_identity(read), read.get("latest_delegated_review_id"), read.get("claim_sha"))
             or (read.get("pr_state") not in ("merged", "closed")
                 and not (valid_sha(read.get("head_sha")) and valid_sha(read.get("base_sha"))))):
         return {"ok": False, "code": "INSPECT_UNUSABLE"}

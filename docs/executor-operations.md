@@ -47,7 +47,12 @@ In the answer of both reads, an absent `pr_state`, hold, `claim_error`, `mergeab
 
 With `ok` `true`, `head_sha` and `base_sha` of both reads must be 40 lower-case hexadecimal digits. A `merged` or
 `closed` pull request can leave them out. `pr_state`, `blocking_reason`, `ci_run_conclusion`, `ci_reason`, `ci_state`
-and `claim_error` must not be a list or an object. The queue takes another answer as a failed read with
+and `claim_error` must not be a list or an object.
+
+The queue state stores some values of a read, so each one must be absent, `null` or of the form that
+[the state](queue-state.md) takes, also for a `merged` or `closed` pull request: `ci_run_id`, `ci_run_attempt` and
+`latest_delegated_review_id` are integers of 1 or more, and `claim_sha` is 64 lower-case hexadecimal digits.
+Without a `ci_run_id` the queue does not use `ci_run_attempt`. The queue takes another answer as a failed read with
 `INSPECT_UNUSABLE`.
 
 An adapter offers all three batch writes or none. With the [batch option](queue-batch.md#the-option) on, an adapter
