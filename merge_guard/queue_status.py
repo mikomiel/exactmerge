@@ -10,7 +10,7 @@ import logging
 from collections.abc import Collection, Mapping
 from typing import Any
 
-from .queue_parks import HOLD_PARK_REASONS
+from .queue_parks import HOLD_PARK_REASONS, parked_run_id
 from .queue_state import parked_details
 from .queue_turn import RepositoryTurn, failure_record
 
@@ -20,6 +20,13 @@ LOGGER = logging.getLogger(__name__)
 QUEUE_DONE = "queue=done reason=- owner=- pos=-"
 #: The text while a deploy hold stops every pass.
 QUEUE_HELD = "queue=held reason=deploy_in_progress owner=operator pos=-"
+#: Added during a deploy hold to the text of a ``ci_failed`` park that names its run.
+DEPLOY_HELD_SUFFIX = " held=deploy_in_progress"
+
+
+def is_held_status(text: str) -> bool:
+    """Whether ``text`` shows a deploy hold."""
+    return text == QUEUE_HELD or text.endswith(DEPLOY_HELD_SUFFIX)
 
 
 def staging_prs(row: Mapping[str, Any], listed: Collection[int] | None = None) -> set[int]:
@@ -59,7 +66,9 @@ def descriptions(row: Mapping[str, Any], queued: list[int], active_reason: str,
                        if "consented_head" in details else "")
             # A hold stays on every head, so its text is bound to none.
             head = None if parked["reason"] in HOLD_PARK_REASONS else parked["head"]
-            text = f"queue=parked reason={details['reason']} owner={details['owner']} pos=-{consent}"
+            run_id = parked_run_id(parked) if details["reason"] == "ci_failed" else None
+            run = f" run={run_id}" if run_id is not None else ""
+            text = f"queue=parked reason={details['reason']} owner={details['owner']} pos=-{consent}{run}"
             described[pr] = (text, head)
         else:
             position += 1
@@ -91,7 +100,7 @@ def publish(turn: RepositoryTurn, row: dict[str, Any], described: dict[int, tupl
         row["published"] = preserved
         return True
     # After a lost release the record cannot prove that a held text is still shown.
-    held = {pr for pr, (text, _) in described.items() if reassert_held and text == QUEUE_HELD}
+    held = {pr for pr, (text, _) in described.items() if reassert_held and is_held_status(text)}
     known = {key: pair for key, pair in before.items() if int(key) not in held}
     result: dict[str, Any]
     try:
@@ -111,7 +120,7 @@ def publish(turn: RepositoryTurn, row: dict[str, Any], described: dict[int, tupl
     for pr in failed:
         previous = before.get(pr)
         # A held text that may still show must stay known, so that it is released later.
-        if int(pr) not in finished and previous is not None and previous[1] == QUEUE_HELD:
+        if int(pr) not in finished and previous is not None and is_held_status(previous[1]):
             published[pr] = previous
     if failed:
         LOGGER.warning("automerge queue status not published: %s#%s", turn.name, ",".join(failed))

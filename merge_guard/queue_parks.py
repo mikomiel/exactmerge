@@ -157,15 +157,23 @@ def comment_rereview_due(inspected: Mapping[str, Any]) -> bool:
             and isinstance(base, str) and SHA.fullmatch(base) is not None)
 
 
+def parked_run_id(parked: Mapping[str, Any]) -> int | None:
+    """The run id of a park when it is a positive integer, else ``None``."""
+    run = parked.get("run")
+    if not isinstance(run, (list, tuple)) or not run:
+        return None
+    return run[0] if type(run[0]) is int and run[0] > 0 else None
+
+
 def run_regressed(parked: Mapping[str, Any], inspected: Mapping[str, Any]) -> bool:
     """Whether the answer names an older run of the parked head than the park did.
 
     A park clears the candidate mark, so an older, narrower run can answer again. It is
     no new evidence, and a release would only start the same full run again.
     """
-    parked_id, observed_id = parked["run"][0], inspected.get("ci_run_id")
+    parked_id, observed_id = parked_run_id(parked), inspected.get("ci_run_id")
     return (parked["head"] == inspected.get("head_sha")
-            and isinstance(parked_id, int) and isinstance(observed_id, int)
+            and parked_id is not None and type(observed_id) is int
             and observed_id < parked_id)
 
 
