@@ -63,6 +63,15 @@ status. The merger checks live open state, refs, approval and checks again.
   pull request blocked until the next scheduled run, which GitHub can start many
   hours late. That is how advisory-radar#37 happened.
 
+- **Advance runs after the merge workflow.** The optional `merge-guard-advance.yml` is
+  triggered by `workflow_run` on `merge-guard merge` and by an hourly schedule
+  (`37 * * * *`). It cannot rely on `push`: a merge with the workflow token starts no
+  `push` run. The chain CI, review, merge, advance has the three `workflow_run` levels that
+  [GitHub allows](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run),
+  so no further workflow can follow it. Its write token belongs to a separate GitHub App
+  whose key only the base branch can read
+  ([setup](setup.md#optional-update-pull-requests-one-at-a-time)).
+
 ## Explicit requests
 
 Use [request.yml](../examples/request.yml) **instead of** the queue workflow.
