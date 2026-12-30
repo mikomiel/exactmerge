@@ -49,7 +49,7 @@ def test_the_docs_limit_a_dispatch_to_the_checks_it_produces():
 
 
 @pytest.mark.parametrize(("job", "name", "version"), [
-    ("checks", "checks", "3.14"), ("python-3-15", "python 3.15", "3.15")])
+    ("checks", "checks", "3.14"), ("python", "python ${{ matrix.python }}", "${{ matrix.python }}")])
 def test_the_full_suite_runs_on_each_supported_python(job, name, version):
     document = yaml.safe_load((ROOT / ".github" / "workflows" / "checks.yml").read_text(encoding="utf-8"))
     found = document["jobs"][job]
@@ -58,6 +58,8 @@ def test_the_full_suite_runs_on_each_supported_python(job, name, version):
     (setup,) = [step for step in found["steps"] if step.get("uses", "").startswith("actions/setup-python@")]
     assert setup["with"] == {"python-version": version}
     assert found["steps"][-1]["run"].endswith("\npython -m pytest -q\n")
+    if job == "python":
+        assert found["strategy"] == {"fail-fast": False, "matrix": {"python": ["3.13", "3.15"]}}
 
 
 @pytest.mark.parametrize("name", ["checks", "forgejo"])

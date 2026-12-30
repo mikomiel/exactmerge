@@ -148,7 +148,7 @@
       "bytes": 21498
     },
     "scripts/merge_guard.py": {
-      "sha256": "cf5b65f5eef1f3b9fe15f76e9e372f92771eda62db51688c8b2c53bcc5ea889c",
+      "sha256": "373f38852320f13816b71b81125401acf8c766a434140ed0507a92b3b812d908",
       "bytes": 853
     },
     "scripts/reference-rules.toml": {

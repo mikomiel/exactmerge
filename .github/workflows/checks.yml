@@ -61,9 +61,13 @@ jobs:
           ruff check .
           python -m pytest -q
 
-  # The newest supported version. `checks` above runs the oldest one.
-  python-3-15:
-    name: python 3.15
+  # The other supported versions. `checks` above runs the version that the action installs.
+  python:
+    name: python ${{ matrix.python }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.13", "3.15"]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -74,7 +78,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
-          python-version: "3.15"
+          python-version: ${{ matrix.python }}
       - name: Test
         run: |
           python -m pip install --disable-pip-version-check -r requirements-dev.txt
