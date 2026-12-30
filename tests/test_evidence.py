@@ -763,3 +763,18 @@ def test_a_job_without_a_run_id_still_counts():
     waits = job("lint", status="queued", conclusion=None, run_id=None)
     answer = jobs(job("build", conclusion="failure"), job(**BLOCKED), waits)
     assert evidence.with_job_lifecycle(blocked, answer) == blocked
+
+
+@pytest.mark.parametrize("found", [
+    run(id=None, updated_at=NOW),
+    run(id="1", updated_at=NOW),
+    run(id=True, updated_at=NOW),
+    {name: value for name, value in run(updated_at=NOW).items() if name != "id"},
+], ids=["none", "str", "bool", "missing"])
+@pytest.mark.parametrize("answer", [
+    jobs(),
+    jobs(job(run_id=1)),
+    jobs(job(run_id=None)),
+], ids=["empty", "int-job", "none-job"])
+def test_a_run_without_an_integer_id_is_missing_at_once(found, answer):
+    assert verdict(judge(found, answer)) == ("UNAVAILABLE", "CI_PROFILE_MISSING", None)
