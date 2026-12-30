@@ -41,7 +41,10 @@ class _Setup:
     def __init__(self, api: GitHub, policy: mg.Policy) -> None:
         self.api, self.policy = api, policy
         self.path = f"branches/{quote(policy.base_branch, safe='')}"
-        self.workflows = (policy.review_workflow, policy.merge_workflow)
+        workflows = [policy.review_workflow, policy.merge_workflow]
+        if policy.advance_enabled and policy.advance_workflow not in workflows:
+            workflows.append(policy.advance_workflow)
+        self.workflows = tuple(workflows)
         self.needed = dict.fromkeys((*policy.required_checks, policy.gate_context))
         #: The ``workflows`` check fills this from the runs that it reads.
         self.last_success_at: dict[str, str | None] = dict.fromkeys(self.workflows)
@@ -161,6 +164,8 @@ def _policy(setup: _Setup) -> Iterator[Problem]:
     ]
     if unmatchable:
         yield "setup_ordinary_path_unmatchable", unmatchable
+    if setup.policy.advance_enabled and not setup.policy.allow_clean_refresh:
+        yield "setup_advance_without_clean_refresh", ["allow_clean_refresh"]
 
 
 def _reviewer(setup: _Setup) -> Iterator[Problem]:

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -54,7 +56,7 @@ class FakeForge:
         p = next(x for x in self.prs.values() if x["head"]["sha"] == head)
         return {"status": "ahead", "base_commit": {"sha": base}, "merge_base_commit": {"sha": p["base"]["sha"]},
                 "commits": [{"commit": {"committer": {"date": T0}}}], "files": [{"filename": f, "status": "modified"} for f in p["_files"]]}
-    def commit_time(self, sha): return T0
+    def commit_time(self, sha): return self.prs_by_head.get(sha, T0) if hasattr(self, "prs_by_head") else T0
     def branch_head(self, _b): return self.on_tip() if self.on_tip else self.tip
     def prove_clean_refresh(self, *_a): return self.refresh_ok
     def update_branch(self, n, sha):
@@ -177,3 +179,118 @@ def test_review_6561037694_regressions(monkeypatch: pytest.MonkeyPatch):
     sh_api = FakeForge([_pr(1, _sha(1)), _pr(2, _sha(2))])
     sh_api.on_pull = lambda n, p: {**p, "head": {"sha": _sha(1), "repo": {"full_name": "o/r"}}} if n == 2 else p
     assert _rs(engine.run_advance(sh_api, _pol(), True))[1] == "shared_head" and sh_api.updates == []
+
+
+def test_missing_run_grace_window_and_multi_run_brake(monkeypatch: pytest.MonkeyPatch):
+    now = datetime(2026, 11, 11, 7, 31, 0, tzinfo=UTC)
+    clock = [now]
+    monkeypatch.setattr(engine, "_utcnow", lambda: clock[0])
+    young = (now - timedelta(seconds=10)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    old = (now - timedelta(seconds=engine.ADVANCE_MISSING_RUN_GRACE_SECONDS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    # Clock-skew bounds and malformed/missing timestamps.
+    assert engine._missing_run_is_young((now + timedelta(seconds=30)).strftime("%Y-%m-%dT%H:%M:%SZ")) is True
+    assert engine._missing_run_is_young((now + timedelta(seconds=61)).strftime("%Y-%m-%dT%H:%M:%SZ")) is False
+    assert engine._missing_run_is_young(old) is False
+    for bad in (None, "", "not-a-timestamp", "2026-11-11T07:30:50"):
+        assert engine._missing_run_is_young(bad) is False
+    # Fail-closed when young missing required run is paired with failed check or status.
+    assert engine._advance_ci_state(
+        [_run(_sha(1), name="extra", conclusion="failure")], [], _sha(1), _pol(),
+        head_committed_at=young) == ("required_check_run_missing", False)
+    assert engine._advance_ci_state(
+        [], [_st("failure", ctx="ext")], _sha(1), _pol(),
+        head_committed_at=young) == ("required_check_run_missing", False)
+    # Behind candidate with young missing required run is still refused and never advanced.
+    behind = _pr(1, _sha(1), runs=[])
+    behind_api = FakeForge([behind])
+    behind_api.prs_by_head = {_sha(1): young}
+    assert _rs(engine.run_advance(behind_api, _pol(), True)) == {1: "required_check_run_missing"}
+    assert behind_api.updates == []
+    # Multi-run sequence: Run 1 advances #1; Run 2 immediately sees young missing run on #1 and holds #2.
+    api = FakeForge([_pr(1, _sha(1)), _pr(2, _sha(2))])
+    assert _rs(engine.run_advance(api, _pol(), True)) == {1: "advanced", 2: "advance_one_per_run"}
+    assert api.updates == [(1, _sha(1))]
+    cr_body = f"<!-- github-review:{_sha(1)} -->\n<!-- github-review-base:{OLD_BASE} -->\nReviewed-Head: {_sha(1)}"
+    api.prs[1] = _pr(1, _sha(11), base=LIVE_TIP, state="blocked", runs=[],
+                     reviews=[_rev(_sha(1), body=cr_body)])
+    api.prs_by_head = {_sha(11): young}
+    assert _rs(engine.run_advance(api, _pol(), True)) == {
+        1: "advance_already_up_to_date", 2: "advance_ordinary_in_flight"}
+    assert api.updates == [(1, _sha(1))]
+    # After grace window expires (age == 600s), Run 3 stops holding and advances #2.
+    clock[0] = now + timedelta(seconds=engine.ADVANCE_MISSING_RUN_GRACE_SECONDS - 10)
+    assert _rs(engine.run_advance(api, _pol(), True)) == {
+        1: "required_check_run_missing", 2: "advanced"}
+    assert api.updates == [(1, _sha(1)), (2, _sha(2))]
+    # With allow_clean_refresh=False, an unreviewed updated head does not hold subsequent runs.
+    no_cr = replace(_pol(), allow_clean_refresh=False)
+    api2 = FakeForge([_pr(1, _sha(1)), _pr(2, _sha(2))])
+    assert _rs(engine.run_advance(api2, no_cr, True)) == {1: "advanced", 2: "advance_one_per_run"}
+    api2.prs[1] = _pr(1, _sha(12), base=LIVE_TIP, state="blocked", runs=[],
+                      reviews=[_rev(_sha(1))])
+    clock[0] = now
+    api2.prs_by_head = {_sha(12): young}
+    assert _rs(engine.run_advance(api2, no_cr, True)) == {
+        1: "current_head_approval_required", 2: "advanced"}
+    assert api2.updates == [(1, _sha(1)), (2, _sha(2))]
+
+
+def test_an_updated_head_made_during_the_run_still_holds_the_next_update(monkeypatch: pytest.MonkeyPatch):
+    # The update of the earlier run finishes while this run reads the pull requests.
+    end = datetime(2026, 11, 11, 7, 31, 0, tzinfo=UTC)
+    clock = [end - timedelta(seconds=100)]
+    monkeypatch.setattr(engine, "_utcnow", lambda: clock[0])
+    body = f"<!-- github-review:{_sha(1)} -->\n<!-- github-review-base:{OLD_BASE} -->\nReviewed-Head: {_sha(1)}"
+    api = FakeForge([_pr(1, _sha(11), base=LIVE_TIP, state="blocked", runs=[], reviews=[_rev(_sha(1), body=body)]),
+                     _pr(2, _sha(2))])
+    api.prs_by_head = {_sha(11): (end - timedelta(seconds=10)).strftime("%Y-%m-%dT%H:%M:%SZ")}
+
+    def tip():
+        clock[0] = end
+        return LIVE_TIP
+
+    api.on_tip = tip
+    assert _rs(engine.run_advance(api, _pol(), True)) == {
+        1: "advance_already_up_to_date", 2: "advance_ordinary_in_flight"}
+    assert api.updates == []
+
+
+@pytest.mark.parametrize("late", [1, 2])
+def test_a_late_update_of_an_earlier_run_stops_this_run(monkeypatch: pytest.MonkeyPatch, late: int):
+    # The head of #1 or #2 moves after the reviews were collected. #1 is the first candidate.
+    api = FakeForge([_pr(1, _sha(1)), _pr(2, _sha(2))])
+    listing = api.pulls
+
+    def pulls():
+        items = listing()
+        if api.calls.count("pulls") > 1:
+            items[late - 1]["head"]["sha"] = _sha(11)
+        return items
+
+    monkeypatch.setattr(api, "pulls", pulls)
+    assert _rs(engine.run_advance(api, _pol(), True)) == {1: "refs_changed", 2: "refs_changed"}
+    assert api.updates == []
+
+
+def test_a_head_that_moved_before_its_reviews_were_read_stops_this_run(monkeypatch: pytest.MonkeyPatch):
+    # The new head of #2 has no approval, so #2 itself holds nothing.
+    api = FakeForge([_pr(1, _sha(1)), _pr(2, _sha(2))])
+    listing = api.pulls
+
+    def pulls():
+        items = listing()
+        api.prs[2] = _pr(2, _sha(11), reviews=[])
+        return items
+
+    monkeypatch.setattr(api, "pulls", pulls)
+    reasons = _rs(engine.run_advance(api, _pol(), True))
+    assert reasons[1] == "refs_changed" and reasons[2] != "refs_changed"
+    assert api.updates == []
+
+
+@pytest.mark.parametrize("listing", [None, [None]])
+def test_an_unusable_listing_ends_the_run(monkeypatch: pytest.MonkeyPatch, listing):
+    api = FakeForge([_pr(1, _sha(1))])
+    monkeypatch.setattr(api, "pulls", lambda: listing)
+    with pytest.raises(ApiError, match="^github_pull_listing_unusable$"):
+        engine.run_advance(api, _pol(), True)

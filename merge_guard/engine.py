@@ -21,6 +21,7 @@ import time
 from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from itertools import combinations
 from typing import Any
 
@@ -1148,8 +1149,34 @@ def run_explain(api: Forge, policy: mg.Policy, number: int) -> dict[str, Any]:
     return result
 
 
-def _advance_ci_state(runs: Any, statuses: Any, head: str,
-                      policy: mg.Policy) -> tuple[str | None, bool]:
+#: Grace window in which a newly updated live-tip head with no required check
+#: run listed yet still holds behind candidates as in-flight.
+ADVANCE_MISSING_RUN_GRACE_SECONDS = 600
+ADVANCE_CLOCK_SKEW_SECONDS = 60
+
+
+def _utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+def _missing_run_is_young(head_committed_at: Any) -> bool:
+    """Whether ``head_committed_at`` falls in ``[-60s, +600s)`` relative to the current time.
+
+    The clock is read here and not at the start of the run: a head can be made while the
+    run reads other pull requests, and then looks too far in the future.
+    """
+    if not isinstance(head_committed_at, str) or not head_committed_at:
+        return False
+    try:
+        committed = mg._timestamp(head_committed_at, "invalid_head_commit_time")
+    except mg.Unusable:
+        return False
+    age = (_utcnow() - committed).total_seconds()
+    return -ADVANCE_CLOCK_SKEW_SECONDS <= age < ADVANCE_MISSING_RUN_GRACE_SECONDS
+
+
+def _advance_ci_state(runs: Any, statuses: Any, head: str, policy: mg.Policy, *,
+                      head_committed_at: Any = None) -> tuple[str | None, bool]:
     remaining = [(code, blocking) for code, _names, blocking
                  in mg.check_findings(runs, statuses, head, policy)
                  if code != "review_status_not_success"]
@@ -1162,8 +1189,10 @@ def _advance_ci_state(runs: Any, statuses: Any, head: str,
             latest_statuses[key] = status
     status_failed = any(s.get("state") not in ("success", "pending") for s in latest_statuses.values())
     status_pending = any(s.get("state") == "pending" for s in latest_statuses.values())
+    missing_young = _missing_run_is_young(head_committed_at)
     in_flight = (not status_failed) and all(
         (code == "additional_status_not_green" and status_pending)
+        or (code == "required_check_run_missing" and missing_young)
         or (code in ("required_check_not_success", "additional_check_not_green")
             and bool(blocking) and all(run.get("status") != "completed" for run in blocking))
         for code, blocking in remaining)
@@ -1174,12 +1203,20 @@ def _adv(number: int, head: str, **extra: Any) -> dict[str, Any]:
     return {"number": number, "head": head, "eligible": False, "advanced": False, **extra}
 
 
+def _listed_heads(api: Forge, policy: mg.Policy) -> dict[Any, str | None]:
+    listing = api.pulls()
+    if not isinstance(listing, list) or not all(isinstance(item, dict) for item in listing):
+        raise ApiError(f"{_forge_name(api)}_pull_listing_unusable")
+    return {item.get("number"): _named_head(item, policy) for item in listing}
+
+
 def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, Any]]:
     """Advance at most one approved behind pull request onto the live base branch."""
     if not policy.advance_enabled:
         return []
     counts, unread, approved_refresh = Counter(), [], {}
     silence, errors, decisions, waits = Silence(), [], [], MAX_MERGEABILITY_WAITS
+    started = _listed_heads(api, policy)
     snapshot = collect_reviews(api, counts, policy, unread=unread, silence=silence,
                                approved_refresh=approved_refresh)
     plan = _plan_with_clean_refresh(snapshot, policy, approved_refresh)
@@ -1202,12 +1239,10 @@ def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, An
             continue
         try:
             current = silence.read(api.pull, number)
-            _count_move(counts, current, head, policy)
             if waits and mg.same_refs(pr, current, policy) and _mergeability(current) == "not_computed":
                 waits -= 1
                 time.sleep(MERGEABILITY_WAIT_SECONDS)
                 current = silence.read(api.pull, number)
-                _count_move(counts, current, head, policy)
             if not mg.same_refs(pr, current, policy):
                 decision["reason"] = "refs_changed"
                 continue
@@ -1241,7 +1276,8 @@ def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, An
             paths = mg.changed_paths(pr_comp, current.get("changed_files"), comp_base)
             is_ord = mg.dependency_update_only(paths, policy) or all(mg.ordinary(p, policy) for p in paths)
             ci_blocker, in_flight = _advance_ci_state(
-                silence.read(api.check_runs, head), silence.read(api.statuses, head), head, policy)
+                silence.read(api.check_runs, head), silence.read(api.statuses, head), head, policy,
+                head_committed_at=pr["head_committed_at"])
         except (ApiError, mg.Unusable) as exc:
             decision.update(reason=str(exc), **_detail(exc))
             errors.append(exc)
@@ -1282,7 +1318,6 @@ def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, An
             reading_tip = False
             try:
                 latest = silence.read(api.pull, number)
-                _count_move(counts, latest, head, policy)
                 reading_tip = True
                 fresh_tip = silence.read(api.branch_head, policy.base_branch)
             except (ApiError, mg.Unusable) as exc:
@@ -1297,9 +1332,6 @@ def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, An
             if (not mg.same_refs(current, latest, policy) or latest.get("mergeable") is not True
                     or latest.get("mergeable_state") != "behind"):
                 decision["reason"] = "refs_changed"
-                continue
-            if counts[head] > 1:
-                decision["reason"] = "shared_head"
                 continue
             try:
                 if refresh_proof is not None:
@@ -1322,6 +1354,7 @@ def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, An
                         continue
                 fresh_ci, _ = _advance_ci_state(
                     silence.read(api.check_runs, head), silence.read(api.statuses, head), head, policy)
+                listed = silence.read(_listed_heads, api, policy)
             except (ApiError, mg.Unusable) as exc:
                 decision.update(reason=str(exc), **_detail(exc))
                 errors.append(exc)
@@ -1329,6 +1362,11 @@ def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, An
             if fresh_ci is not None:
                 decision["reason"] = fresh_ci
                 continue
+            # A head that moved during the run can be the late update of an earlier run.
+            if any(listed.get(item, was) != was for item, was in started.items()):
+                for item, *_ in pool[idx:]:
+                    item["reason"] = "refs_changed"
+                break
             try:
                 api.update_branch(number, head)
             except ApiError as exc:
