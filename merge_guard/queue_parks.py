@@ -22,6 +22,7 @@ from .queue_evidence import (
     RENOVATE_HOLD_REASONS,
     admit_evidence,
     failed_run,
+    is_renovate_hold,
 )
 from .queue_order import AUTHOR_HOLD, RENOVATE_LABELS_UNKNOWN
 from .queue_state import (
@@ -343,7 +344,7 @@ def park_reason(result: Mapping[str, Any], inspected: Mapping[str, Any]) -> str 
     if reason == "PR_RENOVATE_HOLD":
         hold = result.get("hold_reason")
         # An unknown hold still holds.
-        return hold if hold in RENOVATE_HOLD_REASONS else RENOVATE_LABELS_UNKNOWN
+        return hold if is_renovate_hold(hold) else RENOVATE_LABELS_UNKNOWN
     if reason == "PR_CLAIM_UNAVAILABLE":
         return "claim_unavailable"
     if reason in {"PR_REVIEW_CHANGES_REQUESTED", "CHANGES_REQUIRED"}:
@@ -369,7 +370,7 @@ def inspection_hold(pr: int, inspected: Mapping[str, Any]) -> tuple[dict[str, An
     """The result and the park reason for a hold that the pull request itself shows."""
     if inspected.get("queue_hold"):
         return {"pr": pr, "outcome": "retained", "reason": QUEUE_HOLD_RESULT}, AUTHOR_HOLD
-    if isinstance(hold := inspected.get("renovate_hold"), str) and hold in RENOVATE_HOLD_REASONS:
+    if is_renovate_hold(hold := inspected.get("renovate_hold")):
         return {"pr": pr, "outcome": "retained", "reason": "PR_RENOVATE_HOLD", "hold_reason": hold}, hold
     return None
 

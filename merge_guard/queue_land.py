@@ -13,10 +13,10 @@ from typing import Any
 
 from .queue_coalesce import needs_full_run
 from .queue_evidence import (
-    RENOVATE_HOLD_REASONS,
     admit_evidence,
     approved,
     evidence_unknown,
+    is_renovate_hold,
 )
 from .queue_parks import inspection_hold
 from .queue_turn import RepositoryTurn, failure_record, usable_read
@@ -126,5 +126,4 @@ def land(turn: RepositoryTurn, row: Mapping[str, Any], stage: Stage) -> Attempt:
         return {"pr": pr, "outcome": "merged",
                 **{key: current[key] for key in _APPROVAL_KEYS if current.get(key) is not None}}, False, False
     hold = answer.get("hold_reason")
-    known = isinstance(hold, str) and hold in RENOVATE_HOLD_REASONS
-    return retained(str(answer["code"]), refused=True, **({"hold_reason": hold} if known else {}))
+    return retained(str(answer["code"]), refused=True, **({"hold_reason": hold} if is_renovate_hold(hold) else {}))
