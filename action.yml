@@ -1,8 +1,8 @@
 name: merge-guard
-description: Publish the review status for a pull request head, or merge one eligible pull request.
+description: Publish the review status, merge one eligible pull request, or advance one behind pull request.
 inputs:
   mode:
-    description: "review publishes the gate status; merge lands one eligible pull request."
+    description: "review publishes the gate status; merge lands one eligible pull request; advance updates one behind pull request."
     required: true
   policy:
     description: Path to the consumer policy file, relative to the repository root.
@@ -16,6 +16,9 @@ outputs:
   merged:
     description: "'true' only when an applied merge run landed a pull request; otherwise 'false'."
     value: ${{ steps.envelope.outputs.merged }}
+  advanced:
+    description: "'true' only when an applied advance run requested a branch update; otherwise 'false'."
+    value: ${{ steps.envelope.outputs.advanced }}
 runs:
   using: composite
   steps:
@@ -42,6 +45,7 @@ runs:
     # adds no CLI flag and no second source of truth for the same fact.
     - name: Report whether this run merged a pull request
       id: envelope
+      if: always() && steps.guard.outcome != 'skipped'
       shell: bash
       env:
         MERGE_GUARD_ENVELOPE: ${{ runner.temp }}/merge-guard-envelope.json
