@@ -4,7 +4,8 @@
 reads no forge and writes nothing. On GitHub, `is_clean_refresh` is used by the gate when
 `[review] allow_clean_refresh = true` is enabled (see [Clean refresh](cli.md#clean-refresh)),
 subject to a per-run wall-clock proof budget (`MAX_CLEAN_REFRESH_SECONDS`, 120 seconds)
-tracked on `Silence.proof_seconds`. `run_base_proof` is not used by any command yet.
+tracked on `Silence.proof_seconds` and checked before a proof starts. `run_base_proof` is not
+used by any command yet.
 
 The clone needs the full history of the commits that you name. Settings, attributes,
 replace refs and grafts of the clone do not change an answer.
@@ -51,12 +52,14 @@ chain and its merge bases (capped at `MAX_SHARED_ORDINARY_BLOBS` = 64 blobs,
 `MAX_SHARED_ORDINARY_BLOB_BYTES` = 1 MiB per blob, and
 `MAX_SHARED_ORDINARY_TOTAL_BYTES` = 4 MiB total; GitHub hydrates only those
 OIDs via `git/blobs/{sha}` within a 30-second monotonic deadline and checks
-each SHA with `git hash-object -w --stdin`). In an isolated bare scratch repository (`objects/info/alternates`, no system or
+each SHA with `git hash-object -w --stdin`; [Clean refresh](cli.md#clean-refresh)
+says what else that deadline limits). In an isolated bare scratch repository (`objects/info/alternates`, no system or
 global config, no system attributes, no hooks, no replace refs, no grafts, no lazy fetch),
 every merge commit `M(p1, p2)` along the first-parent chain must match
 `git --attr-source=p1 merge-tree --write-tree p1 p2` with exit `0`, and `head^{tree}`
 must match `git --attr-source=base merge-tree --write-tree --merge-base=reviewed_base base reviewed_head`
-with exit `0`. Any conflict, missing blob, error, or timeout returns `False`.
+with exit `0`. Any conflict, missing blob, error, or timeout returns `False`. This path needs
+git 2.41 or later, for `--attr-source`.
 
 As the base of the review, name the merge base of the reviewed head and the base branch at
 the time of the review (`git merge-base <reviewed head> <base>`). GitHub starts the diff of
