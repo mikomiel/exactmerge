@@ -1159,20 +1159,24 @@ def _utcnow() -> datetime:
     return datetime.now(UTC)
 
 
-def _missing_run_is_young(head_committed_at: Any, now: datetime | None = None) -> bool:
-    """Whether ``head_committed_at`` falls in ``[-60s, +600s)`` relative to ``now``."""
+def _missing_run_is_young(head_committed_at: Any) -> bool:
+    """Whether ``head_committed_at`` falls in ``[-60s, +600s)`` relative to the current time.
+
+    The clock is read here and not at the start of the run: a head can be made while the
+    run reads other pull requests, and then looks too far in the future.
+    """
     if not isinstance(head_committed_at, str) or not head_committed_at:
         return False
     try:
         committed = mg._timestamp(head_committed_at, "invalid_head_commit_time")
     except mg.Unusable:
         return False
-    age = ((now or _utcnow()) - committed).total_seconds()
+    age = (_utcnow() - committed).total_seconds()
     return -ADVANCE_CLOCK_SKEW_SECONDS <= age < ADVANCE_MISSING_RUN_GRACE_SECONDS
 
 
 def _advance_ci_state(runs: Any, statuses: Any, head: str, policy: mg.Policy, *,
-                      head_committed_at: Any = None, now: datetime | None = None) -> tuple[str | None, bool]:
+                      head_committed_at: Any = None) -> tuple[str | None, bool]:
     remaining = [(code, blocking) for code, _names, blocking
                  in mg.check_findings(runs, statuses, head, policy)
                  if code != "review_status_not_success"]
@@ -1185,7 +1189,7 @@ def _advance_ci_state(runs: Any, statuses: Any, head: str, policy: mg.Policy, *,
             latest_statuses[key] = status
     status_failed = any(s.get("state") not in ("success", "pending") for s in latest_statuses.values())
     status_pending = any(s.get("state") == "pending" for s in latest_statuses.values())
-    missing_young = _missing_run_is_young(head_committed_at, now)
+    missing_young = _missing_run_is_young(head_committed_at)
     in_flight = (not status_failed) and all(
         (code == "additional_status_not_green" and status_pending)
         or (code == "required_check_run_missing" and missing_young)
@@ -1203,7 +1207,6 @@ def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, An
     """Advance at most one approved behind pull request onto the live base branch."""
     if not policy.advance_enabled:
         return []
-    now = _utcnow()
     counts, unread, approved_refresh = Counter(), [], {}
     silence, errors, decisions, waits = Silence(), [], [], MAX_MERGEABILITY_WAITS
     snapshot = collect_reviews(api, counts, policy, unread=unread, silence=silence,
@@ -1268,7 +1271,7 @@ def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, An
             is_ord = mg.dependency_update_only(paths, policy) or all(mg.ordinary(p, policy) for p in paths)
             ci_blocker, in_flight = _advance_ci_state(
                 silence.read(api.check_runs, head), silence.read(api.statuses, head), head, policy,
-                head_committed_at=pr["head_committed_at"], now=now)
+                head_committed_at=pr["head_committed_at"])
         except (ApiError, mg.Unusable) as exc:
             decision.update(reason=str(exc), **_detail(exc))
             errors.append(exc)

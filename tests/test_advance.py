@@ -188,18 +188,18 @@ def test_missing_run_grace_window_and_multi_run_brake(monkeypatch: pytest.Monkey
     young = (now - timedelta(seconds=10)).strftime("%Y-%m-%dT%H:%M:%SZ")
     old = (now - timedelta(seconds=engine.ADVANCE_MISSING_RUN_GRACE_SECONDS)).strftime("%Y-%m-%dT%H:%M:%SZ")
     # Clock-skew bounds and malformed/missing timestamps.
-    assert engine._missing_run_is_young((now + timedelta(seconds=30)).strftime("%Y-%m-%dT%H:%M:%SZ"), now) is True
-    assert engine._missing_run_is_young((now + timedelta(seconds=61)).strftime("%Y-%m-%dT%H:%M:%SZ"), now) is False
-    assert engine._missing_run_is_young(old, now) is False
+    assert engine._missing_run_is_young((now + timedelta(seconds=30)).strftime("%Y-%m-%dT%H:%M:%SZ")) is True
+    assert engine._missing_run_is_young((now + timedelta(seconds=61)).strftime("%Y-%m-%dT%H:%M:%SZ")) is False
+    assert engine._missing_run_is_young(old) is False
     for bad in (None, "", "not-a-timestamp", "2026-11-11T07:30:50"):
-        assert engine._missing_run_is_young(bad, now) is False
+        assert engine._missing_run_is_young(bad) is False
     # Fail-closed when young missing required run is paired with failed check or status.
     assert engine._advance_ci_state(
         [_run(_sha(1), name="extra", conclusion="failure")], [], _sha(1), _pol(),
-        head_committed_at=young, now=now) == ("required_check_run_missing", False)
+        head_committed_at=young) == ("required_check_run_missing", False)
     assert engine._advance_ci_state(
         [], [_st("failure", ctx="ext")], _sha(1), _pol(),
-        head_committed_at=young, now=now) == ("required_check_run_missing", False)
+        head_committed_at=young) == ("required_check_run_missing", False)
     # Behind candidate with young missing required run is still refused and never advanced.
     behind = _pr(1, _sha(1), runs=[])
     behind_api = FakeForge([behind])
@@ -233,3 +233,23 @@ def test_missing_run_grace_window_and_multi_run_brake(monkeypatch: pytest.Monkey
     assert _rs(engine.run_advance(api2, no_cr, True)) == {
         1: "current_head_approval_required", 2: "advanced"}
     assert api2.updates == [(1, _sha(1)), (2, _sha(2))]
+
+
+def test_an_updated_head_made_during_the_run_still_holds_the_next_update(monkeypatch: pytest.MonkeyPatch):
+    # The update of the earlier run finishes while this run reads the pull requests.
+    end = datetime(2026, 11, 11, 7, 31, 0, tzinfo=UTC)
+    clock = [end - timedelta(seconds=100)]
+    monkeypatch.setattr(engine, "_utcnow", lambda: clock[0])
+    body = f"<!-- github-review:{_sha(1)} -->\n<!-- github-review-base:{OLD_BASE} -->\nReviewed-Head: {_sha(1)}"
+    api = FakeForge([_pr(1, _sha(11), base=LIVE_TIP, state="blocked", runs=[], reviews=[_rev(_sha(1), body=body)]),
+                     _pr(2, _sha(2))])
+    api.prs_by_head = {_sha(11): (end - timedelta(seconds=10)).strftime("%Y-%m-%dT%H:%M:%SZ")}
+
+    def tip():
+        clock[0] = end
+        return LIVE_TIP
+
+    api.on_tip = tip
+    assert _rs(engine.run_advance(api, _pol(), True)) == {
+        1: "advance_already_up_to_date", 2: "advance_ordinary_in_flight"}
+    assert api.updates == []
