@@ -30,7 +30,14 @@ from .queue_state import (
     QueueStateError,
     QueueStore,
 )
-from .queue_status import QUEUE_HELD, descriptions, publish, staging_prs
+from .queue_status import (
+    DEPLOY_HELD_SUFFIX,
+    QUEUE_HELD,
+    descriptions,
+    is_held_status,
+    publish,
+    staging_prs,
+)
 from .queue_turn import RepositoryTurn, TurnRules
 from .queue_turns import run_turns
 
@@ -104,7 +111,7 @@ def _phase(phase_ms: dict[str, float], checked: Mapping[str, CheckedOperations],
 
 def _publish_hold(repositories: Sequence[PassRepository], store: QueueStore, hold_id: str | None,
                   now: Callable[[], float], checked: dict[str, CheckedOperations] | None = None) -> None:
-    """Publish ``QUEUE_HELD`` once per hold id after a waiting yield. Errors are logged per repository."""
+    """Publish the held texts once per hold id after a waiting yield. Errors are logged per repository."""
     hold = hold_id if isinstance(hold_id, str) and HOLD_ID.fullmatch(hold_id) else "-"
     try:
         with store.locked() as state:
@@ -138,6 +145,9 @@ def _publish_hold(repositories: Sequence[PassRepository], store: QueueStore, hol
                         if parked is None or PARK_OWNERS[parked["reason"]] == "queue":
                             described[pr] = (QUEUE_HELD, None)
                             held_any = True
+                        elif parked["reason"] == "ci_failed" and " run=" in described[pr][0]:
+                            described[pr] = (described[pr][0] + DEPLOY_HELD_SUFFIX, described[pr][1])
+                            held_any = True
                     turn = RepositoryTurn(repo.name, gate, now, repo.turn_rules, sleep=repo.sleep)
                     if publish(turn, row, described, reassert_held=True, drop_published=staging) and held_any:
                         row["held"] = hold
@@ -166,7 +176,7 @@ def _release_held_repositories(
         if (entry := listed_repos.get(repo.name)) is None or entry[0].queued is None:
             continue
         turn, row, facts = entry[0], entry[1], entry[2]
-        if "held" not in row and not any(pair[1] == QUEUE_HELD for pair in row.get("published", {}).values()):
+        if "held" not in row and not any(is_held_status(pair[1]) for pair in row.get("published", {}).values()):
             continue
         if step_guard is not None:
             step_guard()
