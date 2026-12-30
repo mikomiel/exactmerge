@@ -76,24 +76,24 @@ older release, read every section from yours to the new one.
 ### From 0.23.0 to 0.24.0
 
 The gate decides as before unless you turn on `[advance]`. The oldest supported Python is
-now 3.14.
+now 3.13.
 
-**Python 3.14 or newer.** The gate and the release actions install Python 3.14 for
-themselves. `scripts/merge_guard.py` refuses an older Python.
+**Python 3.13 or newer.** `scripts/merge_guard.py` refuses an older Python. The gate and the
+release actions install Python 3.14 for themselves.
 
 - Who: a consumer that copies the closure or runs the command line. Also a repository that
   allows only named actions and uses `go-check`, `release-finalize`, `release-go`,
   `release-image`, `release-verify` or the fork scan.
 - Check: run `python3 --version` where you run the copied files. For the actions, read
   "Actions permissions" in the repository settings.
-- Change: run the copied files with Python 3.14 or newer. Allow `actions/setup-python`:
+- Change: run the copied files with Python 3.13 or newer. Allow `actions/setup-python`:
   these actions used the Python of the runner before.
 
 **`release-python` builds with Python 3.14.** It used 3.12 before.
 
 - Who: a repository that releases a Python package with this action.
 - Check: the package builds with Python 3.14, and its `requires-python` allows it.
-- Change: none if it builds. A package that needs 3.14 to build can raise its
+- Change: none if it builds. A package that needs Python 3.13 or 3.14 can raise its
   `requires-python` together with this pin, not before.
 
 **New: opt-in `[advance]` mode.** On GitHub, it updates one approved pull request that is
