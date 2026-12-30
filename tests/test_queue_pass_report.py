@@ -166,6 +166,41 @@ def test_wait_metrics_owner_rules_and_consent_exclusion(tmp_path):
     assert (s_bat[0]["queue_depth"], s_bat[0]["head_wait_s"], s_bat[0]["park_wait_s"]) == (5, 30, 40)
 
 
+def test_wait_metrics_clamp_after_clock_rollback_and_future_timestamps(tmp_path):
+    parked = {"2": _park("ci_stalled", 200), "5": _park("renovate_labels_unknown", 200)}
+    reads = {1: WAITING, 2: {"ok": False, "code": "FORGE_DOWN"}, 9: WAITING}
+    members = [{"pr": pr, "head": f"{pr:040x}", "base": BASE, "claim": "e" * 64, "review": "none"} for pr in (1, 7)]
+    rows = {
+        "free": ({"active": None, "parked": parked}, [2, 5], {}, None),
+        "active": ({"active": {"pr": 1, "head": HEAD, "base": BASE, "run": [None, None], "wait_since": 200},
+                    "parked": parked}, [1, 2, 5], {}, "active"),
+        "batch": ({"active": None, "parked": parked, "batch": {
+            "pr": 9, "branch": "mq/main/staging-1", "base": BASE, "head": HEAD, "tree": "f" * 40,
+            "members": members, "run": [None, None], "wait_since": 200, "rerun_used": False}},
+            [2, 5, 9], {"9": "mq/main/staging-1"}, "batch"),
+    }
+    for name, (row, prs, head_refs, slot) in rows.items():
+        store = _store(tmp_path / name, ["one"], {"version": 1, "cursor": 0, "last_pass": 250, "repositories": {"one": row}})
+        listing = {"ok": True, "pull_requests": prs, "head_refs": head_refs, "main_head_sha": BASE}
+        [s] = qp.run_pass([_repo("one", [], listing=listing, reads=reads)], store, now=lambda: 100, clock=lambda: 100)
+        assert (s["head_wait_s"], s["park_wait_s"]) == (0, 0)
+        after = store.read()
+        assert after["last_pass"] == 100
+        assert after["repositories"]["one"]["parked"]["2"]["since"] == 200
+        assert after["repositories"]["one"]["parked"]["5"]["since"] == 200
+        if slot is not None:
+            assert after["repositories"]["one"][slot]["wait_since"] == 200
+    fwd_row = {"active": {"pr": 1, "head": HEAD, "base": BASE, "run": [None, None], "wait_since": 100},
+               "parked": {"5": _park("renovate_labels_unknown", 100)}}
+    fwd_store = _store(tmp_path / "fwd", ["one"], {"version": 1, "cursor": 0, "last_pass": 100, "repositories": {"one": fwd_row}})
+    fwd_listing = {"ok": True, "pull_requests": [1, 5], "head_refs": {}}
+    for t, expected in ((100, (0, 0)), (110, (10, 10))):
+        [s] = qp.run_pass([_repo("one", [], listing=fwd_listing, reads=reads)], fwd_store, now=lambda t=t: t, clock=lambda t=t: t)
+        assert (s["head_wait_s"], s["park_wait_s"]) == expected
+        after_fwd = fwd_store.read()["repositories"]["one"]
+        assert after_fwd["active"]["wait_since"] == 100 and after_fwd["parked"]["5"]["since"] == 100
+
+
 def test_decision_actions_and_formatter_error_isolation(tmp_path, caplog, monkeypatch):
     caplog.set_level("INFO", logger="merge_guard.queue_pass")
     members = [{"pr": pr, "head": f"{pr:040x}", "base": BASE, "claim": "e" * 64, "review": "none"} for pr in (1, 2)]

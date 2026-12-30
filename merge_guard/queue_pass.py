@@ -293,13 +293,13 @@ def _run_pass(repositories: Sequence[PassRepository], store: QueueStore, summari
             described = descriptions(row, turn.queued or [], turn.active_reason)
             summary["queue_depth"] = len(described)
             active_slot = row["active"] if row["active"] is not None else row.get("batch")
-            summary["head_wait_s"] = round(current - active_slot["wait_since"]) if active_slot is not None else 0
+            summary["head_wait_s"] = round(max(0.0, current - active_slot["wait_since"])) if active_slot is not None else 0
             consents = row.get("consented", {})
             summary["park_wait_s"] = round(max(
-                (current - parked["since"] for key, parked in row["parked"].items()
+                (max(0.0, current - parked["since"]) for key, parked in row["parked"].items()
                  if "since" in parked
                  and counts_park_wait(parked, consents.get(key), active_slot=active_slot is not None)),
-                default=0))
+                default=0.0))
             _write_decision(turn, row, summary, batches_before.get(turn.name))
             if not stopped:
                 publish(turn, row, described, retain_published=turn.skipped)
