@@ -309,6 +309,27 @@ def _prove_behind_clean_refresh(api: Forge, pr: dict[str, Any], comp_base: str,
         silence=silence, base_override=comp_base)
 
 
+def _start_of(comparison: Any) -> Any:
+    """The merge base that a comparison names: the base commit that the head started from."""
+    ancestor = comparison.get("merge_base_commit") if isinstance(comparison, dict) else None
+    return ancestor.get("sha") if isinstance(ancestor, dict) else None
+
+
+def _prove_stale_clean_refresh(api: Forge, pr: dict[str, Any], policy: mg.Policy,
+                               silence: Silence) -> CleanRefreshProof | None:
+    """``_prove_behind_clean_refresh`` for the preview, when ``pr`` is behind the live tip."""
+    if mg.clean_refresh_candidate(pr["reviews"], pr["head"]["sha"], pr["user"]["login"],
+                                  set(pr["maintainers"]), policy) is None:
+        return None  # No approval to prove: nothing to read, and no read that can fail.
+    tip = silence.read(api.branch_head, policy.base_branch)
+    if not mg.valid_sha(tip):
+        return None
+    start = _start_of(silence.read(api.compare, tip, pr["head"]["sha"]))
+    if not mg.valid_sha(start) or start == tip:
+        return None
+    return _prove_behind_clean_refresh(api, pr, start, policy, silence)
+
+
 def _clean_refresh_proven(
     api: Forge,
     pr: dict[str, Any],
@@ -766,6 +787,8 @@ class _Queue:
     counts: Counter[str] = field(default_factory=Counter)
     errors: list[ApiError | mg.Unusable] = field(default_factory=list)
     decisions: list[dict[str, Any]] = field(default_factory=list)
+    #: With ``stale``: the earlier clean refresh of a behind pull request, by number.
+    behind_proofs: dict[int, CleanRefreshProof | None] = field(default_factory=dict)
 
     def unreadable(self, decision: dict[str, Any], exc: ApiError | mg.Unusable) -> None:
         if self.request:
@@ -806,7 +829,15 @@ class _Queue:
             self.decisions.append(decision)
             if counts[head] > 1 and self.refuse(decision, "shared_head"):
                 continue
-            if plan[head][0] != "success" and self.refuse(decision, plan[head][1]):
+            # A preview looks past a base update, so an earlier refresh can still count.
+            if self.stale and policy.allow_clean_refresh and plan[head] in mg.CLEAN_REFRESH_VERDICTS:
+                try:
+                    self.behind_proofs[number] = _prove_stale_clean_refresh(api, pr, policy, silence)
+                except (ApiError, mg.Unusable) as exc:
+                    self.unreadable(decision, exc)
+                    continue
+            if (plan[head][0] != "success" and not self.behind_proofs.get(number)
+                    and self.refuse(decision, plan[head][1])):
                 continue
             if self.base_error:
                 self.unreadable(decision, self.base_error)
@@ -931,7 +962,9 @@ MAX_BATCH_SIZE = 8
 
 def _batch_candidate(api: Forge, current: dict[str, Any],
                      policy: mg.Policy,
-                     silence: Silence | None = None) -> tuple[batch.Candidate | None, str]:
+                     silence: Silence | None = None,
+                     proof: CleanRefreshProof | None = None
+                     ) -> tuple[batch.Candidate | None, str]:
     """The pull request as a member, or the reason of the gate that keeps it out.
 
     A batch saves the base update. A pull request that is behind the base is therefore
@@ -939,13 +972,24 @@ def _batch_candidate(api: Forge, current: dict[str, Any],
     """
     base, head = current["base"]["sha"], current["head"]["sha"]
     comparison = api.compare(base, head)
-    ancestor = comparison.get("merge_base_commit") if isinstance(comparison, dict) else None
-    start = ancestor.get("sha") if isinstance(ancestor, dict) else None
+    start = _start_of(comparison)
     if (mg.valid_sha(start) and start != base
             and current.get("mergeable_state") in ("clean", "behind")):
         current = {**current, "mergeable_state": "clean", "base": {**current["base"], "sha": start}}
         comparison = api.compare(start, head)
-    eligible, reason = _decide(api, current, policy, comparison, silence=silence)
+    if proof is None:
+        eligible, reason = _decide(api, current, policy, comparison, silence=silence)
+    else:
+        # The proof is already made, onto the start and not the live tip. Read all evidence after it.
+        evidence = _evidence(api, current, policy, comparison)
+        proven = _refresh_still_allowed(evidence) and _verify_clean_refresh_still_valid(
+            api, current, policy, proof, require_live_base=False)
+        eligible, reason = mg.merge_decision(*evidence, clean_refresh_proven=proven)
+        if proven and reason == "review_status_not_success":
+            # A review run cannot prove a head that is behind the live tip, so its status waits.
+            codes = mg.merge_blockers(*evidence, clean_refresh_proven=True)
+            reason = next((code for code in codes if code != "review_status_not_success"), "eligible")
+            eligible = reason == "eligible"
     if not eligible and reason != "sensitive_paths":
         return None, reason
     paths = mg.changed_paths(comparison, current["changed_files"], current["base"]["sha"])
@@ -963,7 +1007,8 @@ def run_batch(api: Forge, policy: mg.Policy) -> dict[str, Any]:
     for decision, current in queue.undecided():
         try:
             candidate, reason = queue.silence.read(
-                _batch_candidate, api, current, policy, silence=queue.silence)
+                _batch_candidate, api, current, policy, silence=queue.silence,
+                proof=queue.behind_proofs.get(decision["number"]))
         except (ApiError, mg.Unusable) as exc:
             queue.unreadable(decision, exc)
             continue
