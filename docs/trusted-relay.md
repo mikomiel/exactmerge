@@ -66,9 +66,11 @@ status. The merger checks live open state, refs, approval and checks again.
 - **Advance runs after the merge workflow.** The optional `merge-guard-advance.yml` is
   triggered by `workflow_run` on `merge-guard merge` and by an hourly schedule
   (`37 * * * *`). It cannot rely on `push`: a merge with the workflow token starts no
-  `push` run. The chain CI, review, merge, advance has the three `workflow_run` levels that
-  [GitHub allows](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run),
-  so no further workflow can follow it. Its write token belongs to a separate GitHub App
+  `push` run. The chain is CI, review, merge, advance. That is the longest chain that
+  GitHub runs: in [its example](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run)
+  A → B → C → D → E → F, "workflows `E` and `F` will not be run", and D runs. So your CI
+  must not itself start from `workflow_run`, or only the schedule starts advance. Its
+  write token belongs to a separate GitHub App
   whose key only the base branch can read
   ([setup](setup.md#optional-update-pull-requests-one-at-a-time)).
 
