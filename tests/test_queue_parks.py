@@ -55,6 +55,8 @@ def record(reason, **changes):
       for code in ("CI_BASE_STALE", "PR_BASE_STALE", "CI_API_UNAVAILABLE", "CI_HEAD_STALE")],
     (None, {}, {"ci_state": "unavailable"}, None),
     ("FETCH_FAILED", {}, {"ci_state": "unavailable"}, None),
+    # A hold reason of a wrong type is an unknown hold.
+    *[("PR_RENOVATE_HOLD", {"hold_reason": hold}, {}, "renovate_labels_unknown") for hold in (["renovate_major"], {})],
 ])
 def test_the_park_reason_of_a_result(reason, extra, inspected, park):
     result = {"outcome": "retained", "reason": reason, **extra}
