@@ -18,3 +18,7 @@ Homepage = "https://github.com/mikomiel/merge-guard"
 [tool.ruff]
 # Not requires-python: a vendored copy must stay valid on Python 3.13.
 target-version = "py313"
+
+[tool.ruff.lint]
+# queue_guard.py imports the type variable of queue_order.py.
+ignore = ["UP047"]

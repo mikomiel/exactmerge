@@ -308,7 +308,7 @@ def rotating_order(numbers: list[int], cursor: int, priorities: Mapping[int, int
 _Repository = TypeVar("_Repository")
 
 
-def rotate_repositories(repositories: Sequence[_Repository],  # noqa: UP047 - queue_guard imports _Repository
+def rotate_repositories(repositories: Sequence[_Repository],
                         cursor: int) -> tuple[list[_Repository], int]:
     """Start at ``cursor``, wrapping, and give the next cursor."""
     if not repositories:
