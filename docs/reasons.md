@@ -285,7 +285,7 @@ a new run for a public release, so look at the release before you act. See [rele
 | `files_invalid` | The `files` input is not `true` or `false` | Write `"true"` or `"false"` in the calling workflow |
 | `file_unusable`, `files_missing` | The build jobs gave no files, a `SHA256SUMS` of their own, or a file with an unsafe name | Correct the build job |
 | `file_duplicate` | Two `release-*` artifacts hold a file with the same name | Give each file its own name in the build jobs, then release the next version |
-| `pypi_mismatch` | PyPI does not serve exactly the built wheels and the sdist, if any, or its answer cannot be read. Or the run built no wheel of the project | Run the failed jobs again. If the bytes differ, release the next version. Without a wheel, correct `pypi-project` or the build job |
+| `pypi_mismatch` | PyPI does not serve exactly the built wheels and the sdist, if any, or its answer cannot be read. Or the run built no wheel of the project, or a wheel of it with another version | Run the failed jobs again. If the bytes differ, release the next version. Without a wheel or with another version, correct `pypi-project` or the build job, then release the next version |
 | `release_missing` | Not exactly one release has the tag | See [the failed release-please job](release-actions.md#the-release-please-job-failed) |
 | `assets_mismatch` | The release does not hold exactly the built files | For a draft, run the failed jobs again. For a published release, release the next version |
 | `prerelease` | The release of the tag is a pre-release | Clear the pre-release flag of the draft, then run the failed jobs again |
