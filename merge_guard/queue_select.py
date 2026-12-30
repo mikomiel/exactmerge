@@ -109,6 +109,8 @@ def _rank(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, number
     effective = effective_priorities(row, facts.priorities, order, rules)
     slot_due = (row.get("agent_streak", 0) >= rules.renovate_slot_every
                 and any(pr in facts.renovate and str(pr) not in parks for pr in order))
+    # A draft of the listing costs no read. The active one is read: its turn and mark must end.
+    unread = {pr for pr in facts.drafts if str(pr) not in parks and (row["active"] or {}).get("pr") != pr}
     group, scanned, renovate_scanned, reads = None, 0, 0, 0
     for position, pr in enumerate(order):
         renovate, parked = pr in facts.renovate, parks.get(str(pr))
@@ -117,13 +119,12 @@ def _rank(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, number
                 break
             group, renovate_scanned = effective[pr], 0
         if parked is None:
-            # A draft of the listing costs no read. The active one is read: its turn and mark must end.
-            if pr in facts.drafts and (row["active"] or {}).get("pr") != pr:
+            if pr in unread:
                 numbers.remove(pr)
                 turn.queued.remove(pr)
                 continue
             if renovate and renovate_scanned >= SELECTION_RENOVATE_CAP and any(
-                    later not in facts.renovate and later not in facts.drafts and str(later) not in parks
+                    later not in facts.renovate and later not in unread and str(later) not in parks
                     and effective[later] == group for later in order[position + 1:]):
                 continue
             if scanned >= SELECTION_INSPECTIONS or reads >= SELECTION_READS:

@@ -179,6 +179,16 @@ def test_an_active_draft_of_the_listing_is_read_and_loses_its_turn_and_mark():
     assert (one.calls, one.pr, one.marks, one.turn.queued) == ([1], None, [(1, False)], [])
 
 
+def test_an_active_draft_behind_the_renovate_cap_is_read():
+    def keep(*args, **options):
+        select_candidate(*args, **options, kept_pr=7)
+
+    active = {"pr": 7, "head": A, "base": B, "run": [7, 1], "wait_since": 1, "started": True}
+    one = run({**dict.fromkeys(range(1, 6), NEW), 6: {}, 7: {"pr_state": "draft", "merge_candidate": True}},
+              BOTS | {"7": "task/x"}, row={"active": active, "agent_streak": 3}, drafts=[7], steps=(prepare_row, keep))
+    assert (7 in one.calls, one.marks, 7 in one.turn.queued) == (True, [(7, False)], False)
+
+
 def test_a_stop_code_ends_the_scan_with_no_election():
     one = run({1: NEW, 2: OperationRefused("INTERNAL_ERROR"), 3: {}}, steps=[elect_row])
     assert (one.stopped, one.pr, one.calls, one.saved) == (True, None, [1, 2], 0)
