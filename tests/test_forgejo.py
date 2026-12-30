@@ -628,8 +628,10 @@ OWN = {"full_name": "example/widgets"}
     ({}, OWN, None),
 ], ids=["own", "fork", "deleted", "no head branch", "flow is no number", "no flow"])
 def test_a_pull_request_names_the_repository_of_its_head_branch(extra, repo, name):
+    body = {"number": 7, "head": {"sha": HEAD, "repo": repo}, **extra}
     api = adapter([{"request": {"method": "GET", "path": "/repos/example/widgets/pulls/7"},
-                    "response": {"status": 200,
-                                 "body": {"number": 7, "head": {"sha": HEAD, "repo": repo},
-                                          **extra}}}])
-    assert api.pull(7)["head"] == {"sha": HEAD, "repo": {"full_name": name}}
+                    "response": {"status": 200, "body": body}}, settings(),
+                   page("/repos/example/widgets/pulls?state=open&base=main", 1, [body], 1)])
+    head = {"sha": HEAD, "repo": {"full_name": name}}
+    assert api.pull(7)["head"] == head
+    assert api.pulls() == [{"number": 7, "head": head}]

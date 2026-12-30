@@ -37,12 +37,13 @@ MAX_PAGES = 10
 #: REST list can return (``pages``), so a pull request that the REST read
 #: accepts is not refused by the edit-state read for its size alone.
 REVIEW_EDIT_PAGE_SIZE = 100
-#: The two fields that the engine reads from the pull list. ``gh`` drops the
+#: The three fields that the engine reads from the pull list. ``gh`` drops the
 #: rest, descriptions included, so the size of a page does not depend on what
 #: authors write. A field that cannot be read becomes null, so that the engine
 #: still sees the entry. An answer that is not a list stays as it is and is refused.
 PULL_LIST_FIELDS = ('if type == "array" then map({number: (try .number catch null), '
-                    "head: {sha: (try .head.sha catch null)}}) else . end")
+                    "head: {sha: (try .head.sha catch null), "
+                    "repo: {full_name: (try .head.repo.full_name catch null)}}}) else . end")
 #: What ``gh --include`` writes before the answer.
 HEADERS = re.compile(r"HTTP/\S+ (\d{3})\b.*?\n\n", re.DOTALL)
 #: GitHub writes the second one when it moves a pull request itself, because its
@@ -224,7 +225,7 @@ class GitHub:
         return [item for chunk in self._each_page(path, **options) for item in chunk]
 
     def pulls(self) -> list[dict[str, Any]]:
-        """The number and the head of each open pull request into the base branch.
+        """The number, the head and the head repository of each open pull request into the base branch.
 
         A list of more than one page is read twice, and it is refused when the two
         reads differ.

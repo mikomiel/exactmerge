@@ -922,9 +922,7 @@ def merge_blockers(pr: Any, reviews: Any, runs: Any, statuses: Any, comparison: 
         pr, reviews, comparison, maintainers, policy, base_changed_at, clean_refresh_proven))
     # Nothing is left of them here when a blocked head already named them.
     yield from checks
-    # A deleted or unnamed head repository counts as another repository.
-    repo = pr["head"].get("repo")
-    if not isinstance(repo, dict) or repo.get("full_name") != policy.repository:
+    if not head_in_repository(pr, policy):
         yield "pull_request_from_fork"
     yield from _until_unusable(_path_blockers(pr, comparison, policy))
     try:
@@ -991,6 +989,13 @@ def merge_text(pr: dict[str, Any], policy: Policy) -> tuple[str, str]:
     if policy.merge_method == "merge":
         title = f"Merge pull request #{pr['number']}: {' '.join(pr['title'].split())}"
     return title, message
+
+
+def head_in_repository(pr: Any, policy: Policy) -> bool:
+    """Whether the head branch is in the gated repository. A deleted or unnamed one is not."""
+    head = pr.get("head") if isinstance(pr, dict) else None
+    repo = head.get("repo") if isinstance(head, dict) else None
+    return isinstance(repo, dict) and repo.get("full_name") == policy.repository
 
 
 def same_refs(before: Any, after: Any, policy: Policy) -> bool:

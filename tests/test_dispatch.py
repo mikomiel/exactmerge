@@ -86,6 +86,14 @@ def test_a_request_does_not_merge_a_pull_request_from_a_fork(job):
     assert (decision["eligible"], decision["reason"], job.merged) == (False, "pull_request_from_fork", [])
 
 
+def test_a_request_merges_a_head_that_a_fork_also_has(job):
+    fork = dict(pull(3), merged=False)
+    fork["head"]["repo"] = None
+    job.prs.append(fork)
+    [decision] = run(job)
+    assert (decision["reason"], job.merged) == ("eligible", [(2, HEAD)])
+
+
 def test_first_delivery_only_merges_requested_head(job):
     read = job.pull
     def target_only(number):

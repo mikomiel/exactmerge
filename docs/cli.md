@@ -181,6 +181,12 @@ A failure that belongs to one pull request does not stop the others:
   cannot be read, and `merge` still refuses it with `shared_head`. That includes
   a head that a pull request moved to during the run, when `merge` read that pull
   request again first. It does that only when the review verdict is a success.
+- When the list at the start of the run has a pull request of the gated repository
+  and one from a fork with the same head, the one of the gated repository alone
+  decides the verdict of that head, and the results of `review`, `merge`, `batch` and
+  `advance` leave the other out. `explain` of the other gives `shared_head`. Check
+  runs and commit statuses belong to the commit, so all pull requests with that head
+  share them: a red check still refuses each of them.
 - When the base branch cannot be read, the `merge` run stops and exits 1. The error code
   is the `reason` of the pull request that it was deciding. A dry run gives that code to
   each later pull request that the review lets through, and exits 1 also when an older
@@ -365,7 +371,8 @@ writes a character that is not printable as an escape, for example `\n`.
   request goes first. `request_sender_id` has no effect here, but a merge then needs
   a request.
 - `explain` knows the other pull requests only from the list, so it does not see one that
-  moved to the same head during the run. `merge` still refuses then.
+  moved to the same head during the run. `merge` still refuses then, except when the
+  one that moved is from a fork.
 - A number that is not an open pull request into the base branch gives `pull_not_ready`,
   with `head` as `null`. `explain` then reads that one pull request, and the blocker has
   the field `state`: `merged`, `closed`, `draft`, `other_base` or `not_found`, each with its
@@ -813,7 +820,7 @@ Hold and grace-window rules:
   and the hold expires automatically if checks never start or if a commit timestamp
   is skewed more than 60 seconds into the future.
 - Directly before the update, the run lists the open pull requests again. When a head
-  moved since the start of the run, it updates nothing and the candidates get
+  of the gated repository moved since the start of the run, it updates nothing and the candidates get
   `refs_changed`, because the move can be the late result of an earlier `update_branch`.
   An update that GitHub accepted but did not make yet is not visible to this check.
 - Active running CI (`advance_ordinary_in_flight`) and green ready pull requests

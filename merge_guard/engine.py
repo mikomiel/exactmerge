@@ -373,10 +373,12 @@ def _plan_with_clean_refresh(snapshot: list[dict[str, Any]], policy: mg.Policy,
 def _deep_read(api: Forge, number: Any, heads: list[str], policy: mg.Policy,
                request: dispatch.Request | None,
                approved_refresh: dict[int, CleanRefreshProof] | set[int] | None = None,
-               silence: Silence | None = None) -> dict[str, Any] | None:
+               silence: Silence | None = None,
+               own: set[str] | None = None) -> dict[str, Any] | None:
     """One pull request with its review evidence, or None when it closed meanwhile.
 
-    The head it carries now is added to ``heads`` before anything else is read.
+    None also when it is from a fork and moved to a head in ``own``. The head it
+    carries now is added to ``heads`` before anything else is read.
     """
     pr = _read_pull(api, number, "request_target_changed" if request else None)
     if request and not request.matches(pr, policy):
@@ -384,6 +386,8 @@ def _deep_read(api: Forge, number: Any, heads: list[str], policy: mg.Policy,
     if pr.get("state") == "closed" and pr.get("number") is not None:
         return None
     head = _named_head(pr, policy)
+    if own and head in own and not mg.head_in_repository(pr, policy):
+        return None
     if head is not None:
         heads.append(head)
     if not mg.pull_scope(pr, policy):
@@ -430,6 +434,9 @@ def collect_reviews(api: Forge, known_heads: set[str] | Counter[str], policy: mg
     when one of its pull requests cannot be read. With ``only``, the listing still
     gives every head, and that pull request alone is read.
 
+    A pull request from a fork is left out when one of this repository has the same
+    head, because a status belongs to the commit. ``only`` still finds it.
+
     The four refusal codes for a listing and a pull request name the forge:
     ``github_...`` is unchanged on GitHub, and Forgejo gets ``forgejo_...``.
     """
@@ -441,9 +448,13 @@ def collect_reviews(api: Forge, known_heads: set[str] | Counter[str], policy: mg
     listed = [entry.get("head") if isinstance(entry, dict) else None for entry in listing]
     usable = [head["sha"] for head in listed
               if isinstance(head, dict) and mg.valid_sha(head.get("sha"))]
-    known_heads.update(usable)
     if len(usable) != len(listing):
+        known_heads.update(usable)
         raise ApiError(f"{forge}_pull_listing_head_unusable")
+    own = {entry["head"]["sha"] for entry in listing if mg.head_in_repository(entry, policy)}
+    listing = [entry for entry in listing if entry["head"]["sha"] not in own
+               or mg.head_in_repository(entry, policy) or only is not None and entry.get("number") == only]
+    known_heads.update(entry["head"]["sha"] for entry in listing)
     # The adapters read every page first, so this is the order of the whole list.
     listing = sorted(listing, key=lambda entry: (
         entry["number"] if type(entry.get("number")) is int else float("inf")))
@@ -460,7 +471,7 @@ def collect_reviews(api: Forge, known_heads: set[str] | Counter[str], policy: mg
         pr = None
         try:
             pr = silence.read(_deep_read, api, number, heads, policy, request,
-                              approved_refresh, silence)
+                              approved_refresh, silence, own if only is None else None)
         except (ApiError, mg.Unusable) as exc:
             if unread is None:
                 raise
@@ -481,6 +492,7 @@ def run_review(api: Forge, policy: mg.Policy, apply: bool, event_head: str | Non
                                    approved_refresh=approved_refresh)
         plan = _plan_with_clean_refresh(snapshot, policy, approved_refresh)
         set_aside: dict[str, str] = {}
+        own = {pr["head"]["sha"] for pr in snapshot if mg.head_in_repository(pr, policy)}
         for pr in snapshot:
             head = pr["head"]["sha"]
             try:
@@ -490,10 +502,13 @@ def run_review(api: Forge, policy: mg.Policy, apply: bool, event_head: str | Non
                 continue
             if not mg.same_refs(pr, current, policy):
                 # A normal race. The head it moved to can belong to another pull
-                # request in this run, so that one is no longer decided either.
+                # request in this run, so that one is no longer decided either,
+                # unless a fork moved to the head of a pull request of this repository.
                 now = current.get("head")
                 moved = now.get("sha") if isinstance(now, dict) else None
-                for sha in {head, moved} if mg.valid_sha(moved) else {head}:
+                holds = mg.valid_sha(moved) and (
+                    moved not in own or mg.head_in_repository(current, policy))
+                for sha in {head, moved} if holds else {head}:
                     set_aside[sha] = "review_snapshot_refs_changed"
         for item in unread:
             set_aside.update(dict.fromkeys(item.heads, "review_snapshot_unavailable"))
@@ -721,9 +736,12 @@ def _mergeability(pr: dict[str, Any]) -> str:
 
 
 def _count_move(counts: Counter[str], pr: Any, head: str, policy: mg.Policy) -> None:
-    """Count the head a pull request moved to, so that a later one is refused as shared."""
+    """Count the head a pull request moved to, so that a later one is refused as shared.
+
+    The move of a fork holds nothing: the gate never merges it.
+    """
     now = _named_head(pr, policy)
-    if now is not None and now != head:
+    if now is not None and now != head and mg.head_in_repository(pr, policy):
         counts[now] += 1
 
 
@@ -1204,10 +1222,12 @@ def _adv(number: int, head: str, **extra: Any) -> dict[str, Any]:
 
 
 def _listed_heads(api: Forge, policy: mg.Policy) -> dict[Any, str | None]:
+    """The head of each listed pull request of this repository. A run never advances a fork."""
     listing = api.pulls()
     if not isinstance(listing, list) or not all(isinstance(item, dict) for item in listing):
         raise ApiError(f"{_forge_name(api)}_pull_listing_unusable")
-    return {item.get("number"): _named_head(item, policy) for item in listing}
+    return {item.get("number"): _named_head(item, policy) for item in listing
+            if mg.head_in_repository(item, policy)}
 
 
 def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, Any]]:
@@ -1246,8 +1266,7 @@ def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, An
             if not mg.same_refs(pr, current, policy):
                 decision["reason"] = "refs_changed"
                 continue
-            repo = (current.get("head") or {}).get("repo") if isinstance(current.get("head"), dict) else None
-            if not isinstance(repo, dict) or repo.get("full_name") != policy.repository:
+            if not mg.head_in_repository(current, policy):
                 decision["reason"] = "pull_request_from_fork"
                 continue
             comparison = silence.read(api.compare, live_tip, head)
