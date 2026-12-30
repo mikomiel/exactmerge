@@ -53,7 +53,8 @@ that the adapter can leave an unchanged text alone.
 A pull request with a record and no new text left the queue, unless the caller retains it.
 It gets `queue=done` once, on the head of its record. The adapter writes to that head and
 does not read the pull request again: a reused branch can have a newer one. The record is
-then removed, also when this write is not proven.
+then removed, also when this write is not proven. Any stale `published` record for a batch
+staging pull request is dropped silently without emitting `queue=done`.
 
 A refused call, an error of the adapter and an unproven write are logged and do not end
 the pass. Damaged queue state does. A successful answer must have `published` as an

@@ -349,3 +349,40 @@ def test_batch_waiting_matches_rehearsal_and_clears_after_batch(tmp_path, capsys
     qp.run_pass([_repo("one", log, listing=l_merged, reads={3: WAITING})], store, now=lambda: 70, clock=lambda: 70)
     assert [entry[2] for entry in log if entry[1] == "queue_status"][-1][1] == (
         "queue=done reason=- owner=- pos=-", HEAD)
+
+
+@pytest.mark.parametrize("mode", ["hold", "release", "pass", "rehearsal"])
+def test_legacy_staging_published_record_dropped_silently(tmp_path, capsys, mode):
+    row = _batch_row(members=(1,))
+    row["published"] = {"1": [HEAD, QUEUE_HELD], "9": [HEAD, QUEUE_HELD]}
+    if mode == "release":
+        row["held"] = "plan-1"
+    state = {"version": 1, "cursor": 0, "repositories": {"one": row}}
+    listing = {"ok": True, "pull_requests": [1, 2, 9], "head_refs": {"9": "mq/main/staging-1"}, "main_head_sha": BASE}
+    store = _store(tmp_path, ["one"], state)
+    log = []
+    if mode == "hold":
+        assert _hold(_repo("one", log, listing=listing), store, 50)[0]["ok"] is True
+        sent_calls = [entry[2] for entry in log if entry[1] == "queue_status"]
+        after_pub = store.read()["repositories"]["one"]["published"]
+    elif mode in ("release", "pass"):
+        qp.run_pass([_repo("one", log, listing=listing, reads={9: WAITING})], store, now=lambda: 60, clock=lambda: 60, guard=lambda: None)
+        sent_calls = [entry[2] for entry in log if entry[1] == "queue_status"]
+        after_pub = store.read()["repositories"]["one"]["published"]
+    else:
+        (tmp_path / "listing").write_text(json.dumps(listing))
+        (tmp_path / "answers").write_text(json.dumps({"ok": True, "inspect": {"9": WAITING}}))
+        assert qr.main(["--state", str(store.path), "--repository", "one", "--from", "one",
+                        "--operator", "owner", "--executor", "bot", "--now", "60",
+                        "--listing", str(tmp_path / "listing"), "--answers", str(tmp_path / "answers")]) == 0
+        out = json.loads(capsys.readouterr().out)
+        sent_calls = [{int(k): tuple(v) for k, v in op["descriptions"].items()}
+                      for op in out["operations"] if op["operation"] == "queue_status"]
+        after_pub = out["after"]["published"]
+    assert sent_calls and all(9 not in sent for sent in sent_calls)
+    assert "9" not in after_pub
+    if mode == "hold":
+        assert sent_calls == [{1: (QUEUE_HELD, None), 2: (QUEUE_HELD, None)}]
+    else:
+        assert all(sent == {1: ("queue=eligible reason=batch_waiting owner=queue pos=1", None),
+                            2: ("queue=eligible reason=- owner=queue pos=2", None)} for sent in sent_calls)

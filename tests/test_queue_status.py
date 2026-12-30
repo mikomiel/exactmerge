@@ -138,3 +138,13 @@ def test_the_log_and_damaged_state(caplog):
         publish({}, NEW, QueueStateError("EXAMPLE"))
     with pytest.raises(KeyError):  # a success must say what is published
         publish({}, NEW, {"ok": True})
+
+
+@pytest.mark.parametrize(("described", "expected_sent", "expected_after"), [
+    (NEW, [{1: ("new", None)}], {"1": [B, "new"]}),
+    ({}, [], {}),
+], ids=["non-empty", "empty"])
+def test_drop_published_removes_stale_record_without_queue_done(described, expected_sent, expected_after):
+    row = {"published": {"9": HELD}}
+    ok, sent, after = publish(row, described, retain_published={9}, drop_published={9})
+    assert (ok, [w for w, _ in sent], after) == (True, expected_sent, expected_after)

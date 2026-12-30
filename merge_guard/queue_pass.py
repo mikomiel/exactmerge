@@ -30,7 +30,7 @@ from .queue_state import (
     QueueStateError,
     QueueStore,
 )
-from .queue_status import QUEUE_HELD, descriptions, publish
+from .queue_status import QUEUE_HELD, descriptions, publish, staging_prs
 from .queue_turn import RepositoryTurn, TurnRules
 from .queue_turns import run_turns
 
@@ -129,9 +129,7 @@ def _publish_hold(repositories: Sequence[PassRepository], store: QueueStore, hol
                         continue
                     raw_pulls = sorted(set(pulls))
                     row = queue_row(state, repo.name)
-                    staging = set(listing_facts(listed, raw_pulls, repo.queue_rules).staging or ())
-                    if isinstance(batch := row.get("batch"), Mapping) and type(batch.get("pr")) is int:
-                        staging.add(batch["pr"])
+                    staging = staging_prs(row, listing_facts(listed, raw_pulls, repo.queue_rules).staging)
                     queued = [pr for pr in raw_pulls if pr not in staging]
                     described = descriptions(row, queued, "-")
                     held_any = False
@@ -141,7 +139,7 @@ def _publish_hold(repositories: Sequence[PassRepository], store: QueueStore, hol
                             described[pr] = (QUEUE_HELD, None)
                             held_any = True
                     turn = RepositoryTurn(repo.name, gate, now, repo.turn_rules, sleep=repo.sleep)
-                    if publish(turn, row, described, reassert_held=True) and held_any:
+                    if publish(turn, row, described, reassert_held=True, drop_published=staging) and held_any:
                         row["held"] = hold
                         LOGGER.info("automerge hold published: %s plan %s", repo.name, hold)
                     store.save(state)
@@ -167,7 +165,7 @@ def _release_held_repositories(
     for repo in ordered:
         if (entry := listed_repos.get(repo.name)) is None or entry[0].queued is None:
             continue
-        turn, row = entry[0], entry[1]
+        turn, row, facts = entry[0], entry[1], entry[2]
         if "held" not in row and not any(pair[1] == QUEUE_HELD for pair in row.get("published", {}).values()):
             continue
         if step_guard is not None:
@@ -176,7 +174,8 @@ def _release_held_repositories(
         save()
         if step_guard is not None:
             step_guard()
-        publish(turn, row, descriptions(row, turn.queued, "-"), retain_published=turn.skipped)
+        publish(turn, row, descriptions(row, turn.queued, "-"), retain_published=turn.skipped,
+                drop_published=staging_prs(row, facts.staging))
         save()
 
 
@@ -292,7 +291,7 @@ def _run_pass(repositories: Sequence[PassRepository], store: QueueStore, summari
             for turn, row, *_, open_prs in prepared:
                 flush_candidate_clears(turn, row, open_prs=open_prs, save=save)
         phase("publish")
-        for turn, row, *_ in prepared:
+        for turn, row, facts, *_ in prepared:
             summary, current = turn.summary, now()
             described = descriptions(row, turn.queued or [], turn.active_reason)
             summary["queue_depth"] = len(described)
@@ -306,7 +305,8 @@ def _run_pass(repositories: Sequence[PassRepository], store: QueueStore, summari
                 default=0.0))
             _write_decision(turn, row, summary, batches_before.get(turn.name))
             if not stopped:
-                publish(turn, row, described, retain_published=turn.skipped)
+                publish(turn, row, described, retain_published=turn.skipped,
+                        drop_published=staging_prs(row, facts.staging))
         if listed_repos:
             state["last_pass"] = clock()
             save()
