@@ -36,6 +36,7 @@ release actions, the classifier and your own code.
 
 | Update to | Policy | Review workflow | Relay | Merge workflow |
 | --- | --- | --- | --- | --- |
+| [0.24.0](#from-0230-to-0240) | optional: `[advance]` (off by default) | pin only | - | pin only |
 | [0.23.0](#from-0220-to-0230) | optional: `allow_clean_refresh_shared_ordinary` (off by default); `repository.name` rejects `.` and `..` segments | optional: slower idle schedule (`7 * * * *`) | - | optional: skip scheduled review runs |
 | [0.22.0](#from-0210-to-0220) | optional: `allow_clean_refresh` (off by default) | pin only | - | pin only |
 | [0.21.0](#from-0200-to-0210) | - | pin only | - | pin only |
@@ -71,6 +72,65 @@ of your CI jobs.
 
 Each item below says who it concerns, how to check and what to change. Coming from an
 older release, read every section from yours to the new one.
+
+### From 0.23.0 to 0.24.0
+
+The gate decides as before unless you turn on `[advance]`. The oldest supported Python is
+now 3.13.
+
+**Python 3.13 or newer.** `scripts/merge_guard.py` refuses an older Python. The gate and the
+release actions install Python 3.14 for themselves.
+
+- Who: a consumer that copies the closure or runs the command line. Also a repository that
+  allows only named actions and uses `go-check`, `release-finalize`, `release-go`,
+  `release-image`, `release-verify` or the fork scan.
+- Check: run `python3 --version` where you run the copied files. For the actions, read
+  "Actions permissions" in the repository settings.
+- Change: run the copied files with Python 3.13 or newer. Allow `actions/setup-python`:
+  these actions used the Python of the runner before.
+
+**`release-python` builds with Python 3.14.** It used 3.12 before.
+
+- Who: a repository that releases a Python package with this action.
+- Check: the package builds with Python 3.14, and its `requires-python` allows it.
+- Change: none if it builds. A package that needs Python 3.13 or 3.14 can raise its
+  `requires-python` together with this pin, not before.
+
+**New: opt-in `[advance]` mode.** On GitHub, it updates one approved pull request that is
+behind the base branch, so that its checks run again and it can merge
+([serial auto-advance](cli.md#serial-auto-advance)). It is off by default.
+
+- Who: a repository on GitHub whose branch protection requires an up-to-date branch.
+- Change: nothing is required. To use it, follow
+  [the setup steps](setup.md#optional-update-pull-requests-one-at-a-time). They need a new
+  GitHub App. Pin this release in every workflow first: an older release refuses a policy
+  with an `[advance]` section.
+
+**`release-finalize` refuses a wheel with another version.** When the files hold a wheel of
+your project that is not of the released version, it stops with `pypi_mismatch`, and the
+GitHub release stays a draft.
+
+- Who: a repository that sets `pypi-project`.
+- Change: none, unless a job builds more than one version. Then correct that job.
+
+**The public content check finds more.** A private address, a container number or a token
+is now also found directly after an escape such as `\n` or `%20`.
+
+- Who: a repository that uses `reusable-public-content.yml`.
+- Change: resolve each new match before you raise the pin.
+
+**A changed list of pull requests is refused.** On GitHub, a list of more than one page is
+read twice, and the run ends with `github_pull_listing_changed` when the two reads differ.
+
+- Who: a repository with 100 or more open pull requests into one base branch.
+- Change: none. The next run reads the list again.
+
+**Queue library.** These texts of the `queue` status changed: a member of an open batch gets
+`batch_waiting`, a `ci_failed` park names its run with `run=ID`, and a deploy hold on it adds
+`held=deploy_in_progress` ([queue status](queue-status.md)).
+
+- Who: your own code that reads these texts. The gate workflows do not use the queue.
+- Change: accept the new texts.
 
 ### From 0.22.0 to 0.23.0
 
