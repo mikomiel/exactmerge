@@ -4,6 +4,7 @@ import base64
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -597,3 +598,38 @@ def test_github_prove_clean_refresh_hydrates_only_needed_blobs(
     ):
         monkeypatch.setattr(adapter, "request", bad_reply)
         assert adapter.prove_clean_refresh(rb, rh, base, head) is False
+
+
+def test_github_bounded_gh_kills_oversized_and_slow_streams(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    flood = [sys.executable, "-c",
+             ("import sys\nfor _ in range(800):\n sys.stdout.buffer.write(b'x' * 65536)\n"
+              " sys.stdout.buffer.flush()\n")]
+    cap = 128 * 1024
+    done = github._run_bounded(flood, timeout=10.0, max_bytes=cap)
+    assert done.returncode == 0
+    assert len(done.stdout.encode("utf-8", "surrogateescape")) == cap + 1
+
+    # Stderr flood stays drained without blocking or buffering past _MAX_STDERR_BYTES.
+    err_flood = [sys.executable, "-c",
+                 ("import sys\nfor _ in range(20):\n sys.stderr.buffer.write(b'e' * 16384)\n"
+                  "sys.stdout.buffer.write(b'{}')\n")]
+    done_err = github._run_bounded(err_flood, timeout=10.0, max_bytes=cap)
+    assert done_err.returncode == 0 and done_err.stdout == "{}"
+    assert len(done_err.stderr.encode("utf-8", "surrogateescape")) == github._MAX_STDERR_BYTES
+
+    with pytest.raises(subprocess.TimeoutExpired):
+        github._run_bounded([sys.executable, "-c", "import time; time.sleep(5)"],
+                            timeout=0.1, max_bytes=cap)
+
+    # GitHub.call raises too_large and _hydrate_shared_ordinary_blobs fails closed on 50 MiB stream.
+    real_bounded = github._run_bounded
+    monkeypatch.setattr(github, "_run_bounded", lambda _cmd, *, timeout, max_bytes: real_bounded(
+        flood, timeout=timeout, max_bytes=max_bytes))
+    adapter = github.GitHub(policy.load_policy(_raw_policy()))
+    with pytest.raises(forge.ApiError) as caught:
+        adapter.call("repos/o/r/git/blobs/" + "a" * 40,
+                     max_bytes=github.MAX_SHARED_ORDINARY_BLOB_RESPONSE_BYTES)
+    assert str(caught.value) == "github_api_failed" and caught.value.error_class == "too_large"
+    assert adapter._hydrate_shared_ordinary_blobs(
+        tmp_path, {}, ("a" * 40,), github.time.monotonic() + 10.0) is False

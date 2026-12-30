@@ -12,6 +12,7 @@ import binascii
 import json
 import os
 import re
+import selectors
 import subprocess
 import tempfile
 import time
@@ -26,6 +27,8 @@ from .forge import ApiError, MergeLanded, record_call, status_class, template_pa
 
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 MAX_SHARED_ORDINARY_SECONDS = 30.0
+MAX_SHARED_ORDINARY_BLOB_RESPONSE_BYTES = git_proof.MAX_SHARED_ORDINARY_BLOB_BYTES * 4 // 3 + 65536
+_MAX_STDERR_BYTES = 64 * 1024
 #: One page only. A longer list is refused rather than followed: every page is
 #: another transport timeout, and cleanup must leave the job time to report a merge.
 MAX_CLOSING_PAGES = 1
@@ -63,9 +66,55 @@ def _database_id(value: Any) -> int | None:
     return None
 
 
-def _gh(command: list[str], body: Any = None,
-        timeout: float = 30) -> subprocess.CompletedProcess[str]:
+def _run_bounded(command: list[str], *, timeout: float,
+                 max_bytes: int) -> subprocess.CompletedProcess[str]:
+    """Stream stdout/stderr via selectors, killing the child past ``max_bytes`` or ``timeout``."""
+    if timeout <= 0:
+        raise subprocess.TimeoutExpired(command, 0)
+    deadline = time.monotonic() + timeout
+    out, err = bytearray(), bytearray()
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+        assert proc.stdout is not None and proc.stderr is not None
+        with selectors.DefaultSelector() as sel:
+            sel.register(proc.stdout, selectors.EVENT_READ, ("out", max_bytes + 1))
+            sel.register(proc.stderr, selectors.EVENT_READ, ("err", _MAX_STDERR_BYTES))
+            try:
+                while sel.get_map():
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise subprocess.TimeoutExpired(command, timeout)
+                    for key, _ in sel.select(remaining):
+                        stream, limit = key.data
+                        chunk = os.read(key.fd, 65536 if stream == "err"
+                                        else min(65536, max(1, limit - len(out))))
+                        if not chunk:
+                            sel.unregister(key.fileobj)
+                            continue
+                        if stream == "out":
+                            out.extend(chunk)
+                            if len(out) > max_bytes:
+                                proc.kill()
+                                proc.wait(timeout=5)
+                                return subprocess.CompletedProcess(
+                                    command, 0, out.decode("utf-8", "surrogateescape"),
+                                    err.decode("utf-8", "surrogateescape"))
+                        elif len(err) < limit:
+                            err.extend(chunk[:limit - len(err)])
+                rc = proc.wait(timeout=max(0.0, deadline - time.monotonic()))
+            except BaseException:
+                proc.kill()
+                proc.wait(timeout=5)
+                raise
+    return subprocess.CompletedProcess(
+        command, rc, out.decode("utf-8", "surrogateescape"),
+        err.decode("utf-8", "surrogateescape"))
+
+
+def _gh(command: list[str], body: Any = None, timeout: float = 30,
+        max_bytes: int | None = None) -> subprocess.CompletedProcess[str]:
     """Run ``gh``. Bytes that are not UTF-8 stay in the text, and ``_read`` refuses them."""
+    if max_bytes is not None and body is None:
+        return _run_bounded(command, timeout=timeout, max_bytes=max_bytes)
     return subprocess.run(
         command, input=json.dumps(body) if body is not None else None, encoding="utf-8",
         errors="surrogateescape", capture_output=True, timeout=timeout, check=False)
@@ -117,11 +166,14 @@ class GitHub:
         self.apply = apply
 
     def request(self, path: str, method: str = "GET", body: Any = None,
-                jq: str | None = None, timeout: float | None = None) -> Any:
-        return self.call(f"repos/{self.policy.repository}/{path}", method, body, jq, timeout=timeout)
+                jq: str | None = None, timeout: float | None = None,
+                max_bytes: int | None = None) -> Any:
+        return self.call(f"repos/{self.policy.repository}/{path}", method, body, jq,
+                         timeout=timeout, max_bytes=max_bytes)
 
     def call(self, path: str, method: str = "GET", body: Any = None,
-             jq: str | None = None, timeout: float | None = None) -> Any:
+             jq: str | None = None, timeout: float | None = None,
+             max_bytes: int | None = None) -> Any:
         """One request to a path that is not inside the repository's own.
 
         With ``jq``, ``gh`` applies that filter before the answer is captured.
@@ -135,13 +187,18 @@ class GitHub:
             command += ["--include", "--jq", jq]
         started, endpoint = time.perf_counter(), template_path(path)
         try:
-            result = _gh(command, body) if timeout is None else _gh(command, body, timeout=timeout)
+            if timeout is None and max_bytes is None:
+                result = _gh(command, body)
+            else:
+                result = _gh(command, body, timeout=30 if timeout is None else timeout,
+                             max_bytes=max_bytes)
         except (OSError, subprocess.TimeoutExpired) as exc:
             status = "timeout" if isinstance(exc, subprocess.TimeoutExpired) else "error"
             record_call("forge", method, endpoint, status, (time.perf_counter() - started) * 1000.0)
             raise _failed("github_transport_unavailable", exc) from exc
         headers = HEADERS.match(result.stdout) if jq is not None else None
-        if result.returncode != 0 or _too_large(result.stdout):
+        limit = MAX_RESPONSE_BYTES if max_bytes is None else min(MAX_RESPONSE_BYTES, max_bytes)
+        if result.returncode != 0 or len(result.stdout.encode(errors="surrogateescape")) > limit:
             error = _failed("github_api_failed", result, headers)
             record_call("forge", method, endpoint, status_class(error.status), (time.perf_counter() - started) * 1000.0)
             raise error
@@ -211,7 +268,11 @@ class GitHub:
         for oid in blob_oids:
             if not mg.valid_sha(oid) or (remaining := deadline - time.monotonic()) <= 0:
                 return False
-            data = self.request(f"git/blobs/{oid}", timeout=min(30.0, remaining))
+            try:
+                data = self.request(f"git/blobs/{oid}", timeout=min(30.0, remaining),
+                                    max_bytes=MAX_SHARED_ORDINARY_BLOB_RESPONSE_BYTES)
+            except ApiError:
+                return False
             if (not isinstance(data, dict) or data.get("sha") != oid
                     or data.get("encoding") != "base64"):
                 return False
