@@ -26,6 +26,11 @@ runs:
           echo "::error::release_finalize_refused: files_invalid: \`files\` must be 'true' or 'false'"
           exit 1
         fi
+    - id: python
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+      with:
+        python-version: "3.14"
+        update-environment: false
     - if: inputs.files == 'true'
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
       with:
@@ -38,7 +43,8 @@ runs:
       env:
         RELEASE_ARTIFACTS: ${{ runner.temp }}/release-artifacts
         RELEASE_FILES: ${{ runner.temp }}/release-files
-      run: python3 -I "$GITHUB_ACTION_PATH/release_finalize.py" checksums
+        MERGE_GUARD_PYTHON: ${{ steps.python.outputs.python-path }}
+      run: '"$MERGE_GUARD_PYTHON" -I "$GITHUB_ACTION_PATH/release_finalize.py" checksums'
     - name: Attest the build provenance of the files
       if: inputs.files == 'true'
       uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
@@ -50,4 +56,5 @@ runs:
         GH_TOKEN: ${{ github.token }}
         RELEASE_FILES: ${{ inputs.files == 'true' && format('{0}/release-files', runner.temp) || '' }}
         PYPI_PROJECT: ${{ inputs.pypi-project }}
-      run: python3 -I "$GITHUB_ACTION_PATH/release_finalize.py" publish
+        MERGE_GUARD_PYTHON: ${{ steps.python.outputs.python-path }}
+      run: '"$MERGE_GUARD_PYTHON" -I "$GITHUB_ACTION_PATH/release_finalize.py" publish'

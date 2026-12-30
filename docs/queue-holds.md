@@ -68,6 +68,8 @@ the label and remove it again. An author hold alone does not withdraw a consent.
   `INSPECT_FAILED`. It gets no turn in this pass, and it loses the active place. A park and
   a consent stay as they are. If it has a new `major` or `premerge` label, it is parked all
   the same, with the head of the last consent or 40 zeros.
+- **A held pull request that reads as `merged` or `closed`** without a valid head and base gets
+  no park and no turn. A `major` or `premerge` label still withdraws a consent.
 - **A consent whose pull request does not show as Renovate** stays, but the pull request
   gets no turn in this pass.
 

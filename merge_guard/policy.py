@@ -274,13 +274,17 @@ def is_configured_reviewer(user: dict[str, Any], policy: Policy) -> bool:
         policy.reviewer_id, policy.reviewer_login, policy.reviewer_type)
 
 
+# Python 3.14 reads the hour 24 as the next day. It is refused on every version.
+_HOUR_24 = re.compile(r"[0-9]{4}-?(?:[0-9]{2}-?[0-9]{2}|W[0-9]{2}(?:-?[0-9])?).24", re.DOTALL)
+
+
 def _timestamp(value: Any, unusable: str) -> datetime:
     """An ISO 8601 instant with an explicit offset; a trailing ``Z`` is UTC.
 
     A timestamp without an offset cannot be ordered against the other side, so
     it counts as unusable rather than being guessed at.
     """
-    if not isinstance(value, str) or not value:
+    if not isinstance(value, str) or not value or _HOUR_24.match(value):
         raise Unusable(unusable)
     try:
         stamp = datetime.fromisoformat(value)

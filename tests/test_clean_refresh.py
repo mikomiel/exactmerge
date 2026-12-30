@@ -1327,3 +1327,207 @@ def test_clean_refresh_cache_hit_revalidates_mutable_state(tmp_path, monkeypatch
         base_changed_read=True, base_changed_at=BEFORE_SUBMIT, silence=silence,
     ) is None
     assert len(fake.proof_calls) == 1
+
+
+class _BehindFake(GitFake):
+    """The refreshed head is behind again: main moved on, and compare names the merge base."""
+
+    def __init__(self, *args, tip: str, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.tip = tip
+
+    def compare(self, base, head):
+        start = _git(self.repo, "merge-base", base, head)
+        return {**super().compare(base, head), "merge_base_commit": {"sha": start},
+                "status": "ahead" if start == base else "diverged"}
+
+    def branch_head(self, branch):
+        return self.tip
+
+
+def _behind_fake(data: dict[str, object], *, recorded: str = "tip",
+                 extra_commit: bool = False) -> _BehindFake:
+    repo = Path(data["repo"])
+    head = str(data["head"])
+    if extra_commit:
+        head = _commit(repo, {"README.md": "unreviewed\n"}, "more work")
+    _git(repo, "checkout", "main")
+    tip = _commit(repo, {"third.txt": "x\n"}, "main moves again")
+    fake = _build_fake(data, base_changed_at=BEFORE_SUBMIT, head=head,
+                       base=tip if recorded == "tip" else str(data["base"]))
+    fake.prs[0]["mergeable_state"] = "behind"
+    return _BehindFake(repo, fake.prs, fake.reviews_by, fake.edit_states,
+                       base_changed_at=BEFORE_SUBMIT, tip=tip)
+
+
+def _preview_reasons(fake: GitFake) -> tuple[int, dict[str, int]]:
+    result = engine.run_batch(fake, _policy())
+    return result["ready"], result["reasons"]
+
+
+# The forge names the base as it was at the last update of the pull request.
+@pytest.mark.parametrize("recorded", ["tip", "start"])
+def test_batch_counts_a_clean_refreshed_pull_request_that_is_behind_again(tmp_path, recorded):
+    data = _make_clean_refresh_repo(tmp_path)
+    fake = _behind_fake(data, recorded=recorded)
+
+    assert _preview_reasons(fake) == (1, {"batch_alone": 1})
+    # The proof runs against the base that the head contains, and only once there.
+    proof = (data["reviewed_base"], data["reviewed_head"], data["base"], data["head"])
+    assert fake.proof_calls.count(proof) == 1
+
+    # The merge still compares with the live tip.
+    decisions = engine.run_merge(fake, _policy(), apply=False)
+    assert decisions[0]["reason"] == "current_head_approval_required"
+
+
+def test_batch_keeps_a_behind_pull_request_whose_refresh_cannot_be_proven(tmp_path):
+    fake = _behind_fake(_make_clean_refresh_repo(tmp_path), extra_commit=True)
+
+    assert _preview_reasons(fake) == (0, {"current_head_approval_required": 1})
+
+
+@pytest.mark.parametrize("when", ["before", "during_proof", "after_proof"])
+@pytest.mark.parametrize("mutation", ["edited", "dismissed", "base_changed"])
+def test_batch_gives_no_proof_to_a_behind_pull_request_after_a_change(
+    tmp_path, monkeypatch, when, mutation
+):
+    fake = _behind_fake(_make_clean_refresh_repo(tmp_path))
+    head = fake.prs[0]["head"]["sha"]
+    changed = []
+
+    def mutate():
+        if changed:
+            return
+        changed.append(True)
+        if mutation == "edited":
+            fake.edit_states[1][1]["last_edited_at"] = AFTER_SUBMIT
+        elif mutation == "dismissed":
+            fake.reviews_by[1].append(_review(2, head, state="DISMISSED", maintainer=True))
+        else:
+            fake.base_change = AFTER_SUBMIT
+
+    if when == "before":
+        mutate()
+    else:
+        # The checks are read with the evidence, which follows the proof.
+        name = "prove_clean_refresh" if when == "during_proof" else "check_runs"
+        real = getattr(fake, name)
+
+        def mutate_first(*args):
+            mutate()
+            return real(*args)
+
+        monkeypatch.setattr(fake, name, mutate_first)
+
+    assert _preview_reasons(fake) == (0, {"current_head_approval_required": 1})
+    assert changed
+
+
+def test_batch_gives_a_behind_refreshed_pull_request_the_reason_after_a_base_update(
+    tmp_path, monkeypatch
+):
+    fake = _behind_fake(_make_clean_refresh_repo(tmp_path))
+    monkeypatch.setattr(fake, "missing_required", True)
+
+    assert _preview_reasons(fake) == (0, {"required_check_run_missing": 1})
+
+
+def test_batch_fails_when_the_start_of_a_behind_pull_request_cannot_be_read(
+    tmp_path, monkeypatch
+):
+    fake = _behind_fake(_make_clean_refresh_repo(tmp_path))
+
+    def unreadable(base, head):
+        raise ApiError("github_api_failed")
+
+    monkeypatch.setattr(fake, "compare", unreadable)
+
+    with pytest.raises(engine.MergeRunFailed, match="^github_api_failed$") as raised:
+        engine.run_batch(fake, _policy())
+    assert raised.value.decisions["reasons"] == {"github_api_failed": 1}
+
+
+def test_batch_does_not_compare_a_behind_pull_request_without_an_approval(tmp_path, monkeypatch):
+    fake = _behind_fake(_make_clean_refresh_repo(tmp_path))
+    fake.reviews_by[1] = []
+
+    def unreadable(base, head):
+        raise ApiError("github_api_failed")
+
+    monkeypatch.setattr(fake, "compare", unreadable)
+
+    assert _preview_reasons(fake) == (0, {"current_head_approval_required": 1})
+
+
+def test_batch_does_not_compare_a_behind_pull_request_after_the_proof_budget(tmp_path, monkeypatch):
+    fake = _behind_fake(_make_clean_refresh_repo(tmp_path))
+    monkeypatch.setattr(engine, "MAX_CLEAN_REFRESH_SECONDS", 0.0)
+
+    def unreadable(base, head):
+        raise ApiError("github_api_failed")
+
+    monkeypatch.setattr(fake, "compare", unreadable)
+
+    assert _preview_reasons(fake) == (0, {"current_head_approval_required": 1})
+    assert fake.proof_calls == []
+
+
+def test_a_cached_proof_of_a_behind_pull_request_counts_after_the_proof_budget(tmp_path):
+    fake = _behind_fake(_make_clean_refresh_repo(tmp_path))
+    pr = {**fake.prs[0], "reviews": fake.reviews(1), "maintainers": []}
+    silence = engine.Silence()
+    proof = engine._prove_stale_clean_refresh(fake, pr, _policy(), silence)
+    assert proof is not None
+
+    silence.proof_seconds = engine.MAX_CLEAN_REFRESH_SECONDS
+    assert engine._prove_stale_clean_refresh(fake, pr, _policy(), silence) == proof
+    assert len(fake.proof_calls) == 1
+
+
+def test_batch_proves_an_up_to_date_head_only_once(tmp_path):
+    data = _make_clean_refresh_repo(tmp_path)
+    head = _commit(Path(data["repo"]), {"README.md": "unreviewed\n"}, "more work")
+    fake = _build_fake(data, head=head)
+
+    assert _preview_reasons(fake) == (0, {"current_head_approval_required": 1})
+    assert len(fake.proof_calls) == 1
+
+
+def _review_run_on_a_behind_head(fake: _BehindFake, monkeypatch, *, publisher: str,
+                                 others: tuple[str, ...] = ()) -> None:
+    """A review run cannot prove a head that is behind the live tip; feed its status back."""
+    engine.run_review(fake, _policy(), apply=True, event_head=None)
+    _, state, description = fake.published[-1]
+    assert (state, description) == ("pending", "current_head_approval_required")
+    statuses = [{"id": 1, "context": "review", "state": state, "description": description,
+                 "creator": {"login": publisher, "type": "Bot"}}]
+    statuses += [{"id": 2, "context": name, "state": "failure"} for name in others]
+    monkeypatch.setattr(fake, "statuses", lambda sha: statuses)
+
+
+@pytest.mark.parametrize("recorded", ["tip", "start"])
+def test_batch_counts_a_behind_refreshed_pull_request_after_a_review_run(
+    tmp_path, monkeypatch, recorded
+):
+    fake = _behind_fake(_make_clean_refresh_repo(tmp_path), recorded=recorded)
+    _review_run_on_a_behind_head(fake, monkeypatch, publisher="github-actions[bot]")
+
+    assert _preview_reasons(fake) == (1, {"batch_alone": 1})
+    # The status still holds the merge back.
+    assert engine.run_merge(fake, _policy(), apply=False)[0]["eligible"] is False
+
+
+@pytest.mark.parametrize("publisher, others, files, expected", [
+    ("someone[bot]", (), "README.md", (0, {"untrusted_review_status": 1})),
+    ("github-actions[bot]", ("other",), "README.md", (0, {"additional_status_not_green": 1})),
+    ("github-actions[bot]", (), "src/app.py", (1, {"batch_sensitive": 1})),
+])
+def test_batch_keeps_every_other_reason_after_a_review_run(
+    tmp_path, monkeypatch, publisher, others, files, expected
+):
+    fake = _behind_fake(_make_clean_refresh_repo(tmp_path))
+    fake.files = [{"filename": files, "status": "modified"}]
+    _review_run_on_a_behind_head(fake, monkeypatch, publisher=publisher, others=others)
+
+    assert _preview_reasons(fake) == expected

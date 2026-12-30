@@ -107,7 +107,9 @@ def classify_review_attempt(
 
 
 def run_identity(inspected: Mapping[str, Any]) -> list[int | None]:
-    return [inspected.get("ci_run_id"), inspected.get("ci_run_attempt")]
+    """The run and its attempt. An attempt without a run names nothing."""
+    run = inspected.get("ci_run_id")
+    return [run, None if run is None else inspected.get("ci_run_attempt")]
 
 
 def review_identity(inspected: Mapping[str, Any]) -> list[Any]:

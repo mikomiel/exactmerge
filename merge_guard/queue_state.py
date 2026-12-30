@@ -123,6 +123,14 @@ def _run(value: Any) -> bool:
     return pair and (value[0] is not None or value[1] is None)
 
 
+_review_number, _claim = _or_none(_number), _or_none(_matches(DIGEST))
+
+
+def storable_evidence(run: list[Any], review: Any, claim: Any) -> bool:
+    """Whether the state accepts this run, delegated review and claim."""
+    return _run(run) and _review_number(review) and _claim(claim)
+
+
 _MEMBER = _object({"pr": _number, "head": _sha, "base": _sha, "claim": _matches(DIGEST),
                    "review": _matches(_REVIEW_ID)})
 
@@ -144,9 +152,9 @@ _ACTIVE = _object(
      "unmergeable": _array(_sha, _sha, _time), "retained": _array(_code, _number)})
 _PARKED = _object(
     {"reason": _one_of(PARK_REASONS), "head": _sha, "run": _run,
-     "review": _array(_or_none(_number), _or_none(_one_of(
+     "review": _array(_review_number, _or_none(_one_of(
          frozenset({"REQUEST_CHANGES", "human_changes_requested", "none"}))))},
-    {"base": _sha, "since": _time, "claim_sha": _or_none(_matches(DIGEST)), "code": _code})
+    {"base": _sha, "since": _time, "claim_sha": _claim, "code": _code})
 _ROW = _object(
     {"active": _or_none(_ACTIVE), "parked": _by_number(_PARKED)},
     {"published": _by_number(_array(_sha, lambda value: isinstance(value, str))),

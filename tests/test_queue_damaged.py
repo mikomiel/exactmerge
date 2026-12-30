@@ -18,6 +18,9 @@ UNUSABLE = {"ok": False, "code": "INSPECT_UNUSABLE"}
     GOOD, {**GOOD, "pr_state": "draft"}, {**GOOD, "label_history": ["x"]},
     *[{"ok": True, "pr_state": state} for state in ("merged", "closed")],
     *[{**GOOD, "pr_state": state, "head_sha": None, "base_sha": None} for state in ("merged", "closed")],
+    {**GOOD, "ci_run_id": 7, "ci_run_attempt": 2, "latest_delegated_review_id": 1, "claim_sha": "d" * 64},
+    {**GOOD, "ci_run_id": 7, "ci_run_attempt": None, "latest_delegated_review_id": None, "claim_sha": None},
+    {**GOOD, "ci_run_id": None, "ci_run_attempt": 1},
     {"ok": False, "code": "EXAMPLE", "ci_state": []}], ids=str)
 def test_a_good_answer_stays_as_it_is(answer):
     assert usable_read(answer) == answer
@@ -28,7 +31,13 @@ def test_a_good_answer_stays_as_it_is(answer):
     {"pr_state": "draft", "head_sha": None}, {"pr_state": None, "base_sha": None},
     *[{key: value} for key in ("pr_state", "blocking_reason", "ci_run_conclusion", "ci_reason", "ci_state", "claim_error")
       for value in ([], {})],
-    {"pr_state": "merged", "ci_state": []}], ids=str)
+    {"pr_state": "merged", "ci_state": []},
+    *[{"ci_run_id": value} for value in ("7", 0, True, 1.0, [7])],
+    {"ci_run_id": 7, "ci_run_attempt": "1"}, {"ci_run_id": 7, "ci_run_attempt": 0},
+    *[{"latest_delegated_review_id": value} for value in ("5", 0, True, [5])],
+    *[{"claim_sha": value} for value in ("", "d" * 63, "D" * 64, 7, ["d" * 64])],
+    *[{"pr_state": state, key: "x"} for state in ("merged", "closed")
+      for key in ("ci_run_id", "latest_delegated_review_id", "claim_sha")]], ids=str)
 def test_a_damaged_answer_is_a_failed_read(change):
     assert usable_read({**GOOD, **change}) == UNUSABLE
 
