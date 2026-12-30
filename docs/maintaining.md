@@ -41,6 +41,10 @@ request, and this repository's gate re-reads the subset in `.github/merge-guard.
 (`checks` and `dependency-review`) before its own merge. Both must agree with this
 table; a missing or skipped check is a refusal, not a pass.
 
+`checks` runs the tests on Python 3.14, and the `python 3.15` job runs them on 3.15.
+`python 3.15` is not a required context, but the gate of this repository refuses a head
+with a check run that is not green.
+
 GitHub also holds the workflows of a first-time contributor until the maintainer
 approves the run.
 

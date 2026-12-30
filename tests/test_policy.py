@@ -349,6 +349,15 @@ def test_a_timestamp_without_an_offset_is_refused():
                           "author", set(), make_policy(), HEAD_COMMITTED_AT)
 
 
+@pytest.mark.parametrize("value", [
+    "2026-11-11T24:00:00Z", "2026-11-11T24:00+01:00", "20261111T240000Z", "2026-W46-3T24:00:00Z",
+    "2026-11-11\n24:00:00Z"])
+def test_the_hour_24_is_refused_on_every_python(value):
+    with pytest.raises(mg.Unusable, match="invalid_review_submitted_at"):
+        mg.review_verdict([review("APPROVED", submitted_at=value)], HEAD,
+                          "author", set(), make_policy(), HEAD_COMMITTED_AT)
+
+
 def test_an_empty_comparison_commit_list_is_refused():
     empty = comparison(["README.md"])
     empty["commits"] = []

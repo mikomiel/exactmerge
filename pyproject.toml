@@ -8,9 +8,13 @@ name = "merge-guard"
 version = "0.23.0"
 description = "A pre-merge gate: an approval and a CI result must belong to the exact commit being merged."
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 
 [project.urls]
 Homepage = "https://github.com/mikomiel/merge-guard"
+
+[tool.ruff]
+# Not requires-python: a vendored copy must stay valid on Python 3.13.
+target-version = "py313"

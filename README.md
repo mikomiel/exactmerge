@@ -49,7 +49,7 @@ cd merge-guard
 python3 scripts/demo.py
 ```
 
-The demo runs the real gate on made-up GitHub answers. It needs Python 3.11 or newer, and
+The demo runs the real gate on made-up GitHub answers. It needs Python 3.14 or newer, and
 no account, network access or token after the clone.
 
 ## Do you need it?

@@ -30,7 +30,7 @@ _PIN = re.compile(r"""^\s*(?:-\s+)?uses:\s*["']?mikomiel/merge-guard@([^\s"'#]+)
 #: The one code that says that an answer was read and still proves nothing.
 NO_PIN = "setup_pin_not_found"
 #: The one form of a time of GitHub that is read here. Such times sort as text.
-_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-9]{2}:[0-9]{2}Z")
 #: One failed run is not enough: `review` exits 1 on purpose for a pull request that it cannot read.
 _FAILED_IN_A_ROW = 3
 

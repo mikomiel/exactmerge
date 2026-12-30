@@ -24,7 +24,8 @@ fix can go straight to a pull request.
 
 ## Set up
 
-You need Git and Python 3.12, the version that CI uses. CI runs on Linux only. These
+You need Git and Python 3.14, the oldest supported version. CI runs the tests on 3.14 and
+3.15, on Linux only. These
 steps are for Linux and macOS, but macOS is not tested in CI. Native Windows is
 untested; try WSL. Debian and Ubuntu can need the package `python3-venv`.
 
@@ -36,7 +37,7 @@ cd merge-guard
 git remote add upstream https://github.com/mikomiel/merge-guard
 git fetch upstream --tags
 git switch --no-track -c my-change upstream/main
-python3.12 -m venv .venv
+python3.14 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r requirements-dev.txt
 ```
