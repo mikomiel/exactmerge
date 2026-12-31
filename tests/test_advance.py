@@ -70,9 +70,9 @@ def test_disabled_priority_anti_storm_and_dry_run():
     assert engine.run_advance(idle, _pol(enabled=False), True) == [] and idle.calls == []
     prs = [_pr(1, _sha(1), files=("src/a.py",)), _pr(2, _sha(2)), _pr(3, _sha(3))]
     api = FakeForge(prs)
-    assert _rs(engine.run_advance(api, _pol(include_sensitive=True), True)) == {1: "advance_ordinary_first", 2: "advanced", 3: "advance_one_per_run"}
+    assert _rs(engine.run_advance(api, _pol(include_sensitive=True), True)) == {1: "advance_ordinary_first", 2: "advance_update_requested", 3: "advance_one_per_run"}
     assert api.updates == [(2, _sha(2))]
-    assert [(d["number"], d["eligible"], d["advanced"]) for d in engine.run_advance(
+    assert [(d["number"], d["eligible"], d["update_requested"]) for d in engine.run_advance(
         FakeForge(prs), _pol(include_sensitive=True), False)] == [(1, False, False), (2, True, False), (3, True, False)]
     live_ord = _pr(1, _sha(1), base=LIVE_TIP, state="blocked", runs=[_run(_sha(1), status="in_progress", conclusion=None)])
     assert _rs(engine.run_advance(FakeForge([live_ord, _pr(2, _sha(2))]), _pol(), True)) == {1: "advance_already_up_to_date", 2: "advance_ordinary_in_flight"}
@@ -80,11 +80,11 @@ def test_disabled_priority_anti_storm_and_dry_run():
     assert engine._advance_ci_state(ready_ord["_runs"], ready_ord["_statuses"], _sha(1), _pol()) == (None, False)
     assert _rs(engine.run_advance(FakeForge([ready_ord, _pr(2, _sha(2))]), _pol(), True)) == {1: "advance_already_up_to_date", 2: "advance_ordinary_ready"}
     failed_live = _pr(1, _sha(1), base=LIVE_TIP, state="blocked", runs=[_run(_sha(1), conclusion="failure")])
-    assert _rs(engine.run_advance(FakeForge([failed_live, _pr(2, _sha(2))]), _pol(), True)) == {1: "required_check_not_success", 2: "advanced"}
+    assert _rs(engine.run_advance(FakeForge([failed_live, _pr(2, _sha(2))]), _pol(), True)) == {1: "required_check_not_success", 2: "advance_update_requested"}
     live_sens, sens_b = _pr(1, _sha(1), base=LIVE_TIP, files=("src/a.py",), state="clean"), _pr(2, _sha(2), files=("src/b.py",))
     assert _rs(engine.run_advance(FakeForge([live_sens, sens_b]), _pol(include_sensitive=True), True))[2] == "advance_sensitive_ready"
     assert _rs(engine.run_advance(FakeForge([sens_b]), _pol(), True))[2] == "sensitive_paths"
-    assert _rs(engine.run_advance(FakeForge([sens_b]), _pol(include_sensitive=True), True))[2] == "advanced"
+    assert _rs(engine.run_advance(FakeForge([sens_b]), _pol(include_sensitive=True), True))[2] == "advance_update_requested"
 
 
 @pytest.mark.parametrize(("kw", "code"), [
@@ -104,17 +104,17 @@ def test_shared_head_behind_refresh_toctou_refusal_and_cli(tmp_path: Path, monke
     assert _rs(engine.run_advance(FakeForge([_pr(1, _sha(5)), _pr(2, _sha(5))]), _pol(), True)) == {1: "shared_head", 2: "shared_head"}
     body = f"<!-- github-review:{_sha(8)} -->\n<!-- github-review-base:{_sha(7)} -->\nReviewed-Head: {_sha(8)}"
     cr_pr = _pr(1, _sha(9), reviews=[_rev(_sha(8), body=body)])
-    assert _rs(engine.run_advance(FakeForge([cr_pr], refresh_ok=True), _pol(), True))[1] == "advanced"
-    assert _rs(engine.run_advance(FakeForge([cr_pr], refresh_ok=False), _pol(), True))[1] != "advanced"
+    assert _rs(engine.run_advance(FakeForge([cr_pr], refresh_ok=True), _pol(), True))[1] == "advance_update_requested"
+    assert _rs(engine.run_advance(FakeForge([cr_pr], refresh_ok=False), _pol(), True))[1] != "advance_update_requested"
     api, seen = FakeForge([_pr(1, _sha(1)), _pr(2, _sha(2))]), {}
     api.on_pull = lambda n, p: (seen.__setitem__(n, seen.get(n, 0) + 1) or ({**p, "head": {"sha": _sha(99), "repo": {"full_name": "o/r"}}} if n == 1 and seen[1] == 3 else p))
-    assert _rs(engine.run_advance(api, _pol(), True)) == {1: "refs_changed", 2: "advanced"}
+    assert _rs(engine.run_advance(api, _pol(), True)) == {1: "refs_changed", 2: "advance_update_requested"}
     api2, tc = FakeForge([_pr(1, _sha(1)), _pr(2, _sha(2))]), [0]
     api2.on_tip = lambda: (tc.__setitem__(0, tc[0] + 1) or (LIVE_TIP if tc[0] == 1 else _sha(88)))
     assert engine.run_advance(api2, _pol(), True)[0]["reason"] == "refs_changed" and api2.updates == []
     api3 = FakeForge([_pr(1, _sha(1)), _pr(2, _sha(2))])
     api3.on_update = lambda n, _s: (_ for _ in ()).throw(ApiError("advance_update_refused", 409)) if n == 1 else None
-    assert _rs(engine.run_advance(api3, _pol(), True)) == {1: "advance_update_refused", 2: "advanced"}
+    assert _rs(engine.run_advance(api3, _pol(), True)) == {1: "advance_update_refused", 2: "advance_update_requested"}
     api4 = FakeForge([_pr(1, _sha(1))])
     api4.on_update = lambda _n, _s: (_ for _ in ()).throw(ApiError("github_api_failed", 500))
     with pytest.raises(engine.MergeRunFailed, match="^github_api_failed$"):
@@ -134,7 +134,7 @@ def test_shared_head_behind_refresh_toctou_refusal_and_cli(tmp_path: Path, monke
     assert cli.main(["advance", "--apply", "--policy", str(cfg)]) == cli.EXIT_UNUSABLE and json.loads(capsys.readouterr().out)["error"] == "write_refused_outside_trusted_workflow"
 
 
-@pytest.mark.parametrize(("kind", "reason"), [("Bot", "advanced"), ("User", "current_head_approval_required")])
+@pytest.mark.parametrize(("kind", "reason"), [("Bot", "advance_update_requested"), ("User", "current_head_approval_required")])
 def test_an_outside_pull_request_is_not_advanced_on_an_old_approval(kind, reason):
     body = f"<!-- github-review:{_sha(8)} -->\n<!-- github-review-base:{_sha(7)} -->\nReviewed-Head: {_sha(8)}"
     pr = {**_pr(1, _sha(9), reviews=[_rev(_sha(8), body=body)]), "user": {"login": "author", "id": 1, "type": kind}}
@@ -152,7 +152,7 @@ def test_review_6561037694_regressions(monkeypatch: pytest.MonkeyPatch):
                   runs=[_run(_sha(1), status="in_progress", conclusion=None)],
                   statuses=[_st("failure", ctx="ext")])
     assert _rs(engine.run_advance(FakeForge([fail_st, _pr(2, _sha(2))]), _pol(), True)) == {
-        1: "required_check_not_success", 2: "advanced"}
+        1: "required_check_not_success", 2: "advance_update_requested"}
     # (b) transient ApiError in _prove_behind_clean_refresh accrues Silence.seconds and raises MergeRunFailed.
     body = f"<!-- github-review:{_sha(8)} -->\n<!-- github-review-base:{_sha(7)} -->\nReviewed-Head: {_sha(8)}"
     cr_pr = _pr(1, _sha(9), reviews=[_rev(_sha(8), body=body)])
@@ -217,7 +217,7 @@ def test_missing_run_grace_window_and_multi_run_brake(monkeypatch: pytest.Monkey
     assert behind_api.updates == []
     # Multi-run sequence: Run 1 advances #1; Run 2 immediately sees young missing run on #1 and holds #2.
     api = FakeForge([_pr(1, _sha(1)), _pr(2, _sha(2))])
-    assert _rs(engine.run_advance(api, _pol(), True)) == {1: "advanced", 2: "advance_one_per_run"}
+    assert _rs(engine.run_advance(api, _pol(), True)) == {1: "advance_update_requested", 2: "advance_one_per_run"}
     assert api.updates == [(1, _sha(1))]
     cr_body = f"<!-- github-review:{_sha(1)} -->\n<!-- github-review-base:{OLD_BASE} -->\nReviewed-Head: {_sha(1)}"
     api.prs[1] = _pr(1, _sha(11), base=LIVE_TIP, state="blocked", runs=[],
@@ -229,18 +229,18 @@ def test_missing_run_grace_window_and_multi_run_brake(monkeypatch: pytest.Monkey
     # After grace window expires (age == 600s), Run 3 stops holding and advances #2.
     clock[0] = now + timedelta(seconds=engine.ADVANCE_MISSING_RUN_GRACE_SECONDS - 10)
     assert _rs(engine.run_advance(api, _pol(), True)) == {
-        1: "required_check_run_missing", 2: "advanced"}
+        1: "required_check_run_missing", 2: "advance_update_requested"}
     assert api.updates == [(1, _sha(1)), (2, _sha(2))]
     # With allow_clean_refresh=False, an unreviewed updated head does not hold subsequent runs.
     no_cr = replace(_pol(), allow_clean_refresh=False)
     api2 = FakeForge([_pr(1, _sha(1)), _pr(2, _sha(2))])
-    assert _rs(engine.run_advance(api2, no_cr, True)) == {1: "advanced", 2: "advance_one_per_run"}
+    assert _rs(engine.run_advance(api2, no_cr, True)) == {1: "advance_update_requested", 2: "advance_one_per_run"}
     api2.prs[1] = _pr(1, _sha(12), base=LIVE_TIP, state="blocked", runs=[],
                       reviews=[_rev(_sha(1))])
     clock[0] = now
     api2.prs_by_head = {_sha(12): young}
     assert _rs(engine.run_advance(api2, no_cr, True)) == {
-        1: "current_head_approval_required", 2: "advanced"}
+        1: "current_head_approval_required", 2: "advance_update_requested"}
     assert api2.updates == [(1, _sha(1)), (2, _sha(2))]
 
 
@@ -291,7 +291,7 @@ def test_a_fork_does_not_hold_an_advance_run():
         return listing()
 
     api.pulls = pulls
-    assert _rs(engine.run_advance(api, _pol(), True))[1] == "advanced"
+    assert _rs(engine.run_advance(api, _pol(), True))[1] == "advance_update_requested"
     assert api.updates == [(1, _sha(1))]
 
 

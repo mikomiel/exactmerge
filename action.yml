@@ -16,9 +16,9 @@ outputs:
   merged:
     description: "'true' only when an applied merge run landed a pull request; otherwise 'false'."
     value: ${{ steps.envelope.outputs.merged }}
-  advanced:
-    description: "'true' only when an applied advance run requested a branch update; otherwise 'false'."
-    value: ${{ steps.envelope.outputs.advanced }}
+  update_requested:
+    description: "'true' only when GitHub accepted the branch update that an applied advance run requested; the branch can still be unchanged. Otherwise 'false'."
+    value: ${{ steps.envelope.outputs.update_requested }}
 runs:
   using: composite
   steps:

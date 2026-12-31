@@ -19,9 +19,9 @@ def test_action_inputs_are_pinned():
     assert action["inputs"]["mode"]["required"] is True
     assert action["inputs"]["policy"]["default"] == ".github/merge-guard.toml"
     # Outputs derived from the envelope: consumers may gate follow-ups on them.
-    assert set(action["outputs"]) == {"merged", "advanced"}
+    assert set(action["outputs"]) == {"merged", "update_requested"}
     assert action["outputs"]["merged"]["value"] == "${{ steps.envelope.outputs.merged }}"
-    assert action["outputs"]["advanced"]["value"] == "${{ steps.envelope.outputs.advanced }}"
+    assert action["outputs"]["update_requested"]["value"] == "${{ steps.envelope.outputs.update_requested }}"
     step = next(
         item for item in action["runs"]["steps"] if "scripts/merge_guard.py" in item.get("run", "")
     )
@@ -230,6 +230,7 @@ ADVANCE_DECISION_CODES = (
     "advance_ordinary_first",
     "advance_sensitive_ready",
     "advance_one_per_run",
+    "advance_update_requested",
 )
 
 

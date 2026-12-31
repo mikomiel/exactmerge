@@ -1264,7 +1264,7 @@ def _advance_ci_state(runs: Any, statuses: Any, head: str, policy: mg.Policy, *,
 
 
 def _adv(number: int, head: str, **extra: Any) -> dict[str, Any]:
-    return {"number": number, "head": head, "eligible": False, "advanced": False, **extra}
+    return {"number": number, "head": head, "eligible": False, "update_requested": False, **extra}
 
 
 def _listed_heads(api: Forge, policy: mg.Policy) -> dict[Any, str | None]:
@@ -1440,11 +1440,11 @@ def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, An
                 if str(exc) == "advance_update_refused":
                     continue
                 break
-            decision.update(eligible=True, advanced=True, reason="advanced")
+            decision.update(eligible=True, update_requested=True, reason="advance_update_requested")
             for later, *_ in pool[idx + 1:]:
                 later["reason"] = "advance_one_per_run"
             break
-    if errors and not any(item["advanced" if apply else "eligible"] for item in decisions):
+    if errors and not any(item["update_requested" if apply else "eligible"] for item in decisions):
         raise MergeRunFailed(errors[0], decisions) from errors[0]
     return decisions
 
