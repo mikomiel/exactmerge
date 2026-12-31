@@ -79,11 +79,13 @@ the pass. Damaged queue state does. A successful answer must have `published` as
 object. The wrapper does not check this, and an answer without it ends the pass. The
 rehearsal refuses such a recorded answer, so there it is only a failed call.
 
-- A refused or failed call changes nothing in the record.
+- A refused or failed call changes nothing else in the record.
+- From the first try of `queue=done`, the record holds that text, and a retry does not name
+  it to the adapter as published. A pull request that comes back then gets its text again.
 - A write is unproven when the answer has `None` or nothing for the pull request.
 - An unproven write of one pull request leaves no record, so the next pass writes it again.
 - An unproven `queue=done` or an unproven write over a held text keeps the record. The
-  next pass then knows that the old text can still show.
+  next pass then knows what to finish or to release.
 
 A caller that shows a hold again does not trust the recorded held pairs, because a
 release may be lost.
