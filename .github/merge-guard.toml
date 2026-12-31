@@ -44,11 +44,13 @@ human_approval_below = "write"
 # `release-please*`, `AGENTS.md`, `CLAUDE.md`, `LICENSE` and `SECURITY.md`
 # stay human-only. Note: closure modules under `merge_guard/*.py` are listed
 # here, though modifying one still fails the human-only `release-manifest.json`
-# check until manifest policy changes.
+# check until manifest policy changes. `docs/decisions/` is human-only too: a person
+# decides what the project does and does not do.
 ordinary = [
   "README.md",
   "CHANGELOG.md",
-  "docs/**",
+  "docs/*.md",
+  "docs/design/**",
   "merge_guard/batch.py",
   "merge_guard/cli.py",
   "merge_guard/doctor.py",
