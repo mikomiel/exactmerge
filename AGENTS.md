@@ -47,6 +47,8 @@ python -m pytest -q
 
 ## Working contract
 
+- Before a design change, read `docs/decisions/`. If the task conflicts with an
+  active entry, stop and ask the maintainer.
 - Branch from `main`. Use one branch, one author and one pull request for one
   change. For a behaviour change, open an issue first. A bug fix can go
   straight to a pull request.
