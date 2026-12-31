@@ -66,7 +66,8 @@ reviews it. The maintainer, or an agent session that works for the maintainer, r
 change.
 
 An allowlist in that file decides which paths may land through the gate: `README.md`,
-`CHANGELOG.md`, `docs/**`, the explicit ordinary `merge_guard/*.py` modules (excluding
+`CHANGELOG.md`, `docs/*.md` and `docs/design/**` (not `docs/decisions/`, where a person
+decides), the explicit ordinary `merge_guard/*.py` modules (excluding
 the self-gate core; note that closure modules still fail the human-only
 `release-manifest.json` check when modified until manifest policy changes), the
 explicit ordinary unit tests under `tests/`, `tests/forge_replay.py` and

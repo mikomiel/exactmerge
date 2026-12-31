@@ -60,7 +60,8 @@ python -m pytest -q
   not merge it. When the gate cannot merge, report the pull request and the
   tested head to the maintainer.
 - `.github/merge-guard.toml` owns the ordinary-path allowlist: `README.md`,
-  `CHANGELOG.md`, `docs/**`, the explicit ordinary `merge_guard/*.py` modules
+  `CHANGELOG.md`, `docs/*.md` and `docs/design/**` (not `docs/decisions/`, where
+  a person decides), the explicit ordinary `merge_guard/*.py` modules
   (excluding `merge_guard/__init__.py`, `policy.py`, `dispatch.py` and
   `git_proof.py`; note that closure modules under `merge_guard/*.py` still
   fail the human-only `release-manifest.json` check when modified until manifest

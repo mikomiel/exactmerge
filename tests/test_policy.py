@@ -513,6 +513,16 @@ def test_the_repository_policy_requires_the_reviewed_head():
     assert "mikomiel/merge-guard@56ca225021820e95b1fc5e9b0f957ad2793e3a63" in workflow
 
 
+def test_a_person_merges_a_change_to_the_decision_ledger():
+    root = Path(__file__).resolve().parents[1]
+    data = tomllib.loads((root / ".github/merge-guard.toml").read_text())
+    policy = mg.load_policy(data)
+    assert not mg.ordinary("docs/decisions/WHY-WE-DO-IT.md", policy)
+    assert not mg.ordinary("docs/decisions/WHY-WE-WONT-DO-IT.md", policy)
+    assert mg.ordinary("docs/cli.md", policy)
+    assert mg.ordinary("docs/design/batch.md", policy)
+
+
 def test_the_example_policy_loads():
     root = Path(__file__).resolve().parents[1]
     data = tomllib.loads((root / "examples/merge-guard.toml").read_text())
