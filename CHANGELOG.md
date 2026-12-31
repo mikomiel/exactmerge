@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.26.4](https://github.com/mikomiel/merge-guard/compare/v0.26.3...v0.26.4) (2026-12-31)
+
+
+### Bug Fixes
+
+* **identifiers:** require a boundary before estate-absolute-path ([#415](https://github.com/mikomiel/merge-guard/issues/415)) ([6ed1439](https://github.com/mikomiel/merge-guard/commit/6ed143907883dd66bd9a968c9d96a4529ac9c067))
+* **review:** accept the review-guard markers for a clean refresh ([#414](https://github.com/mikomiel/merge-guard/issues/414)) ([a9b66ec](https://github.com/mikomiel/merge-guard/commit/a9b66ece70f3d916defa32f4b71ba9610d1d1ea9))
+
 ## [0.26.3](https://github.com/mikomiel/merge-guard/compare/v0.26.2...v0.26.3) (2026-12-31)
 
 
