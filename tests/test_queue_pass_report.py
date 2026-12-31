@@ -366,37 +366,45 @@ def test_batch_waiting_matches_rehearsal_and_clears_after_batch(tmp_path, capsys
 
 
 @pytest.mark.parametrize("mode", ["hold", "release", "pass", "rehearsal"])
-def test_legacy_staging_published_record_dropped_silently(tmp_path, capsys, mode):
+def test_legacy_staging_published_record_gets_queue_done_once(tmp_path, capsys, mode):
     row = _batch_row(members=(1,))
-    row["published"] = {"1": [HEAD, QUEUE_HELD], "9": [HEAD, QUEUE_HELD]}
+    # Without a held record, only the last publish of the pass writes.
+    old = "queue=eligible reason=- owner=queue pos=3" if mode == "pass" else QUEUE_HELD
+    row["published"] = {"1": [HEAD, old], "9": [HEAD, old]}
     if mode == "release":
         row["held"] = "plan-1"
     state = {"version": 1, "cursor": 0, "repositories": {"one": row}}
     listing = {"ok": True, "pull_requests": [1, 2, 9], "head_refs": {"9": "mq/main/staging-1"}, "main_head_sha": BASE}
     store = _store(tmp_path, ["one"], state)
-    log = []
-    if mode == "hold":
-        assert _hold(_repo("one", log, listing=listing), store, 50)[0]["ok"] is True
-        sent_calls = [entry[2] for entry in log if entry[1] == "queue_status"]
-        after_pub = store.read()["repositories"]["one"]["published"]
-    elif mode in ("release", "pass"):
-        qp.run_pass([_repo("one", log, listing=listing, reads={9: WAITING})], store, now=lambda: 60, clock=lambda: 60, guard=lambda: None)
-        sent_calls = [entry[2] for entry in log if entry[1] == "queue_status"]
-        after_pub = store.read()["repositories"]["one"]["published"]
-    else:
-        (tmp_path / "listing").write_text(json.dumps(listing))
-        (tmp_path / "answers").write_text(json.dumps({"ok": True, "inspect": {"9": WAITING}}))
-        assert qr.main(["--state", str(store.path), "--repository", "one", "--from", "one",
-                        "--operator", "owner", "--executor", "bot", "--now", "60",
-                        "--listing", str(tmp_path / "listing"), "--answers", str(tmp_path / "answers")]) == 0
-        out = json.loads(capsys.readouterr().out)
-        sent_calls = [{int(k): tuple(v) for k, v in op["descriptions"].items()}
-                      for op in out["operations"] if op["operation"] == "queue_status"]
-        after_pub = out["after"]["published"]
-    assert sent_calls and all(9 not in sent for sent in sent_calls)
-    assert "9" not in after_pub
-    if mode == "hold":
-        assert sent_calls == [{1: (QUEUE_HELD, None), 2: (QUEUE_HELD, None)}]
-    else:
-        assert all(sent == {1: ("queue=eligible reason=batch_waiting owner=queue pos=1", None),
-                            2: ("queue=eligible reason=- owner=queue pos=2", None)} for sent in sent_calls)
+    (tmp_path / "listing").write_text(json.dumps(listing))
+    (tmp_path / "answers").write_text(json.dumps({"ok": True, "inspect": {"9": WAITING}}))
+
+    def run(t):
+        """The descriptions that one run sends, and the published record after it."""
+        if mode == "rehearsal":
+            assert qr.main(["--state", str(store.path), "--repository", "one", "--from", "one",
+                            "--operator", "owner", "--executor", "bot", "--now", str(t),
+                            "--listing", str(tmp_path / "listing"), "--answers", str(tmp_path / "answers")]) == 0
+            after = json.loads(capsys.readouterr().out)
+            _store(tmp_path, ["one"], {**state, "repositories": {"one": after["after"]}})
+            return ([{int(k): tuple(v) for k, v in op["descriptions"].items()}
+                     for op in after["operations"] if op["operation"] == "queue_status"], after["after"]["published"])
+        log = []
+        repo = _repo("one", log, listing=listing, reads={9: WAITING})
+        if mode == "hold":
+            # A new hold id, so that the second run publishes again.
+            assert _hold(repo, store, t, hold_id=f"plan-{t}")[0]["ok"] is True
+        else:
+            qp.run_pass([repo], store, now=lambda: t, clock=lambda: t, guard=lambda: None)
+        return ([entry[2] for entry in log if entry[1] == "queue_status"],
+                store.read()["repositories"]["one"]["published"])
+
+    first, after_first = run(60)
+    second, after_second = run(70)
+    assert [sent[9] for sent in first + second if 9 in sent] == [("queue=done reason=- owner=- pos=-", HEAD)]
+    assert 9 in first[0] and second
+    assert "9" not in after_first and "9" not in after_second
+    expected = ({1: (QUEUE_HELD, None), 2: (QUEUE_HELD, None)} if mode == "hold" else
+                {1: ("queue=eligible reason=batch_waiting owner=queue pos=1", None),
+                 2: ("queue=eligible reason=- owner=queue pos=2", None)})
+    assert all({pr: pair for pr, pair in sent.items() if pr != 9} == expected for sent in first + second)
