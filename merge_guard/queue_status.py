@@ -89,13 +89,19 @@ def publish(turn: RepositoryTurn, row: dict[str, Any], described: dict[int, tupl
     preserved = {key: pair for key, pair in before.items() if key in retained and int(key) not in described}
     finished = [int(key) for key in before if int(key) not in described and key not in retained]
     # The last text goes to the recorded head: a reused branch can have a newer one.
-    described = {**described, **{pr: (QUEUE_DONE, before[str(pr)][0]) for pr in finished}}
+    last = {pr: (QUEUE_DONE, before[str(pr)][0]) for pr in finished}
+    described = {**described, **last}
     if not described:
         row["published"] = preserved
         return True
     # After a lost release the record cannot prove that a held text is still shown.
     held = {pr for pr, (text, _) in described.items() if reassert_held and is_held_status(text)}
-    known = {key: pair for key, pair in before.items() if int(key) not in held}
+    known = {key: pair for key, pair in before.items()
+             if int(key) not in held and not (int(key) in last and pair[1] == QUEUE_DONE)}
+    if last:
+        # The write can land without a proof, so any text after a return must differ from the record.
+        before = {**before, **{str(pr): [head, text] for pr, (text, head) in last.items()}}
+        row["published"] = before
     result: dict[str, Any]
     try:
         result = turn.gate.queue_status(turn.name, described, known)
@@ -113,7 +119,7 @@ def publish(turn: RepositoryTurn, row: dict[str, Any], described: dict[int, tupl
                                  if pair is not None and int(pr) not in finished}}
     for pr in failed:
         previous = before.get(pr)
-        # The old text may still show, so the next pass must know what to finish or to release.
+        # The next pass must know what to finish or to release.
         if previous is not None and (int(pr) in finished or is_held_status(previous[1])):
             published[pr] = previous
     if failed:

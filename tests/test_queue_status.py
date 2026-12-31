@@ -118,7 +118,7 @@ PARTIAL = {"ok": True, "published": {"2": [B, "new"], "9": [B, "new"]}}
      {"1": [B, qs.QUEUE_HELD]}),
     ({"1": HELD}, NEW, {"reassert_held": True}, None, True, {"1": HELD}, {"1": [B, "new"]}),
     ({"1": OLD}, NEW, {}, UNPROVEN, False, {"1": OLD}, {}),
-    ({"1": HELD, "2": HELD}, NEW, {}, UNPROVEN, False, {"1": HELD, "2": HELD}, {"1": HELD, "2": HELD}),
+    ({"1": HELD, "2": HELD}, NEW, {}, UNPROVEN, False, {"1": HELD, "2": HELD}, {"1": HELD, "2": DONE}),
     ({"1": OLD}, NEW, {}, {"ok": False, "code": "EXAMPLE"}, False, {"1": OLD}, {"1": OLD}),
     ({"1": OLD}, NEW, {}, OperationRefused("EXAMPLE"), False, {"1": OLD}, {"1": OLD}),
     ({"1": OLD}, NEW, {}, OperationRefused("EXAMPLE", claim_error=["x"]), False, {"1": OLD}, {"1": OLD}),
@@ -146,8 +146,17 @@ def test_a_departed_pull_request_gets_done_on_its_recorded_head():
 @pytest.mark.parametrize("before", [OLD, HELD])
 def test_a_failed_last_text_is_written_again(before):
     row = {"published": {"2": before}}
-    for answer, ok, after in ((UNPROVEN, False, {"2": before}), (None, True, {})):
-        assert publish(row, {}, answer) == (ok, [({2: (qs.QUEUE_DONE, A)}, {"2": before})], after)
+    for answer, ok, known, after in ((UNPROVEN, False, {"2": before}, {"2": DONE}), (None, True, {}, {})):
+        assert publish(row, {}, answer) == (ok, [({2: (qs.QUEUE_DONE, A)}, known)], after)
+
+
+@pytest.mark.parametrize("answer", [UNPROVEN, {"ok": False, "code": "EXAMPLE"}, OSError("lost")])
+def test_a_return_after_an_unproven_last_text_differs_from_the_record(answer):
+    row = {"published": {"2": OLD}}
+    publish(row, {}, answer)
+    # An adapter may skip a text that is equal to the known one. The old text must not be that.
+    _, ((_, known),), after = publish(row, {2: (OLD[1], OLD[0])})
+    assert known == {"2": DONE} and after == {"2": OLD}
 
 
 @pytest.mark.parametrize(("row", "options", "after"), [
