@@ -196,6 +196,11 @@ def test_the_one_with_the_turn_that_is_left_out_goes_first_in_the_next_batch(row
     assert (kept.batch, kept.row["serial_due"]) == ([2, 3], 4)  # an older debt stays
 
 
+def test_the_owed_one_goes_before_a_full_group_of_high_ones():
+    seen = turn_of(numbers=range(1, 18), high=range(1, 17), row={"serial_due": 17})  # more highs than one scan reads
+    assert (seen.decision["ready"], seen.asked) == ([17, *range(1, 16)], [[17, *range(1, 8)]])
+
+
 @pytest.mark.parametrize(("answers", "options", "asked", "active"), [
     # No batch can open without the refused head, or it has the owed turn: it goes alone.
     ([refused("EXAMPLE", 1)], {"numbers": (1, 2)}, 1, 1),

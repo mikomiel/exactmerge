@@ -12,6 +12,7 @@ from merge_guard import queue_pass as qp
 from merge_guard import queue_rehearsal as qr
 from merge_guard.operations import _OPERATIONS
 from merge_guard.queue_evidence import EvidenceRules
+from merge_guard.queue_guard import PassYield
 from merge_guard.queue_order import QueueRules
 from merge_guard.queue_state import QueueStore, executor_lock
 from merge_guard.queue_status import QUEUE_HELD
@@ -143,6 +144,15 @@ def test_release_held_texts_retains_lost_write(tmp_path, text, marker):
     after = store.read()["repositories"]["one"]
     assert len(seen) == 2  # the early release, then the final publish
     assert "held" not in seen[0] and "held" not in after and after["published"]["2"] == [HEAD, text]
+
+
+@pytest.mark.parametrize(("free", "held"), [(3, True), (4, False)], ids=["before the pop", "before the publish"])
+def test_a_hold_at_the_release_of_held_texts_publishes_nothing(tmp_path, free, held):
+    state = {"version": 1, "cursor": 0, "repositories": {"one": {"active": None, "parked": {}, "held": "plan-1"}}}
+    store, log, answers = _store(tmp_path, ["one"], state), [], iter([None] * free + [("DEPLOY_WAITING", "plan")])
+    with pytest.raises(PassYield):
+        qp.run_pass([_repo("one", log)], store, now=lambda: 50, clock=lambda: 50, guard=lambda: next(answers, None))
+    assert ("held" in store.read()["repositories"]["one"]) is held and [e[1] for e in log] == ["candidates"]
 
 
 def test_cli_pass_file_wires_waiting_reasons_and_hold_id(tmp_path, capsys):

@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import ANY
 
 import pytest
+from queue_benchmark import REFUSED, Forge, Workload
 
 from merge_guard import queue_pass as qp
 from merge_guard import queue_rehearsal as qr
@@ -246,3 +247,41 @@ def test_a_held_one_without_commits_that_left_the_queue_does_not_end_the_pass(tm
                            store, now=_clock, clock=_clock)
     assert one["results"] == [] and [item["outcome"] for item in two["results"]] == ["merged"]
     assert store.read()["repositories"]["one"]["parked"] == {}
+
+
+@pytest.mark.parametrize("why", ["suspect", "owed"])
+def test_one_that_must_land_alone_lands_while_more_arrive(tmp_path, why):
+    """Three arrive at each pass. A batch that passes number 1 moves main, and its run is stale again."""
+    refreshed = []
+
+    class Alone(Forge):
+        def candidates(self, name):
+            listed, high = super().candidates(name), {"queue/high": {"actor": "operator", "added": True}}
+            labels = {str(number): ["queue/high"] if why == "owed" and number == 1 else [] for number in listed["pull_requests"]}
+            return listed | {"labels": labels, "queue_label_events": {"1": high}}
+
+        def refresh(self, name, number, head, base):
+            refreshed.append(number)
+            return super().refresh(name, number, head, base)
+
+        def batch_open(self, name, numbers, base):
+            if why == "owed" and 1 in numbers:
+                return {**REFUSED, "code": "BATCH_MEMBER_ISOLATED", "member_pr": 1}
+            opened = super().batch_open(name, numbers, base)
+            if opened["ok"]:
+                self.pulls[opened["pr"]].run.end = self.now  # a batch is green at once; number 1 waits two passes
+            return opened
+
+    arrivals = (0, 0, *(300 * turn for turn in range(20) for _ in range(3)))
+    reviews = (0, 10**6 if why == "owed" else 0, *[0] * 60)  # the debt names number 2, which never gets ready
+    forge = Alone(Workload("alone", 300, arrivals, reviews, (600, *[0] * 61), (600,)))
+    row = {"active": None, "parked": {}, **({"serial_due": 2} if why == "owed" else {"pending_splits": [[1]]})}
+    store = _store(tmp_path, ["one"], {"version": 1, "cursor": 0, "repositories": {"one": row}})
+    repo = qp.PassRepository("one", forge, QueueRules("operator"), TurnRules(EvidenceRules(True), batching="coalesce"), sleep=lambda _: None)
+    for turn in range(20):
+        forge.advance(300 * turn)
+        qp.run_pass([repo], store, now=lambda: forge.now, clock=lambda: forge.now)
+        if forge.pulls[1].merged is not None:
+            break
+    assert forge.pulls[1].merged is not None and refreshed.count(1) <= 2, refreshed
+    assert sum(pull.merged is not None for pull in forge.pulls.values()) > 1  # main moved under it
