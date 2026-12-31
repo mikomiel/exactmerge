@@ -65,8 +65,11 @@ def _end(turn: RepositoryTurn, pr: int, reason: str) -> bool:
     return turn.record({"pr": pr, "outcome": "retained", "reason": reason})
 
 
-def _halt(turn: RepositoryTurn, pr: int, code: str, **named: int) -> bool:
-    """``_end`` with a problem, for the log and the summary."""
+def _halt(turn: RepositoryTurn, pr: int, code: str, answer: Mapping[str, Any] | None = None,
+          **named: int) -> bool:
+    """``_end`` with a problem, for the log and the summary. ``answer`` is the refusal, when there is one."""
+    if type(status := (answer or {}).get("http_status")) is int:
+        named["http_status"] = status
     turn.batch_halted = code
     stop = _end(turn, pr, code)
     if not (retryable := code in _RETRYABLE):
@@ -91,7 +94,7 @@ def _abort(turn: RepositoryTurn, row: dict[str, Any], save: Callable[[], None], 
         code = str(answer.get("code") or "BATCH_ABORT_FAILED")
         unproven = code == "BATCH_OWNERSHIP_UNPROVEN"
         if not (unproven and reason == "closed"):
-            return _halt(turn, batch["pr"], "BATCH_ORPHAN_UNTRUSTED" if unproven else code)
+            return _halt(turn, batch["pr"], "BATCH_ORPHAN_UNTRUSTED" if unproven else code, answer)
         left["code"] = code  # closed, and another writer moved the branch: it is not ours to delete
     # A branch that stays is a warning: no later pass removes it.
     _log(turn, "batch_aborted", logging.WARNING if left else logging.INFO,
@@ -155,12 +158,12 @@ def _merge(turn: RepositoryTurn, row: dict[str, Any], numbers: list[int], save: 
         return False
     code = str(answer.get("code") or "BATCH_MERGE_FAILED")
     if recover or code in _KEEP or _stops(turn, code):
-        return _halt(turn, batch["pr"], code)
+        return _halt(turn, batch["pr"], code, answer)
     if code in _REBUILD:
         return _abort(turn, row, save, f"rebuild:{code}")
     if _refused_too_long(turn, batch, save):
         return _abort(turn, row, save, f"merge_refused:{code}")
-    return _halt(turn, batch["pr"], code)
+    return _halt(turn, batch["pr"], code, answer)
 
 
 def _note_run(turn: RepositoryTurn, batch: dict[str, Any], inspected: Mapping[str, Any],
@@ -239,7 +242,7 @@ def _failed(turn: RepositoryTurn, row: dict[str, Any], save: Callable[[], None])
     if code in _NO_RERUN:
         return _split(turn, row, save)
     if _stops(turn, code) or not _refused_too_long(turn, batch, save):
-        return _halt(turn, batch["pr"], code)
+        return _halt(turn, batch["pr"], code, answer)
     return _split(turn, row, save, refused=code)
 
 
@@ -255,7 +258,7 @@ def _follow(turn: RepositoryTurn, row: dict[str, Any], numbers: list[int], open_
         if (pr in open_prs and not _stops(turn, code) and not code.startswith("CANDIDATE_ERROR:")
                 and _waited_too_long(turn, batch)):
             return _split(turn, row, save, stalled=True)
-        return _halt(turn, pr, code)
+        return _halt(turn, pr, code, inspected)
     state, same_head = inspected.get("pr_state"), inspected.get("head_sha") == batch["head"]
     if state == "merged":  # it landed, so an abort is never right
         return (_merge(turn, row, numbers, save, recover=True) if same_head

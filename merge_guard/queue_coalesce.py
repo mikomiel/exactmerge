@@ -587,7 +587,7 @@ def _open(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, number
         named = {key: bad} if type(bad := answer.get(key)) is int else {}
         if code in _NOBODY or code in turn.rules.stop_codes:
             decision["reason"] = code
-            stop = _halt(turn, first, code, **named)
+            stop = _halt(turn, first, code, answer, **named)
             if code in _SHARED_FAULTS:  # a fault that stays must be seen
                 turn.summary["error"] = code
             return stop
@@ -596,7 +596,7 @@ def _open(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, number
             break
         if not named or bad not in group:
             decision["reason"] = code
-            _halt(turn, first, code, **named)
+            _halt(turn, first, code, answer, **named)
             turn.ended = False  # a later pass can meet the same refusal, so the election goes on
             if not passing:
                 _give_turn(turn, numbers, first)

@@ -156,6 +156,22 @@ def test_a_fault_of_everybody_removes_nobody_and_ends_the_turn(code, raises):
     assert seen.error == (None if code == "EXPECTED_REFS_CHANGED" else code)
 
 
+@pytest.mark.parametrize(("answer", "retryable", "more"), [
+    (refused("FORGE_UNAVAILABLE"), True, {}),
+    (refused("EXAMPLE"), False, {}),
+    (refused("EXPECTED_REFS_CHANGED", 2), True, {"member_pr": 2}),
+    ({**refused("FORGE_UNAVAILABLE"), "http_status": 500}, True, {"http_status": 500}),
+    ({**refused("EXAMPLE"), "http_status": 409}, False, {"http_status": 409}),
+    ({**refused("EXAMPLE"), "http_status": True}, False, {}),
+    ({**refused("EXAMPLE"), "http_status": "409"}, False, {}),
+], ids=str)
+def test_the_whole_halt_event(caplog, answer, retryable, more):
+    turn_of(answer)
+    [record] = [item for item in caplog.records if "batch_halted" in item.getMessage()]
+    assert (record.levelname, json.loads(record.getMessage().split("batch_event ")[1])) == ("WARNING", {
+        "event": "batch_halted", "repository": "example", "pr": 1, "code": answer["code"], "retryable": retryable, **more})
+
+
 @pytest.mark.parametrize("answer", [refused("PR_MERGE_FAILED", 2), refused("PR_REVIEW_NOT_APPROVED", 2),
                                     refused("BATCH_MERGE_CONFLICT", 2, "conflicting_pr"), refused("EXAMPLE", 2)])
 def test_only_the_named_member_leaves_the_group(caplog, answer):

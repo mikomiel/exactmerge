@@ -104,6 +104,15 @@ def test_when_a_refused_merge_asks_for_an_abort(code, read, age, raises):
     assert seen.stopped is (code in STOP_CODES or code == "EXAMPLE_STOP") is seen.turn.summary["authority_integrity_failed"]
 
 
+@pytest.mark.parametrize(("site", "code"), [("read", "EXAMPLE_STOP"), ("merge", "BATCH_HELD"), ("merge", "EXAMPLE"), ("abort", "EXAMPLE")])
+def test_the_halt_event_has_the_status_of_each_refusal(caplog, site, code):
+    answer = {"ok": False, "code": code, "http_status": 409}
+    read = {"read": answer, "merge": GREEN, "abort": {**GREEN, "pr_state": "closed"}}[site]
+    turn_of(refused_since(None), read, answer if site == "merge" else None, answer if site == "abort" else None)
+    assert events(caplog) == [{"event": "batch_halted", "repository": "example", "pr": 9, "code": code,
+                               "retryable": code == "BATCH_HELD", "http_status": 409}]
+
+
 @pytest.mark.parametrize("read", [GREEN, MERGED], ids=["open", "recovery"])
 @pytest.mark.parametrize("answer", [OSError("lost"), QueueStateError("X"), {"ok": 1}, {"ok": False}, {"ok": None, "code": "EXAMPLE"}, "no"], ids=str)
 def test_an_unknown_merge_ends_the_pass_with_the_record(read, answer):

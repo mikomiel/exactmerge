@@ -462,7 +462,8 @@ the record stays.
 ## Results and log
 
 A code that a later pass cannot end alone is also in `error` of the summary, and so is a fault of the forge,
-git or the lock at the [open](#the-open). The log has `batch_halted` with the code, `batch_ci_run` with a new
+git or the lock at the [open](#the-open). The log has `batch_halted` with the code (and with
+`http_status`, when the refused write or read of the staging pull request has one), `batch_ci_run` with a new
 run, `serial_due_dropped` with the reason (also `changes_requested`), and `batch_aborted` with the reason
 `closed`, `main_moved`, `base_mismatch`, `rebuild:CODE`, `merge_refused:CODE`, `red_ci`, `ci_stalled` or
 `rerun_refused:CODE`. `batch_opened` has the members, and in `passed` the active one that it passed. `batch_fallback` says why the election got the turn: `disabled`, `head_pr_rejected` when the one
