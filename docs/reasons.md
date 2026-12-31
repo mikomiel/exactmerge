@@ -11,7 +11,7 @@ The `AUTOMERGE_` codes of the queue state are in [queue-state.md](queue-state.md
 | Place | What you see |
 | --- | --- |
 | Status | The description of the `review` status, and `result.heads` of a `status` or `review` run |
-| Decision | `reason` of a pull request in the output of a `merge` or `batch` run, and each blocker of `explain`, which gives in `state` the word after `pull_not_ready: ` or after the code of a check. A review verdict other than success is also the reason there |
+| Decision | `reason` of a pull request in the output of a `merge`, `batch` or `advance` run, and each blocker of `explain`, which gives in `state` the word after `pull_not_ready: ` or after the code of a check. A review verdict other than success is also the reason there |
 | Refusal | `merge_guard_refused: <code>` on stderr, and `error` in the JSON output. Exit 1 is a failed operation, exit 2 is an unusable input |
 
 A refusal of a failed request has a second line, `merge_guard_detail:`, with the
@@ -36,8 +36,8 @@ Ordinary `approved_at_head` is not in this table.
 | `approval_before_base_change` | Status `pending` | The base branch of the pull request changed after the approval, so the approval was for another diff | Review the diff against the new base, then submit a new approval. See [what an approval proves](trusted-relay.md#what-an-approval-proves) |
 | `pull_request_is_draft` | Status `pending` | The pull request is a draft | Mark it ready for review |
 | `reviewed_head_missing`, `reviewed_head_malformed`, `reviewed_head_mismatch`, `reviewed_head_edited` | Status `pending` | `require_reviewed_head` is on, and the approval at this head does not attest it | Submit a new approval that ends with `Reviewed-Head: <head SHA>`. See [troubleshooting](troubleshooting.md#the-gate-says-pending-with-a-reviewed_head_-reason) |
-| `outside_agent_approval_required` | Status `pending` | `human_approval_below` is on, the author is outside, and no approval of the configured reviewer counts for this head | Get the approval of the configured reviewer for this head. Then a person approves again. See [outside authors](cli.md#outside-authors) |
-| `outside_human_approval_required` | Status `pending` | `human_approval_below` is on, the author is outside, and no person with that permission approved this head after the configured reviewer | A maintainer reviews this head, then approves it with `gh pr review N --approve --body "Reviewed-Head: <sha>"`. See [outside authors](cli.md#outside-authors) |
+| `outside_agent_approval_required` | Status `pending`, Decision | `human_approval_below` is on, the author is outside, and no approval of the configured reviewer counts for this head | Get the approval of the configured reviewer for this head. Then a person approves again. See [outside authors](cli.md#outside-authors) |
+| `outside_human_approval_required` | Status `pending`, Decision | `human_approval_below` is on, the author is outside, and no person with that permission approved this head after the configured reviewer | A maintainer reviews this head, then approves it with `gh pr review N --approve --body "Reviewed-Head: <sha>"`. See [outside authors](cli.md#outside-authors) |
 | `required_check_missing: <name>` | Status `pending` | The head is approved, but the required check has no run from GitHub Actions | Check that the name is the job name. Then close and reopen the pull request. See [troubleshooting](troubleshooting.md#the-pull-request-is-blocked-and-a-required-check-never-ran) |
 | `required_check_unknown: <code>` | Status `pending` | The check runs of this head could not be read | Look up the code after the colon, then run the workflow again |
 | `review_snapshot_refs_changed` | Status `pending` | The head, base or state of a pull request changed during the run | None. The next run decides |
