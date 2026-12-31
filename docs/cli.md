@@ -761,9 +761,8 @@ reports for it, so one based on maintain counts as write.
 **Limits.** The rule proves that an account with the permission approved, not that a person
 used it. It looks at the author of the pull request, not at who wrote each commit. A level
 above `"write"` is a team process, not a security boundary: a user with write can change the
-branch of another author. A merge run judges the approval of the person once, at its start,
-and does not see when that approval is dismissed or edited later in the run. To stop a merge
-at that moment, request changes.
+branch of another author. `merge` and `advance` read the approvals and the permissions again
+before they write. A change after that last read is not seen.
 
 | Code | Where | Meaning |
 | --- | --- | --- |
