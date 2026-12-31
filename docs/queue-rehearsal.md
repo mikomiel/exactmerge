@@ -243,7 +243,8 @@ Single-repository output is unchanged. No merge mode uses `run_pass` yet; `hold_
 `coalesce`. It runs `run_pass` with a synthetic forge and a virtual clock until each pull request that is not bad is
 merged. It prints one JSON object for each workload and preset, the same in each run. `W1` is a steady stream and `W2`
 has bursts. `W3` is `W2` with a bad pull request in every other burst. `W4` is `W3` with 3 of its pull requests at
-high priority.
+high priority. In `W5`, which is `W2`, the clock of the queue goes back once by 600 s, and once 360 s pass between two
+passes.
 
 | Key | Meaning |
 | --- | --- |
