@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from contextlib import nullcontext
 from copy import deepcopy
 from types import SimpleNamespace
 
@@ -14,6 +15,7 @@ from merge_guard import queue_select as qs
 from merge_guard import queue_turns as qt
 from merge_guard.operations import _OPERATIONS, CheckedOperations
 from merge_guard.queue_evidence import EvidenceRules
+from merge_guard.queue_guard import PassYield
 from merge_guard.queue_order import (
     PRIORITY_HIGH,
     PRIORITY_NORMAL,
@@ -82,6 +84,25 @@ def test_kept_pr_terminal_state_clears_active_and_mark(state):
     assert row["active"] is None and nums == [] and turn.queued == [] and ("mark", 1, False) in calls
     assert (row.get("clear_candidates") == [1]) if state == "draft" else ("clear_candidates" not in row)
     assert (turn.base_head is None) is (state == "merged")
+
+
+@pytest.mark.parametrize("cut", ["stop", "yield"])
+def test_a_closed_kept_pr_is_released_before_the_pass_is_cut(cut):
+    class Reads(dict):
+        def get(self, pr, default=None):
+            return self[pr].pop(0)
+
+    reads = Reads({1: [WAIT, {**WAIT, "pr_state": "closed"}], 2: [{"ok": False, "code": "TEMP"}], 3: [{"ok": False, "code": "INTERNAL_ERROR"} if cut == "stop" else READY]})
+
+    class Held(dict):
+        def get(self, pr, default=None):
+            raise PassYield("EXAMPLE_WAITING", "")
+
+    turn, row, facts, nums, calls, _, save = setup((2, 1, 3), reads, labels={2: ["queue/high"]}, events={2: {"queue/high": HIGH_ADD}},
+                                                   clears=Held({1: None}) if cut == "yield" else None)
+    with pytest.raises(PassYield) if cut == "yield" else nullcontext():
+        qt.run_turns(turn, row, facts, nums, frozenset(nums), save)
+    assert calls[:3] == [("inspect", 1), ("inspect", 2), ("inspect", 1)] and row["active"] is None
 
 
 @pytest.mark.parametrize(("extra", "reason"), [
@@ -188,6 +209,9 @@ def test_active_row_preemption_trigger_and_guards():
         (WAIT, {"labels": {1: ["recovery"], 2: ["queue/high"]}, "events": {1: {"recovery": HIGH_ADD}, 2: {"queue/high": HIGH_ADD}},
                 "batching": "coalesce", "base_red": True, "recovery_label": "recovery"}),
         (WAIT, {**hi, "drafts": (2,)}),
+        (WAIT, {"labels": {1: ["queue/high"], 2: ["queue/high"]}, "events": {1: {"queue/high": HIGH_ADD}, 2: {"queue/high": HIGH_ADD}}}),
+        (WAIT, {**hi, "labels": {2: ["queue/high", "gate/hold"]}}),
+        (WAIT, {**hi, "row": {"parked": {"2": {}}}}),
     ):
         turn, row, facts, nums, calls, _, save = setup((1, 2), {1: read}, **kw)
         assert not qa.active_row(turn, row, facts, nums, open_prs=frozenset(nums), save=save, preempt=True)

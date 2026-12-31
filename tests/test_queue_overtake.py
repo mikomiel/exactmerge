@@ -329,6 +329,8 @@ def test_a_scan_to_pass_ends_at_a_full_batch_or_after_a_minute(caplog):
     assert not [event for event in logged(caplog) if event["event"] == "batch_scan_cut"]
     slow = turn_of(numbers=many, reads={2: WAITS}, clock=lambda events: NOW + 15 * sum(event[0] == "scan" for event in events))
     assert (slow.scanned, slow.batch, slow.turn.batch_decision["scan_cut"]) == ([2, 3, 4, 5], [3, 4, 5], "clock")
+    filled = turn_of(numbers=many, withheld=(30,), reads={2: WAITS}, clock=lambda events: NOW + 15 * sum(event[0] == "scan" for event in events))
+    assert (filled.batch, filled.turn.batch_decision["scan_cut"]) == ([3, 4, 5, 30], "clock")
     ticks = iter([NOW, NOW, NOW, NOW + 60])  # a clock that goes back does not start the scan again
     back = turn_of(numbers=many, row={"active": {"progress": ["CI_RUN_QUEUED", 1]}}, clock=lambda events: next(ticks, NOW) if ("scan", 3) in events else NOW)
     assert (back.scanned, back.turn.batch_decision["scan_cut"]) == ([2, 3, 4, 5, 6], "clock")
