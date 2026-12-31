@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.26.0](https://github.com/mikomiel/merge-guard/compare/v0.25.0...v0.26.0) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* **advance:** the output, the field and the reason `advanced` are gone. A workflow that reads the old output gets an empty value and no error. `docs/pin-bump.md` has a section from 0.25.0 to 0.26.0 with the search and the change.
+
+### Bug Fixes
+
+* **advance:** report a requested update, not a completed one ([#396](https://github.com/mikomiel/merge-guard/issues/396)) ([6540eca](https://github.com/mikomiel/merge-guard/commit/6540eca98b9aca5f3ea3c21eae76f883469cd292))
+* **queue:** end the record of a staging pull request with queue=done ([#394](https://github.com/mikomiel/merge-guard/issues/394)) ([326b14b](https://github.com/mikomiel/merge-guard/commit/326b14b3939ca92d77fe1b90536ce08bfc069307))
+
 ## [0.25.0](https://github.com/mikomiel/merge-guard/compare/v0.24.0...v0.25.0) (2026-12-30)
 
 
