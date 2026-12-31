@@ -108,13 +108,13 @@ def publish(turn: RepositoryTurn, row: dict[str, Any], described: dict[int, tupl
     # Only an answer for the pull request itself proves its write.
     written = {str(pr): result["published"].get(str(pr)) for pr in described}
     failed = sorted((pr for pr, pair in written.items() if pair is None), key=int)
-    # A finished pull request leaves the record even when its last write failed.
+    # A finished pull request leaves the record when its last write is proven.
     published = {**preserved, **{pr: pair for pr, pair in written.items()
                                  if pair is not None and int(pr) not in finished}}
     for pr in failed:
         previous = before.get(pr)
-        # A held text that may still show must stay known, so that it is released later.
-        if int(pr) not in finished and previous is not None and is_held_status(previous[1]):
+        # The old text may still show, so the next pass must know what to finish or to release.
+        if previous is not None and (int(pr) in finished or is_held_status(previous[1])):
             published[pr] = previous
     if failed:
         LOGGER.warning("automerge queue status not published: %s#%s", turn.name, ",".join(failed))

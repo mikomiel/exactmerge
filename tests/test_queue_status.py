@@ -118,7 +118,7 @@ PARTIAL = {"ok": True, "published": {"2": [B, "new"], "9": [B, "new"]}}
      {"1": [B, qs.QUEUE_HELD]}),
     ({"1": HELD}, NEW, {"reassert_held": True}, None, True, {"1": HELD}, {"1": [B, "new"]}),
     ({"1": OLD}, NEW, {}, UNPROVEN, False, {"1": OLD}, {}),
-    ({"1": HELD, "2": HELD}, NEW, {}, UNPROVEN, False, {"1": HELD, "2": HELD}, {"1": HELD}),
+    ({"1": HELD, "2": HELD}, NEW, {}, UNPROVEN, False, {"1": HELD, "2": HELD}, {"1": HELD, "2": HELD}),
     ({"1": OLD}, NEW, {}, {"ok": False, "code": "EXAMPLE"}, False, {"1": OLD}, {"1": OLD}),
     ({"1": OLD}, NEW, {}, OperationRefused("EXAMPLE"), False, {"1": OLD}, {"1": OLD}),
     ({"1": OLD}, NEW, {}, OperationRefused("EXAMPLE", claim_error=["x"]), False, {"1": OLD}, {"1": OLD}),
@@ -141,6 +141,13 @@ def test_a_departed_pull_request_gets_done_on_its_recorded_head():
     sent = publish({"published": {"2": OLD}}, NEW)[1]
     assert sent[0][0] == {**NEW, 2: (qs.QUEUE_DONE, A)}
     assert publish({"published": {"2": DONE}}, {})[2] == {}
+
+
+@pytest.mark.parametrize("before", [OLD, HELD])
+def test_a_failed_last_text_is_written_again(before):
+    row = {"published": {"2": before}}
+    for answer, ok, after in ((UNPROVEN, False, {"2": before}), (None, True, {})):
+        assert publish(row, {}, answer) == (ok, [({2: (qs.QUEUE_DONE, A)}, {"2": before})], after)
 
 
 @pytest.mark.parametrize(("row", "options", "after"), [
