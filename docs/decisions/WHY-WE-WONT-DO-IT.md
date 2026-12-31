@@ -27,7 +27,7 @@ An entry is never rewritten: a new entry supersedes it.
   pull requests #36 and #188
 - **Revisit when:** not recorded
 
-## WONT-003: The gate never merges sensitive or unlisted paths
+## WONT-003: No automatic merge of paths that the policy does not admit
 
 - **Status:** active, 2026-12-31
 - **Decision:** The gate merges only paths on the policy allowlist, and never a pull
