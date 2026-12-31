@@ -435,6 +435,16 @@ def test_clean_refresh_never_uses_maintainer_approval(tmp_path):
     assert fake.proof_calls == []
 
 
+def test_clean_refresh_accepts_the_markers_of_review_guard(tmp_path):
+    data = _make_clean_refresh_repo(tmp_path)
+    body = _review_body(str(data["reviewed_base"]), str(data["reviewed_head"]))
+    fake = _build_fake(data, body=body.replace("<!-- github-review", "<!-- review-guard"))
+
+    engine.run_review(fake, _policy(), apply=True, event_head=None)
+    assert fake.published == [(data["head"], "success", "approved_clean_refresh")]
+    assert len(fake.proof_calls) == 1
+
+
 @pytest.mark.parametrize("bad_body", [
     "No marker\n\nReviewed-Head: {reviewed_head}\n",
     "<!-- github-review:{reviewed_head} -->\n<!-- github-review-base:not-a-sha -->\n\nReviewed-Head: {reviewed_head}\n",
@@ -444,6 +454,9 @@ def test_clean_refresh_never_uses_maintainer_approval(tmp_path):
     "Intro\n<!-- github-review:{reviewed_head} -->\n<!-- github-review-base:{reviewed_base} -->\n\nReviewed-Head: {reviewed_head}\n",
     "<!-- github-review:{reviewed_head} -->\r\n<!-- github-review-base:{reviewed_base} -->\r\n\r\nReviewed-Head: {reviewed_head}\r\n",
     "<!-- github-review:{reviewed_head} -->\n<!-- github-review-base:{reviewed_base} -->\n",
+    "<!-- review-guard:{reviewed_head} -->\n<!-- github-review-base:{reviewed_base} -->\n\nReviewed-Head: {reviewed_head}\n",
+    "<!-- github-review:{reviewed_head} -->\n<!-- review-guard-base:{reviewed_base} -->\n\nReviewed-Head: {reviewed_head}\n",
+    "<!-- other-review:{reviewed_head} -->\n<!-- other-review-base:{reviewed_base} -->\n\nReviewed-Head: {reviewed_head}\n",
 ])
 def test_clean_refresh_rejects_bad_markers_or_reviewed_head_mismatch(tmp_path, bad_body):
     data = _make_clean_refresh_repo(tmp_path)
