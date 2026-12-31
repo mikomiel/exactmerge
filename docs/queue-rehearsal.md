@@ -240,8 +240,11 @@ Single-repository output is unchanged. No merge mode uses `run_pass` yet; `hold_
 ## The benchmark
 
 `python3 -m tests.queue_benchmark`, from the root of the repository, compares `linger_seconds` 0, 15, 30 and 60 with
-`coalesce`. It runs `run_pass` with a synthetic forge and a virtual clock until each pull request is
-merged. It prints one JSON object for each workload (`W1` steady, `W2` bursts) and preset, the same in each run.
+`coalesce`. It runs `run_pass` with a synthetic forge and a virtual clock until each pull request that is not bad is
+merged. It prints one JSON object for each workload and preset, the same in each run. `W1` is a steady stream and `W2`
+has bursts. `W3` is `W2` with a bad pull request in every other burst. `W4` is `W3` with 3 of its pull requests at
+high priority. In `W5`, which is `W2`, the clock of the queue goes back once by 600 s, and once 360 s pass between two
+passes.
 
 | Key | Meaning |
 | --- | --- |
@@ -249,14 +252,17 @@ merged. It prints one JSON object for each workload (`W1` steady, `W2` bursts) a
 | `throughput_per_hour` | `merged`, divided by the time from the first arrival to the last merge |
 | `latency_p50_s`, `latency_p95_s` | the time from ready (approved, and the first narrow CI run succeeded) to merged, by nearest rank |
 | `ci_minutes_per_merged` | the time of all CI runs, also of cancelled ones, divided by `merged` |
-| `split_rate` | the aborted batches, divided by `batches`. Here only stalled CI causes an abort |
-| `priority_fairness_delay_s` | the longest time from ready to merged of a high-priority pull request. `null`: no workload has one yet |
+| `split_rate` | the aborted batches, divided by `batches`. An abort follows a failed or stalled CI run |
+| `split_recovery_passes` | only `W3` and `W4`: the most passes from the end of a failed batch run until a good member of it is merged |
+| `priority_fairness_delay_s` | the longest time from ready to merged of a high-priority pull request. `null`: the workload has none |
 
 The numbers do not predict a real queue:
 
 - A pass is every 60 seconds and takes no time. So 15, 30 and 60 all wait for one more pass and give equal results. With a
   timer that is a little early, 60 waits for two.
 - The queue lingers only when no pull request is active. In `W1` such a turn always has a full batch or nobody
-  to wait for.
+  to wait for. In `W4` a linger ends at the next pass with or without a high-priority one, so the numbers show only the
+  order of the turns.
 - The workloads are short, so one batch more or less changes each number. The times of `W2` let a linger have an effect.
-- No CI run fails, nothing conflicts, no runner is busy, and a refresh keeps the approval. A run counts as one runner.
+- A run fails only for a bad pull request, and each time. Nothing conflicts, no runner is busy, and a refresh keeps the
+  approval. A run counts as one runner.

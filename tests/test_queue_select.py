@@ -65,6 +65,7 @@ def run(reads, refs=None, row=None, labels=None, attempt=None, steps=(prepare_ro
 @pytest.mark.parametrize(("read", "refs", "attempt", "park", "left", "reasons"), [
     ({"queue_hold": True}, None, None, "author_hold", True, ["PR_QUEUE_HOLD"]),
     ({"renovate_hold": "renovate_major"}, {"1": "renovate/x"}, None, "renovate_major", True, ["PR_RENOVATE_HOLD"]),
+    ({"queue_hold": True, "renovate_hold": "renovate_major"}, {"1": "renovate/x"}, None, "author_hold", True, ["PR_QUEUE_HOLD"]),
     (CHANGE, None, None, "changes_requested", False, ["PR_REVIEW_CHANGES_REQUESTED"]),
     (COMMENTS, {"1": "renovate/x"}, OPERATOR, "renovate_changes_requested", False, ["PR_REVIEW_CHANGES_REQUESTED"]),
     (COMMENTS, None, OPERATOR, "review_execution_failed", False, ["REVIEW_EXECUTION_FAILED"]),
@@ -76,7 +77,7 @@ def run(reads, refs=None, row=None, labels=None, attempt=None, steps=(prepare_ro
     ({}, {}, None, None, True, []),
     *[({"pr_state": state}, None, None, None, False, []) for state in ("draft", "closed", "merged")],
     (OperationRefused("EXAMPLE"), None, None, None, False, ["EXAMPLE"]),
-], ids=["hold", "renovate-hold", "change", "renovate-change", "review-failed", "comments", "receipt-refused", "receipt-raised",
+], ids=["hold", "renovate-hold", "both-holds", "change", "renovate-change", "review-failed", "comments", "receipt-refused", "receipt-raised",
         "no-receipts", "staging", "no-branches", "draft", "closed", "merged", "unread"])
 def test_what_never_wins(read, refs, attempt, park, left, reasons):
     one = run({1: read}, refs, {"consented": {"1": [A, "renovate_major"]}} if park == "renovate_major" else None, attempt=attempt)
@@ -149,6 +150,17 @@ def test_review_attempt_classification_in_active_row(attempt, park, reasons, sto
 def test_a_parked_one(park, read, pr, calls):
     one = run({1: read}, row={"parked": {"1": park}}, steps=[elect_row])
     assert (one.pr, one.calls, one.row["parked"]) == (pr, calls, {} if pr else {"1": park})
+
+
+@pytest.mark.parametrize(("ended", "hold", "park", "consented"), [
+    ("stuck", {"queue_hold": True}, "author_hold", True),
+    ("gate_blocked", {"renovate_hold": "renovate_major"}, "renovate_major", False),
+])
+def test_a_hold_replaces_an_ended_park_before_the_election(ended, hold, park, consented):
+    row = {"parked": {"1": {**PARK, "reason": ended}}, "consented": {"1": [A, "renovate_major"]}, "agent_streak": 2}
+    one = run({1: {"head_sha": B, **hold}}, row=row, steps=[elect_row])
+    assert (one.pr, one.row["parked"]["1"]["reason"], one.row["agent_streak"]) == (None, park, 2)
+    assert ("1" in one.row.get("consented", {})) is consented
 
 
 @pytest.mark.parametrize(("state", "drafts"), [("draft", ()), ("draft", (1,)), ("closed", ()), ("merged", ())])

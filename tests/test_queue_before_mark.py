@@ -214,6 +214,7 @@ def test_a_damaged_claim_marks_nothing():
 
 @pytest.mark.parametrize(("options", "asked", "due"), [
     ({"row": {"serial_due": 3}}, [3, 1, 2], 3), ({"row": {"serial_due": 1}}, [1, 2, 3], 1),
+    ({"row": {"serial_due": 3}, "high": (1,)}, [3, 1, 2], 3),  # the debt goes before a high one
     ({"row": {"serial_due": 3, "parked": {"3": PARK}}}, [1, 2], None),  # a debt that nobody can pay
     ({"row": {"serial_due": 3}, "reads": {3: {"blocking_reason": "PR_REVIEW_CHANGES_REQUESTED"}}}, [1, 2], None),
     ({"row": {"pending_splits": [[2]]}}, [1, 3], None), ({"withheld": (2,)}, [1, 3, 2], None),  # a low one is last
