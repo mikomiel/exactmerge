@@ -207,10 +207,13 @@ jobs:
           so the rules themselves carry no private names.
 
           A private address matches unless a digit, or a digit and a dot, stands directly
-          before it. Container numbers and tokens start at a word boundary. All of these
-          also match directly after a percent-encoded character. Container numbers and tokens also
-          match after `n`, `t` or `r` with a backslash, as source text writes a newline,
-          a tab or a return.
+          before it. An estate absolute path matches unless an ASCII path character
+          (`[A-Za-z0-9._-]`) stands directly before its leading slash, or directly after
+          `ssh`, `scp`, `sftp`, `rsync` or `file` with `://` and a host. Container
+          numbers and tokens start at a word boundary. All of these also match directly
+          after a percent-encoded character. Estate paths, container numbers and tokens
+          also match after `n`, `t` or `r` with a backslash, as source text writes a
+          newline, a tab or a return.
 
           Container numbers match in any case, and so do names under `.lan` and
           `.intranet`. `.internal` must be in lower case, because source code has names
@@ -252,10 +255,15 @@ jobs:
           # In source text and URLs, a letter or a digit of an escape stands directly before the value.
           PERCENT = r"(?<=%[0-9A-Fa-f]{2})"
           START = r"(?:\b|(?<=\\[ntr])|" + PERCENT + ")"
+          PATH_START = r"(?:(?<![A-Za-z0-9._-])|(?<=\\[ntr])|" + PERCENT + ")"
 
           RULES: list[tuple[str, re.Pattern[str]]] = [
               ("private-ipv4", re.compile(r"(?:(?<!\d)(?<!\d\.)|" + PERCENT + r")(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b")),
-              ("estate-absolute-path", re.compile(r"/(?:opt|srv|home|Users)/(?:[._-]*[A-Za-z0-9]|[._-]+/)")),
+              ("estate-absolute-path", re.compile(
+                  r"(?:" + PATH_START
+                  + r"|" + START + r"(?i:ssh|scp|sftp|rsync|file)://[A-Za-z0-9._@:%\[\]-]+)"
+                  + r"/(?:opt|srv|home|Users)/(?:[._-]*[A-Za-z0-9]|[._-]+/)"
+              )),
               # In lower case, not beside a control character or invalid text: compressed data has such matches.
               ("container-number", re.compile(
                   START + r"CT\d{2,4}\b|(?<![\ufffd\x00-\x08\x0e-\x1f])" + START
