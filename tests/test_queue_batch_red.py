@@ -97,11 +97,13 @@ def test_what_a_refused_rerun_does(caplog, code, age, members, raises):
     reds = {"1": [head_of(1), 8, None, 1]}  # one more red run would park number 1
     row = row_of(*members, age=9500, splits=[[1]], suspects=deepcopy(reds), **({"progress": ["CI_RUN_MISSING", NOW - age]} if age is not None else {}))
     before = deepcopy(row)
-    seen = step(row, RED, OperationRefused(code) if raises or code is None else {"ok": False, "code": code}, stop_codes=STOP_CODES | {"EXAMPLE_STOP"})
+    status = None if raises or code is None else 500
+    seen = step(row, RED, OperationRefused(code) if status is None else {"ok": False, "code": code, "http_status": status}, stop_codes=STOP_CODES | {"EXAMPLE_STOP"})
     if not declined and (stop or age in (None, LIMIT - 1)):
         if age is None and not stop:
             before["batch"]["progress"] = ["CI_RUN_MISSING", NOW]  # the first refusal starts the limit
         assert (row, seen.calls, seen.reason, seen.stopped) == (before, ["rerun"], code or "RERUN_FAILED", stop)
+        assert events(caplog)[-1].get("http_status") == status
         return
     counted = declined and members == (1,)
     assert (row["batch"], seen.calls, "1" in row["parked"]) == (None, ["rerun", "abort"], counted)
