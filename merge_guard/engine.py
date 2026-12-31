@@ -1349,7 +1349,11 @@ def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, An
                                           policy, pr["head_committed_at"], pr["base_changed_at"])[0] != "success"):
                 decision["reason"] = "configured_reviewer_required_for_automerge"
                 continue
-            paths = mg.changed_paths(pr_comp, current.get("changed_files"), comp_base)
+            try:
+                paths = mg.changed_paths(pr_comp, current.get("changed_files"), comp_base)
+            except mg.Unusable as exc:  # A decision about this pull request, as in a merge run.
+                decision["reason"] = str(exc)
+                continue
             is_ord = mg.dependency_update_only(paths, policy) or all(mg.ordinary(p, policy) for p in paths)
             ci_blocker, in_flight = _advance_ci_state(
                 silence.read(api.check_runs, head), silence.read(api.statuses, head), head, policy,

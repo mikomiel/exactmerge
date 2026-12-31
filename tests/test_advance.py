@@ -182,6 +182,13 @@ def test_an_author_who_loses_the_permission_after_the_proof_gets_no_update():
     assert api.updates == [] and len(tips) == 3
 
 
+def test_an_incomplete_file_list_is_a_decision_and_not_a_failed_run():
+    api = FakeForge([{**_pr(1, _sha(1)), "changed_files": 301}])
+    for apply in (False, True):
+        assert _rs(engine.run_advance(api, _pol(), apply)) == {1: "incomplete_changed_files"}
+    assert api.updates == []
+
+
 def test_review_6561037694_regressions(monkeypatch: pytest.MonkeyPatch):
     # (a) pending additional status holds; failed additional status + pending required check does not.
     pend_st = _pr(1, _sha(1), base=LIVE_TIP, state="blocked", statuses=[_st("pending", ctx="ext")])

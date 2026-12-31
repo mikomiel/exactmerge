@@ -65,8 +65,9 @@ published pair has the other order: `[head, description]`.
 
 ## Publishing
 
-The row keeps the proven `[head, text]` pairs in `published`. `queue_status` gets them, so
-that the adapter can leave an unchanged text alone.
+The row keeps the proven `[head, text]` pairs in `published`, and each `queue=done` that is
+not proven yet. `queue_status` gets them, so that the adapter can leave an unchanged text
+alone. The list below names the exception.
 
 A pull request with a record and no new text left the queue, unless the caller retains it.
 It gets `queue=done` on the head of its record. The adapter writes to that head and does
