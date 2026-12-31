@@ -93,6 +93,10 @@ def test_the_park_reason_of_a_result(reason, extra, inspected, park):
     ("ci_failed", {**STALE, "ci_run_conclusion": "failure"}, False),
     ("ci_failed", {**NARROW, "ci_run_conclusion": "failure"}, False),
     ("ci_stalled", {"ci_state": "red"}, False), ("evidence_unavailable", RED, True),
+    # A move of the base branch alone ends none of these parks, or each merge would release them.
+    *[(reason, {"base_sha": C}, False) for reason in (
+        "ci_failed", "renovate_ci_failed", "changes_requested", "ci_stalled", "review_execution_failed",
+        "gate_blocked", "already_in_base", "renovate_changes_requested")],
     ("pull_ref_stale", {}, True),
 ])
 def test_what_ends_a_park(reason, changes, ends):

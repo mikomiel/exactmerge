@@ -146,6 +146,18 @@ def test_release_held_texts_retains_lost_write(tmp_path, text, marker):
     assert "held" not in seen[0] and "held" not in after and after["published"]["2"] == [HEAD, text]
 
 
+def test_an_unread_pull_request_keeps_its_published_text(tmp_path):
+    state = {"version": 1, "cursor": 0, "repositories": {"one": {
+        "active": None, "parked": {}, "held": "plan-1", "published": {"2": [HEAD, "old"]}}}}
+    store, log = _store(tmp_path, ["one"], state), []
+    listing = {"ok": True, "pull_requests": [1, 2], "head_refs": {}, "labels": {"1": [], "2": ["gate/hold"]}}
+    reads = {1: WAITING, 2: {"ok": False, "code": "FORGE_DOWN"}}
+    qp.run_pass([_repo("one", log, listing=listing, reads=reads)], store, now=lambda: 50, clock=lambda: 50)
+    sent = [list(e[2]) for e in log if e[1] == "queue_status"]
+    assert sent == [[1], [1]]  # the release of the held texts, then the final publish
+    assert store.read()["repositories"]["one"]["published"]["2"] == [HEAD, "old"]
+
+
 @pytest.mark.parametrize(("free", "held"), [(3, True), (4, False)], ids=["before the pop", "before the publish"])
 def test_a_hold_at_the_release_of_held_texts_publishes_nothing(tmp_path, free, held):
     state = {"version": 1, "cursor": 0, "repositories": {"one": {"active": None, "parked": {}, "held": "plan-1"}}}

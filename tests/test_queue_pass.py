@@ -116,6 +116,21 @@ def test_unread_listing_leaves_row_untouched_and_handles_stop(tmp_path, listing,
         assert [e for e in log if e[0] == "two" and e[1] == "merge"] == [("two", "merge", 1)]
 
 
+def test_a_stop_in_a_later_listing_asks_no_main_rerun_for_an_earlier_one(tmp_path):
+    log, store = [], _store(tmp_path, ["one", "two"])
+    one = _repo("one", log, rerun_main={"ok": False, "code": "RERUN_NOT_RED"})
+    qp.run_pass([one, _repo("two", log, listing={"ok": False, "code": "INTERNAL_ERROR"})], store, now=_clock, clock=_clock)
+    assert log == [("one", "candidates"), ("two", "candidates")]
+
+
+def test_an_unsorted_listing_serves_the_oldest_pull_request_that_is_not_from_renovate(tmp_path):
+    log, store = [], _store(tmp_path, ["one"])
+    listing = {"ok": True, "pull_requests": [3, 1, 2], "head_refs": {}, "main_head_sha": BASE,
+               "labels": {"1": ["renovate"], "2": [], "3": []}}
+    qp.run_pass([_repo("one", log, listing=listing)], store, now=_clock, clock=_clock)
+    assert next(e for e in log if e[1] == "merge") == ("one", "merge", 2)
+
+
 def test_all_unread_listings_never_save(tmp_path):
     store, answers = _store(tmp_path, ["one"]), iter([None, HOLD])
     s = qp.run_pass([_repo("one", [], listing={"ok": False, "code": "DOWN"})], store, now=_clock, clock=_clock, guard=lambda: next(answers, None))
