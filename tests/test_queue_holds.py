@@ -96,6 +96,7 @@ def row(parked=None, consent=None, active=None):
     ([], False, row(park(MAJOR)), row(park(MAJOR)), []),
     ([], True, row(park("conflict")), row(park("conflict")), []),
     ([], True, row(park(MAJOR)), row(None, [B, MAJOR]), []),
+    ([], True, row(park("renovate_premerge")), row(None, [B, "renovate_premerge"]), []),
     # The consent is for the head that the pull request still has.
     ([], True, row(park(UNKNOWN), [B, MAJOR]), row(None, [B, MAJOR]), []),
     ([], True, row(park("conflict"), [B, MAJOR]), row(park("conflict"), [B, MAJOR]), []),

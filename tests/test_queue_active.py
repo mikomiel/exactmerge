@@ -489,6 +489,9 @@ UNKNOWN = {"mergeable": None}
     ({"renovate_hold": {}, "blocking_reason": STALE}, {}, 0, "waits", "CANDIDATE_ERROR:TypeError"),
     (OUTDATED, {}, 9000, "refreshed", None), (OUTDATED, {"refreshed": C}, 0, "refreshed", None),
     (OUTDATED, {"refreshed": A}, 0, "claim_unavailable", "PR_CLAIM_UNAVAILABLE"),
+    # A review accepts the narrowed run, so an invalid claim leads to no mark for a full run.
+    ({**OUTDATED, "blocking_reason": NARROW_ONLY, "ci_state": "unavailable", "ci_review_accepted": True,
+      "merge_candidate": False}, {"refreshed": A}, 0, "claim_unavailable", "PR_CLAIM_UNAVAILABLE"),
     # The mark of now started a run that is not there yet.
     (NO_RUN, {}, 1199, "waits", "CI_RUN_MISSING"), (NO_RUN, {}, 1200, "evidence_unavailable", "CI_RUN_MISSING"),
     # This wait does not count for stuck, and a new run state does not start its limit again.

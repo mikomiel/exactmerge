@@ -52,8 +52,10 @@ def eligible(position, reason="-"):
                 + f" consented={B} hold=major", None), 2: eligible(1)}),
     *[(red_parks(run), None, ONE_RUN)
       for run in ([None, 1], [True, 1], [0, 1], [-3, 1], ["7", 1], [], None)],
+    ({"active": None, "parked": {"1": {**parked("renovate_ci_failed"), "run": [7, 1]}}}, None,
+     {1: ("queue=parked reason=renovate_ci_failed owner=operator pos=-", A), 2: eligible(1)}),
 ], ids=["eligible", "active", "reasons", "parked", "held-park", "stale-consent", "run-none", "run-bool",
-        "run-zero", "run-negative", "run-text", "run-empty", "run-missing"])
+        "run-zero", "run-negative", "run-text", "run-empty", "run-missing", "run-of-renovate"])
 def test_the_descriptions(row, reasons, expected):
     assert qs.descriptions({"parked": {}, **row}, [1, 2], "-", reasons) == expected
 

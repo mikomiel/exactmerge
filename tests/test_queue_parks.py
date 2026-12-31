@@ -67,6 +67,7 @@ def test_the_park_reason_of_a_result(reason, extra, inspected, park):
 @pytest.mark.parametrize(("reason", "changes", "ends"), [
     ("renovate_ci_failed", {"head_sha": C}, True), ("renovate_ci_failed", {"ci_run_attempt": 2}, True),
     ("renovate_ci_failed", GREEN, True), ("renovate_ci_failed", {"claim_sha": DIGEST}, False),
+    ("renovate_ci_failed", {**GREEN, **OLDER}, False), ("renovate_ci_failed", {"review_state": "changes_requested"}, False),
     ("stuck", {"head_sha": C}, True), ("stuck", {**GREEN, "ci_run_id": 8}, False),
     ("claim_unavailable", CLAIM, True), ("claim_unavailable", {"ok": True}, False),
     ("ci_failed", GREEN, True), ("ci_failed", STALE, True), ("ci_failed", NARROW, True),
@@ -252,8 +253,11 @@ def test_a_forge_conflict_ends_on_the_same_head_only_with_its_recorded_code(resu
 
 def test_a_valid_claim_ends_the_park_of_a_claim_whatever_else_blocks():
     claim = {"ok": True, "claim_error": None, "claim_sha": DIGEST}
-    for blocker in ({}, {"pr_state": "draft"}, {"mergeable": False}):
+    conflict = {"mergeable": False, "blocking_reason": "PR_NOT_MERGEABLE"}
+    for blocker in ({}, {"pr_state": "draft"}, {"mergeable": False}, conflict):
         assert qp.releases_early(record("claim_unavailable"), answer(**claim, **blocker))
+        # In the pass, too, also when the park already has this claim.
+        assert qp.parked_changed(record("claim_unavailable", claim_sha=DIGEST), answer(**claim, **blocker))
 
 
 @pytest.mark.parametrize(("result", "park"), [
