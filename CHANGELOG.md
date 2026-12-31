@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.26.3](https://github.com/mikomiel/merge-guard/compare/v0.26.2...v0.26.3) (2026-12-31)
+
+
+### Bug Fixes
+
+* **queue:** log the HTTP status of a refusal that halts a batch ([#407](https://github.com/mikomiel/merge-guard/issues/407)) ([d6e0b97](https://github.com/mikomiel/merge-guard/commit/d6e0b97669170716afcc5906cfba5d8e374ebe16))
+
 ## [0.26.2](https://github.com/mikomiel/merge-guard/compare/v0.26.1...v0.26.2) (2026-12-31)
 
 
