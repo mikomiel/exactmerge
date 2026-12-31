@@ -73,7 +73,11 @@ REFUSED = {"ok": False, "code": "PR_MERGE_REFUSED"}
 
 
 class Forge:
-    """The operations of one gate. Nothing conflicts and no CI run fails. A merge makes each run on the older base stale."""
+    """The operations of one gate. Nothing conflicts and no CI run fails. A merge makes each run on the older base stale.
+
+    An approval on an older base shows only as a delegated one, until a refresh carries it. No pass is interrupted, so
+    a repeated write has no recovery.
+    """
 
     def __init__(self, workload: Workload) -> None:
         self.now, self.pulls, self.runs, self.batches, self.aborted = 0, {}, [], 0, 0
@@ -113,7 +117,8 @@ class Forge:
         state, reason = (("pending", "CI_RUN_IN_PROGRESS") if not done else ("pending", "CI_BASE_STALE") if pull.base != self.main
                          else ("green", None) if run.full else ("unavailable", "CI_PROFILE_INSUFFICIENT"))
         return {"ok": True, "pr_state": "open" if pull.merged is None else "merged", "head_sha": pull.head, "base_sha": self.main,
-                "recorded_base_sha": pull.base, "review_state": "approved" if approved else "not_approved",
+                "recorded_base_sha": pull.base, "review_state": "approved" if approved and pull.base == self.main else "not_approved",
+                "latest_delegated_review_state": "APPROVED" if approved else None,
                 "merge_candidate": pull.marked, "merge_eligible": approved and state == "green",
                 "blocking_reason": reason, "ci_state": state, "ci_reason": reason, "ci_run_id": run.number, "ci_run_attempt": 1,
                 "ci_run_conclusion": "success" if done else None, "ci_review_accepted": done, "ci_merge_profile": "checks/c1",
@@ -153,7 +158,7 @@ class Forge:
     def batch_open(self, _: str, numbers: list[int], base: str) -> dict[str, Any]:
         if base != self.main:
             return {"ok": False, "code": "EXPECTED_REFS_CHANGED"}
-        for number in numbers:
+        for number in numbers:  # an approval on an older base is enough here, as in the scan of the queue
             pull = self.pulls[number]
             if pull.merged is not None or max(pull.reviewed, pull.run.end) > self.now:
                 return {**REFUSED, "member_pr": number}
