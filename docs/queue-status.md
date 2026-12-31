@@ -69,10 +69,10 @@ The row keeps the proven `[head, text]` pairs in `published`. `queue_status` get
 that the adapter can leave an unchanged text alone.
 
 A pull request with a record and no new text left the queue, unless the caller retains it.
-It gets `queue=done` once, on the head of its record. The adapter writes to that head and
-does not read the pull request again: a reused branch can have a newer one. The record is
-then removed, also when this write is not proven. A batch staging pull request with a record
-follows the same rule.
+It gets `queue=done` on the head of its record. The adapter writes to that head and does
+not read the pull request again: a reused branch can have a newer one. The record is removed
+when this write is proven. Until then each pass writes it again. A batch staging pull
+request with a record follows the same rule.
 
 A refused call, an error of the adapter and an unproven write are logged and do not end
 the pass. Damaged queue state does. A successful answer must have `published` as an
@@ -82,8 +82,8 @@ rehearsal refuses such a recorded answer, so there it is only a failed call.
 - A refused or failed call changes nothing in the record.
 - A write is unproven when the answer has `None` or nothing for the pull request.
 - An unproven write of one pull request leaves no record, so the next pass writes it again.
-- An unproven write over a held text keeps its record. The next pass then knows
-  that the hold can still show.
+- An unproven `queue=done` or an unproven write over a held text keeps the record. The
+  next pass then knows that the old text can still show.
 
 A caller that shows a hold again does not trust the recorded held pairs, because a
 release may be lost.
