@@ -127,6 +127,14 @@ def _outside(api: Forge, pr: dict[str, Any], policy: mg.Policy) -> bool:
         raise
 
 
+def _final_approvers(api: Forge, pr: dict[str, Any], reviews: list[Any],
+                     policy: mg.Policy) -> list[int] | None:
+    """Who may approve last under ``human_approval_below``; None when the author is not outside."""
+    if not _outside(api, pr, policy):
+        return None
+    return sorted(maintainer_ids(api, reviews, pr["user"]["login"], policy.human_approval_below))
+
+
 def with_edit_state(api: Forge, pr: dict[str, Any], reviews: list[Any],
                     maintainers: set[int], policy: mg.Policy) -> list[Any]:
     """The reviews, with ``edit_state`` on each approval that the verdict counts.
@@ -271,6 +279,8 @@ def _verify_clean_refresh_still_valid(
     fresh_base_changed_at = api.base_changed_at(pr["number"])
     if mg.clean_refresh_target(fresh_attached, fresh_base_changed_at, head=head) != target:
         return False
+    if policy.human_approval_below and _outside(api, pr, policy):
+        return False  # The author lost the permission after the proof.
     return not require_live_base or api.branch_head(policy.base_branch) == base_sha
 
 
@@ -445,8 +455,7 @@ def _deep_read(api: Forge, number: Any, heads: list[str], policy: mg.Policy,
         pr["base_changed_at"] = api.base_changed_at(number)
         verdict = mg.review_plan([pr], ordinary)[pr["head"]["sha"]]
         if policy.human_approval_below and verdict[0] == "success":
-            pr["final_approvers"] = None if not _outside(api, pr, policy) else sorted(
-                maintainer_ids(api, pr["reviews"], pr["user"]["login"], policy.human_approval_below))
+            pr["final_approvers"] = _final_approvers(api, pr, pr["reviews"], policy)
             # Raise here on an unusable approval, so it does not stop the plan of every pull request.
             mg.review_plan([pr], policy)
     elif (approved_refresh is not None and not pr["draft"] and policy.allow_clean_refresh
@@ -692,6 +701,8 @@ def _evidence(api: Forge, current: dict[str, Any], policy: mg.Policy,
     comparison = comparison or api.compare(current["base"]["sha"], head)
     approved = mg.approvals_at_head(reviews, head, author, maintainers, policy)
     base_changed_at = api.base_changed_at(current["number"]) if approved else None
+    if policy.human_approval_below and approved:
+        current = {**current, "final_approvers": _final_approvers(api, current, reviews, policy)}
     return (current, reviews, api.check_runs(head), api.statuses(head), comparison,
             maintainers, policy, base_changed_at)
 
@@ -1416,6 +1427,12 @@ def run_advance(api: Forge, policy: mg.Policy, apply: bool) -> list[dict[str, An
                             or mg.review_verdict(reviews, head, author, set(), policy,
                                                  pr["head_committed_at"], base_changed_at)[0] != "success"):
                         decision["reason"] = "configured_reviewer_required_for_automerge"
+                        continue
+                    if policy.human_approval_below and (code := mg.outside_code({
+                            **latest, "reviews": reviews, "head_committed_at": pr["head_committed_at"],
+                            "base_changed_at": base_changed_at, "final_approvers": silence.read(
+                                _final_approvers, api, latest, reviews, policy)}, policy)):
+                        decision["reason"] = code
                         continue
                 fresh_ci, _ = _advance_ci_state(
                     silence.read(api.check_runs, head), silence.read(api.statuses, head), head, policy)

@@ -609,7 +609,7 @@ def review_verdict(reviews: Any, head: str, author: str, maintainers: Any, polic
     return "pending", "current_head_approval_required"
 
 
-def _outside_code(pr: dict[str, Any], policy: Policy) -> str | None:
+def outside_code(pr: dict[str, Any], policy: Policy) -> str | None:
     """What an approved pull request still lacks under ``human_approval_below``, or None.
 
     ``final_approvers`` is None when the author is not outside. Otherwise it holds the
@@ -680,7 +680,7 @@ def review_plan(prs: Any, policy: Policy) -> dict[str, tuple[str, str]]:
             policy, pr.get("head_committed_at"), pr["base_changed_at"])
         if pr["draft"]:
             state, reason = "pending", "pull_request_is_draft"
-        if state == "success" and policy.human_approval_below and (code := _outside_code(pr, policy)):
+        if state == "success" and policy.human_approval_below and (code := outside_code(pr, policy)):
             state, reason = "pending", code
         if head not in result or SEVERITY[state] > SEVERITY[result[head][0]]:
             result[head] = (state, reason)
@@ -1001,6 +1001,10 @@ def _review_blockers(pr: Any, reviews: Any, comparison: Any, maintainers: Any, p
     elif review_verdict(reviews, head, author, set(), policy,
                         head_committed_at, base_changed_at)[0] != "success":
         yield "configured_reviewer_required_for_automerge"
+    elif policy.human_approval_below and (code := outside_code(
+            {**pr, "reviews": reviews, "head_committed_at": head_committed_at,
+             "base_changed_at": base_changed_at}, policy)):
+        yield code
 
 
 def _path_blockers(pr: Any, comparison: Any, policy: Policy) -> Iterator[str]:

@@ -435,6 +435,40 @@ def test_the_person_approves_the_same_head_after_the_app(reviews, expected, app_
     assert verdict_of(People(reviews, role(5, "read")), outside_rule(app_only=app_only)) == expected
 
 
+GONE = {**PERSON, "state": "DISMISSED"}
+
+
+@pytest.mark.parametrize(("author", "later", "expected"), [
+    ("read", {}, "eligible"),
+    ("read", {"reviews": [APP, GONE]}, HUMAN[1]),
+    ("read", {"reviews": [APP, {**PERSON, "edited": EDITED_AT}]}, HUMAN[1]),
+    ("read", {"reviews": [APP, PERSON, at(50, rest(3))]}, HUMAN[1]),
+    ("read", {"maint": role(MAINTAINER_ID, "read")}, HUMAN[1]),
+    ("read", {"maint": runner.ApiError("github_api_failed", 502)}, "github_api_failed"),
+    ("write", {"author": role(5, "read"), "reviews": [APP]}, HUMAN[1]),
+], ids=["no change", "dismissed", "edited", "app approves again", "approver demoted", "failed read",
+        "author demoted"])
+def test_a_merge_judges_the_last_approval_again_before_it_writes(author, later, expected):
+    now = {"reviews": [APP, PERSON], **later}
+    fake = People([APP, PERSON], role(5, author), repo=OWN)
+    fake.answers.append({item["id"]: record(edited=item.get("edited")) for item in now["reviews"]})
+    read = fake.reviews
+
+    def reviews(number):  # The plan asks first. The change comes before the next read.
+        if fake.asked:
+            fake.reviews_by["default"] = now["reviews"]
+            fake.people.update({name: now[name] for name in ("author", "maint") if name in now})
+        return read(number)
+
+    fake.reviews = reviews
+    if expected == "github_api_failed":
+        with pytest.raises(runner.MergeRunFailed, match=expected):
+            runner.run_merge(fake, outside_rule(), apply=True)
+    else:
+        assert runner.run_merge(fake, outside_rule(), apply=True)[0]["reason"] == expected
+    assert bool(fake.merged) == (expected == "eligible")
+
+
 def test_a_base_change_voids_the_first_approval():
     fake = People([APP, PERSON], role(5, "read"), base_changed="2026-11-11T07:30:30Z")
     assert verdict_of(fake, outside_rule()) == AGENT

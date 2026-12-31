@@ -143,6 +143,45 @@ def test_an_outside_pull_request_is_not_advanced_on_an_old_approval(kind, reason
     assert _rs(engine.run_advance(FakeForge([pr]), rule, True)) == {1: reason}
 
 
+@pytest.mark.parametrize(("change", "reason"), [
+    (None, "advance_update_requested"), ("dismissed", "outside_human_approval_required"),
+    ("demoted", "outside_human_approval_required"), ("author", "outside_human_approval_required")])
+def test_an_update_judges_the_last_approval_again_before_it_writes(change, reason):
+    person = {**_rev(_sha(1), rid=2, uid=99, login="maint", kind="User"), "submitted_at": "2026-11-11T07:30:40Z"}
+    api = FakeForge([_pr(1, _sha(1), reviews=[_rev(_sha(1)), person])])
+    levels = {"maint": "write", "author": "write" if change == "author" else "read"}
+    api.request = lambda path: {"permission": levels[path.split("/")[1]],
+                                "user": {"id": 99 if path.split("/")[1] == "maint" else 1}}
+    api.prs[1]["user"] = {"login": "author", "id": 1, "type": "User"}
+    reads = []
+
+    def tip():  # The second read of the tip comes just before the last checks.
+        reads.append(1)
+        if len(reads) == 2 and change == "demoted":
+            levels["maint"] = "read"
+        elif len(reads) == 2 and change:
+            levels["author"] = "read"
+            api.prs[1]["_reviews"][1] = {**person, "state": "DISMISSED"}
+        return LIVE_TIP
+
+    api.on_tip = tip
+    rule = replace(_pol(), human_approval_below="write")
+    assert _rs(engine.run_advance(api, rule, True)) == {1: reason}
+    assert bool(api.updates) == (change is None)
+
+
+def test_an_author_who_loses_the_permission_after_the_proof_gets_no_update():
+    body = f"<!-- github-review:{_sha(8)} -->\n<!-- github-review-base:{_sha(7)} -->\nReviewed-Head: {_sha(8)}"
+    pr = {**_pr(1, _sha(9), reviews=[_rev(_sha(8), body=body)]), "user": {"login": "author", "id": 1, "type": "User"}}
+    api, tips = FakeForge([pr]), []
+    # The third read of the tip comes after the proof, just before the last checks.
+    api.on_tip = lambda: tips.append(1) or LIVE_TIP
+    api.request = lambda _path: {"permission": "read" if len(tips) > 2 else "write", "user": {"id": 1}}
+    rule = replace(_pol(), human_approval_below="write")
+    assert _rs(engine.run_advance(api, rule, True)) == {1: "current_head_approval_required"}
+    assert api.updates == [] and len(tips) == 3
+
+
 def test_review_6561037694_regressions(monkeypatch: pytest.MonkeyPatch):
     # (a) pending additional status holds; failed additional status + pending required check does not.
     pend_st = _pr(1, _sha(1), base=LIVE_TIP, state="blocked", statuses=[_st("pending", ctx="ext")])
