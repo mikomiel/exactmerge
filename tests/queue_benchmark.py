@@ -31,7 +31,8 @@ class Workload:
     ``interval`` is between two passes. ``review`` and ``narrow`` (CI) start at the arrival of each pull request.
     ``full`` has the full CI runs, of a batch or of a marked pull request, in the order they start.
     ``bad`` pull requests, by the number of arrival, fail each full run that holds them. ``high`` ones have the high
-    priority.
+    priority. ``back``: from a time, the clock of the queue is behind by some seconds. ``down``: from a time, no pass
+    runs for some seconds.
     """
 
     name: str
@@ -42,6 +43,8 @@ class Workload:
     full: tuple[int, ...]
     bad: tuple[int, ...] = ()
     high: tuple[int, ...] = ()
+    back: tuple[int, int] | None = None
+    down: tuple[int, int] | None = None
 
 
 WORKLOADS = (
@@ -55,6 +58,7 @@ _BAD = (6, 14, 22)  # one pull request in every other burst
 WORKLOADS += (
     replace(WORKLOADS[1], name="W3", bad=_BAD),
     replace(WORKLOADS[1], name="W4", bad=_BAD, high=(9, 11, 19)),
+    replace(WORKLOADS[1], name="W5", back=(1440, 600), down=(2100, 300)),
 )
 
 
@@ -95,7 +99,7 @@ class Forge:
 
     def __init__(self, workload: Workload) -> None:
         self.now, self.pulls, self.runs, self.batches, self.aborted = 0, {}, [], 0, 0
-        self.workload, self.passes = workload, []
+        self.workload, self.passes, self.wall = workload, [], 0  # ``wall`` is the clock of the queue
         self._ids, self._full = count(1), cycle(workload.full)
         self._waiting = [*enumerate(zip(workload.arrivals, cycle(workload.review), cycle(workload.narrow)), 1)]
         self.main = self._sha()
@@ -112,7 +116,8 @@ class Forge:
         pull.run = self._run(self.now, next(self._full) if pull.marked else pull.narrow, full=pull.marked, failed=pull.marked and pull.bad)
 
     def advance(self, now: int) -> None:
-        self.now = now
+        back = self.workload.back
+        self.now, self.wall = now, now - (back[1] if back and now >= back[0] else 0)
         self.passes.append(now)
         while self._waiting and self._waiting[0][1][0] <= now:
             number, (arrived, review, narrow) = self._waiting.pop(0)
@@ -225,8 +230,11 @@ def simulate(workload: Workload, linger: int) -> dict[str, Any]:
     with TemporaryDirectory() as folder:
         store = QueueStore(Path(folder) / "queue.json", repositories=[NAME])
         for step in range(1000):
-            forge.advance(workload.arrivals[0] + step * workload.interval)
-            summary = run_pass([repository], store, now=lambda: forge.now, clock=lambda: forge.now)[0]
+            now = workload.arrivals[0] + step * workload.interval
+            if workload.down and 0 <= now - workload.down[0] < workload.down[1]:
+                continue
+            forge.advance(now)
+            summary = run_pass([repository], store, now=lambda: forge.wall, clock=lambda: forge.wall)[0]
             if "error" in summary or "CANDIDATE_ERROR" in str(summary["results"]):
                 raise RuntimeError(f"{workload.name}: the pass at {forge.now} failed: {summary}")
             landed = [pull for pull in forge.pulls.values() if pull.merged is not None and not pull.members]

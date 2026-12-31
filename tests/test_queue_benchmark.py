@@ -18,7 +18,7 @@ from queue_benchmark import (
 )
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
-BURSTY, SPLIT, PRIORITY = WORKLOADS[1:]
+BURSTY, SPLIT, PRIORITY, RECOVERY = WORKLOADS[1:]
 
 
 @pytest.fixture(autouse=True)
@@ -103,6 +103,21 @@ def test_a_high_priority_pull_request_ends_the_linger_and_leads_the_batch(monkey
     """A linger starts at 1380. Number 9 is ready at 1440, and only in W4 it is high."""
     assert stored(monkeypatch, SPLIT, 600)[1440] == (1380, None, [])
     assert stored(monkeypatch, PRIORITY, 600)[1440] == (None, 1440, [9, 5, 6, 7, 8])
+
+
+@pytest.mark.parametrize("changes, times", [
+    # The clock of the queue goes back by 600 at 1440: a linger from its future ends.
+    ({}, {1380: (1380, None), 1440: (None, 840)}),
+    # A gap of 360 moves the linger of 1440 to 1800.
+    ({}, {2040: (1440, None), 2400: (1800, None), 2460: (None, 1860)}),
+    # A gap of 360 moves the batch wait of 1560 to 1920.
+    ({"down": (2220, 300)}, {2160: (None, 1560), 2520: (None, 1920)}),
+    # The clock goes back during a batch wait: the stored time stays.
+    ({"back": (840, 600)}, {780: (None, 780), 840: (None, 780)}),
+])
+def test_a_clock_step_and_a_pause_leave_known_times(monkeypatch, changes, times):
+    rows = stored(monkeypatch, replace(RECOVERY, **changes), 60)
+    assert {time: rows[time][:2] for time in times} == times
 
 
 def test_nearest_rank():
