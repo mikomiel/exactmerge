@@ -31,10 +31,11 @@ An entry is never rewritten: a new entry supersedes it.
 
 - **Status:** active, 2026-12-31
 - **Decision:** The gate merges only paths on the policy allowlist, and never a pull
-  request from a fork. In this repository its own core, policy, workflows and release
-  files stay off the list. The maintainer merges those, or an agent session that the
-  maintainer told directly to do it. Only the maintainer merges a release or a pull
-  request from outside the project.
+  request from a fork. The one exception is opt-in and off in this repository:
+  `dependency_update_exemption` admits a change of root dependency manifests alone. The
+  core, policy, workflows and release files of this repository stay off the list. The
+  maintainer merges those, or an agent session that the maintainer told directly to do
+  it. Only the maintainer merges a release or a pull request from outside the project.
 - **Why:** Automation must not approve changes that weaken its own control.
 - **Rejected:** not recorded
 - **Evidence:** [maintaining](../maintaining.md),
