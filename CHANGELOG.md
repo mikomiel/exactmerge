@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.26.2](https://github.com/mikomiel/merge-guard/compare/v0.26.1...v0.26.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* **advance:** treat an incomplete file list as a decision ([#402](https://github.com/mikomiel/merge-guard/issues/402)) ([01f06b0](https://github.com/mikomiel/merge-guard/commit/01f06b0d4f6c4898b5b0b9668a31283f5277c5b2))
+* **gate:** judge the last approval again before a write ([#399](https://github.com/mikomiel/merge-guard/issues/399)) ([6078b42](https://github.com/mikomiel/merge-guard/commit/6078b42efd2c4530f78855899fdf2208dd7d3ea9))
+* **queue:** show the queue text again after an unproven last text ([#400](https://github.com/mikomiel/merge-guard/issues/400)) ([fa6b34e](https://github.com/mikomiel/merge-guard/commit/fa6b34e316c5cf7effb2c1489dddb6e19af8f890))
+
 ## [0.26.1](https://github.com/mikomiel/merge-guard/compare/v0.26.0...v0.26.1) (2026-12-31)
 
 
