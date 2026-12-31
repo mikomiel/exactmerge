@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.26.1](https://github.com/mikomiel/merge-guard/compare/v0.26.0...v0.26.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **queue:** write the last queue text again until it is proven ([#397](https://github.com/mikomiel/merge-guard/issues/397)) ([9577a52](https://github.com/mikomiel/merge-guard/commit/9577a525a385d66700a1812b6f601158a8b63b6c))
+
 ## [0.26.0](https://github.com/mikomiel/merge-guard/compare/v0.25.0...v0.26.0) (2026-12-31)
 
 
