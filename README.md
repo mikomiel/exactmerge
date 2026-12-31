@@ -10,9 +10,11 @@ git proves the new head only merges the base branch
 people open many pull requests.
 
 The branch must also be up to date and be in your repository, not in a fork, and every
-changed path must be on your allowlist. A person merges the rest. The gate publishes a
-commit status with the name `review` for each head, and branch protection requires it.
-Missing evidence is a refusal, and each refusal has a stable code.
+changed path must be on your allowlist. One exception is opt-in and off by default:
+`dependency_update_exemption` also admits a change of root dependency manifests alone. A
+person merges the rest. The gate publishes a commit status with the name `review` for each
+head, and branch protection requires it. Missing evidence is a refusal, and each refusal
+has a stable code.
 
 ## An example
 
