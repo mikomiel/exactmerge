@@ -36,6 +36,7 @@ release actions, the classifier and your own code.
 
 | Update to | Policy | Review workflow | Relay | Merge workflow |
 | --- | --- | --- | --- | --- |
+| [0.26.2](#from-0260-to-0262) | - | pin only | - | pin only, but look at your own code that calls `merge_decision` |
 | [0.26.0](#from-0250-to-0260) | - | pin only | - | pin only, but a workflow that reads the output `advanced` must read `update_requested` |
 | [0.25.0](#from-0240-to-0250) | optional: `human_approval_below` (off by default) | pin only | - | pin only |
 | [0.24.0](#from-0230-to-0240) | optional: `[advance]` (off by default) | pin only | - | pin only |
@@ -74,6 +75,21 @@ of your CI jobs.
 
 Each item below says who it concerns, how to check and what to change. Coming from an
 older release, read every section from yours to the new one.
+
+### From 0.26.0 to 0.26.2
+
+The gate decides as before unless you set `human_approval_below`. With that key, a `merge`
+or `advance` run judges the approval of the person again just before it writes.
+
+**`merge_decision` needs `final_approvers` when `human_approval_below` is set.** Without
+the field it refuses with `invalid_pull_snapshot`, as `review_plan` already did.
+
+- Who: a repository that sets the key and calls `merge_guard.policy.merge_decision` from its
+  own code, for example in a test of its policy. The gate itself fills the field.
+- Check: search your scripts for `merge_decision`.
+- Change: add `"final_approvers": None` to the pull request that you pass. `None` means that
+  the author is not outside. For an outside author, pass the ids of the people who may
+  approve last. Older releases ignore the field here, so add it before the new pin.
 
 ### From 0.25.0 to 0.26.0
 
