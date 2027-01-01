@@ -214,9 +214,8 @@ _REPO_GIT_ENV = (
 )
 
 
-#: The action under the new name, and under the name before it: the pin uses the live
-#: repository name, which is ``[repository] name`` of the policy.
-_OWN_ACTION = ("mikomiel/exactmerge@", "mikomiel/merge-guard@")
+#: The pin uses the repository name, which is ``[repository] name`` of the policy.
+_OWN_ACTION = "mikomiel/exactmerge@"
 
 
 def _own_pins(workflows: Path) -> list[tuple[str, str]]:

@@ -1029,10 +1029,6 @@ of `.github/exactmerge.toml`. A bump is one edit of that line: the
 40-hex SHA and the tag in the trailing comment. Change the same SHA in
 `tests/test_policy.py`, which names the release that the review workflow must run.
 
-Until this repository has its new name on GitHub, that line has the old name, and
-`exactmerge doctor` reports `setup_pin_not_found` for it. This concerns no consumer:
-`doctor` accepts only the new name on purpose.
-
 The merge workflow runs the checked-out tree (`uses: ./`) and carries no pin.
 The files under `examples/` keep the all-zero placeholder by design: a consumer
 replaces it with a real release ref.

@@ -508,10 +508,10 @@ def test_the_repository_policy_requires_the_reviewed_head():
     assert policy.allow_clean_refresh is True
     assert (policy.advance_enabled, policy.advance_include_sensitive) == (True, True)
     assert policy.human_approval_below == "write"
-    # The review workflow must pin an engine that reads these keys: v0.25.0 or later.
+    # The review workflow must pin an engine that reads these keys and the new file name: v0.27.0 or later.
     workflow = (root / ".github/workflows/exactmerge-review.yml").read_text()
     live = data["repository"]["name"]
-    assert f"{live}@56ca225021820e95b1fc5e9b0f957ad2793e3a63" in workflow
+    assert f"{live}@c92905601bb107239283df82f80e90e0147e2d93" in workflow
 
 
 def test_a_person_merges_a_change_to_the_decision_ledger():
