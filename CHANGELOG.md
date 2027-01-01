@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.27.0](https://github.com/mikomiel/merge-guard/compare/v0.26.4...v0.27.0) (2027-01-01)
+
+
+### Features
+
+* read the Forgejo token from a file ([#419](https://github.com/mikomiel/merge-guard/issues/419)) ([3778b41](https://github.com/mikomiel/merge-guard/commit/3778b41528fe1914f18bfad7524ccd0b676d379c))
+
+
+### Bug Fixes
+
+* keep the proxy and certificate settings of Git for fetches ([#418](https://github.com/mikomiel/merge-guard/issues/418)) ([680c79a](https://github.com/mikomiel/merge-guard/commit/680c79a950fc4f6bebad00e4ba9cd3e2098cee1c))
+
 ## [0.26.4](https://github.com/mikomiel/merge-guard/compare/v0.26.3...v0.26.4) (2026-12-31)
 
 
