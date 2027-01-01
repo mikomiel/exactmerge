@@ -3,6 +3,11 @@
 [Reason codes](reasons.md) lists every refusal code with its next action. This page
 explains the cases that need more.
 
+**A pull request does not merge?** Ask the gate first. At the root of your repository, run
+`python3 ../exactmerge/scripts/exactmerge.py explain --pr NUMBER --text`
+([how to get it](setup.md#5-open-a-test-pull-request)). It changes nothing. Then find each
+code in [reasons.md](reasons.md).
+
 ## The pull request is `BLOCKED` and a required check never ran
 
 **Symptom.** The roll-up carries the gate's `review` status and no run of the
@@ -116,6 +121,36 @@ review.
 workflow grants `pull-requests: read`, as the example workflows do, and check
 the status of GitHub. Do not turn the switch off to get past it: that removes
 the protection for every pull request.
+
+## You renamed your repository
+
+**What goes wrong.** The gate compares `[repository] name` in your policy with the name of
+the repository exactly. After a rename, each `review` or `merge` run that writes fails
+with `write_refused_outside_trusted_workflow` and
+`exactmerge_detail: check=repository_mismatch`. No new head gets a `review` status.
+[`doctor`](cli.md#the-setup-check) reports `setup_repository_mismatch` with the new name.
+
+**The policy line.** In `.github/exactmerge.toml`:
+
+```toml
+[repository]
+name = "OWNER/NEW-NAME"
+```
+
+**Who merges it.** A person. The gate reads the policy from the base branch, which still
+has the old name, so it cannot judge this change. Do the steps in this order:
+
+1. Open a pull request that changes that line. Wait for green CI and review it.
+2. Remove `review` from the required status checks:
+   [step 1 of "Switch the gate off"](pin-bump.md#switch-the-gate-off). Read the warning
+   there first: until step 4, no approval is needed.
+3. A person merges the pull request.
+4. [Open a test pull request](setup.md#5-open-a-test-pull-request). When `review` is
+   green, require it again with GitHub Actions as its source.
+
+If you have not renamed yet, you can keep the protection: get the same change approved,
+have a person merge it, and rename the repository directly after. Between the two the
+gate writes nothing.
 
 ## A run is refused at the policy
 
