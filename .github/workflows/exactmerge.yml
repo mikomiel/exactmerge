@@ -1,0 +1,118 @@
+# .github/workflows/exactmerge.yml — publishes the `review` status, then merges
+# and advances in one workflow run. The publishing job id stays `gate`: a job
+# named after the status context confuses readers and the two are unrelated.
+name: exactmerge
+
+on:
+  workflow_run:
+    workflows: ["checks", "review relay"]
+    types: [completed]
+  schedule:
+    - cron: "7 * * * *"
+
+# Zero default permissions; every job declares only what it needs.
+permissions: {}
+
+concurrency:
+  group: exactmerge
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: mikomiel/exactmerge@93bb5a94b1475917a0ee0e6418804bcc4409f07a  # v0.28.0
+        with:
+          mode: review
+          token: ${{ github.token }}
+
+  merge:
+    # Keep running when gate exits 1 after publishing other PR verdicts; skip
+    # only if the workflow was cancelled or gate was cancelled/skipped.
+    needs: gate
+    if: "!cancelled() && (needs.gate.result == 'success' || needs.gate.result == 'failure')"
+    # The only fact the release workflow needs. A merge that lands nothing leaves
+    # it "false", so an hourly sweep or a review pass costs no release run.
+    outputs:
+      merged: ${{ steps.gate.outputs.merged }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      # GitHub closes a pull request's linked issues only when the identity that
+      # performs the merge holds `issues: write`; without it the auto-close is skipped
+      # silently. The engine repeats the close from the forge's own list.
+      issues: write
+      checks: read
+      # Names the workflow of a check run: see "Check runs with one name" in docs/cli.md.
+      actions: read
+      statuses: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      # The default-branch tree this workflow already checks out, not the released
+      # tag: the `merged` output has to exist before the next release carries it.
+      - id: gate
+        uses: ./
+        with:
+          mode: merge
+          token: ${{ github.token }}
+
+  release:
+    needs: merge
+    if: needs.merge.outputs.merged == 'true'
+    uses: ./.github/workflows/release-please.yml
+    secrets: inherit
+    permissions:
+      contents: write
+      pull-requests: write
+
+  advance:
+    # Keep running when merge exits 1 on one unreadable PR; skip only if the
+    # workflow was cancelled or merge was cancelled/skipped.
+    needs: merge
+    if: "!cancelled() && (needs.merge.result == 'success' || needs.merge.result == 'failure')"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Only for the checkout. The gate step uses the token of the App.
+    permissions:
+      contents: read
+    # Holds the App key. Allow only the base branch to use this environment.
+    # `deployment: false` uses it without a deployment record:
+    # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idenvironment
+    environment:
+      name: exactmerge-advance
+      deployment: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e  # v3.5.0
+        with:
+          client-id: ${{ vars.ADVANCE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.ADVANCE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-actions: read
+          permission-checks: read
+          permission-issues: read
+          permission-statuses: read
+      - uses: ./
+        with:
+          mode: advance
+          token: ${{ steps.app-token.outputs.token }}
