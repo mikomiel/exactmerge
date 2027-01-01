@@ -40,8 +40,8 @@
       "bytes": 11975
     },
     "exactmerge/forgejo.py": {
-      "sha256": "ee49ffd82cc9e4f1cae484fc8fe2da5576158c49381ec743c59e17329062c349",
-      "bytes": 36959
+      "sha256": "b61f4db3e90d6f231ca64e8864a142a2c8b390848f68cb17834b567173d768d0",
+      "bytes": 37019
     },
     "exactmerge/git_proof.py": {
       "sha256": "8d645112477c153b9249c683c6ba813efa770db656215722c33661447375e929",
