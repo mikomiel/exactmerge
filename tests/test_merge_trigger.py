@@ -143,14 +143,7 @@ def test_review_workflow_uses_trusted_workflow_run_and_default_branch_checkout(
         "persist-credentials": False,
     }
     inputs = {"mode": "review", "token": "${{ github.token }}"}
-    if path.startswith(".github/"):
-        # The product pins a release under its live repository name, which reads an
-        # older default policy path, so it names the policy.
-        live = tomllib.loads(_workflow(".github/exactmerge.toml").read_text(encoding="utf-8"))["repository"]["name"]
-        inputs["policy"] = ".github/exactmerge.toml"
-    else:
-        live = "mikomiel/exactmerge"
-    assert guard["uses"].startswith(f"{live}@")
+    assert guard["uses"].startswith("mikomiel/exactmerge@")
     assert guard["with"] == inputs
     assert "EVENT_HEAD" not in _workflow(path).read_text(encoding="utf-8")
 
