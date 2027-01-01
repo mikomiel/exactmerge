@@ -183,7 +183,9 @@ cannot be read or is not TOML gives the error text in place of the codes
 | `policy_request_sender_invalid` | `request_sender_id` is not a positive integer, or is the reviewer or GitHub Actions | Use the ID of a separate bot |
 | `policy_request_requires_strict_github` | Explicit requests need stricter settings | See [explicit requests](trusted-relay.md#explicit-requests) |
 | `policy_forge_missing`, `policy_forge_invalid`, `policy_forge_conflict` | No forge, an unknown one, or the file and `--forge` differ | See [the forge](cli.md#the-forge) |
-| `forgejo_url_missing`, `forgejo_url_invalid`, `forgejo_token_missing` | `FORGEJO_URL` or `FORGEJO_TOKEN` is absent or unusable | See [Forgejo](cli.md#forgejo) |
+| `forgejo_url_missing`, `forgejo_url_invalid`, `forgejo_token_missing` | `FORGEJO_URL`, or the token from `FORGEJO_TOKEN` or `FORGEJO_TOKEN_FILE`, is absent or unusable | See [Forgejo](cli.md#forgejo) |
+| `forgejo_token_conflict` | `FORGEJO_TOKEN` and `FORGEJO_TOKEN_FILE` are both set | Unset one of them |
+| `forgejo_token_file_unreadable` | The file of `FORGEJO_TOKEN_FILE` cannot be opened, is not a regular file or is longer than 4096 bytes | Name a readable file that holds only the token |
 | `envelope_arguments`, `envelope_unreadable` | The action could not read the output of the run. `envelope_unreadable` exits 1 | Read the log of the step before. If the step before passed, report a bug |
 
 ## Setup
