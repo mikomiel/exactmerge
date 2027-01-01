@@ -214,8 +214,8 @@ _REPO_GIT_ENV = (
 )
 
 
-#: The action under the new name, and under the name before it: the pin uses the live
-#: repository name, which is ``[repository] name`` of the policy.
+#: The action under its name, and under the name before the rename, so that an old second
+#: pin is found too. The one real pin uses ``[repository] name`` of the policy.
 _OWN_ACTION = ("mikomiel/exactmerge@", "mikomiel/merge-guard@")
 
 
@@ -234,7 +234,8 @@ def test_a_second_pin_under_either_workflow_suffix_is_found(tmp_path):
     step = "jobs:\n  j:\n    steps:\n      - uses: mikomiel/exactmerge@" + "0" * 40 + "\n"
     (tmp_path / "a.yml").write_text(step, encoding="utf-8")
     (tmp_path / "b.yaml").write_text(step, encoding="utf-8")
-    assert [name for name, _ in _own_pins(tmp_path)] == ["a.yml", "b.yaml"]
+    (tmp_path / "c.yml").write_text(step.replace("exactmerge", "merge-guard"), encoding="utf-8")
+    assert [name for name, _ in _own_pins(tmp_path)] == ["a.yml", "b.yaml", "c.yml"]
 
 
 def test_the_repository_pins_its_own_release_in_one_place_and_the_tag_names_it():

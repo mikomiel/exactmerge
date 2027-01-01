@@ -4,7 +4,7 @@
 # the workflows that read it.
 
 [repository]
-name = "mikomiel/merge-guard"
+name = "mikomiel/exactmerge"
 base_branch = "main"
 forge = "github"
 
