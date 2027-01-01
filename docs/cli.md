@@ -786,7 +786,7 @@ newer trusted `DISMISSED` review, submitted after the last base-branch change,
 whose GraphQL body starts with
 `<!-- github-review:<reviewed head> -->\n<!-- github-review-base:<reviewed base> -->\n`
 (with `reviewed head` different from the current head, never relying on mutable
-`commit_id`), or with `review-guard` in place of `github-review` in both lines, and ends with `Reviewed-Head: <reviewed head>`. Only then does the
+`commit_id`), or with `review-guard` or `vethead` in place of `github-review` in both lines, and ends with `Reviewed-Head: <reviewed head>`. Only then does the
 GitHub adapter fetch `base` and `head` (`+base:refs/refresh/base` and
 `+head:refs/refresh/head`) into a temporary blobless bare repository and run
 `exactmerge.git_proof.is_clean_refresh`. Any error, missing token, timeout, or
