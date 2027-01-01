@@ -64,9 +64,13 @@ def test_the_merge_workflow_has_one_prerequisite_trigger():
     }
     assert document["permissions"] == {}
     assert document["jobs"]["merge"]["needs"] == "gate"
-    assert document["jobs"]["merge"]["if"] == "needs.gate.result == 'success'"
+    assert document["jobs"]["merge"]["if"] == (
+        "!cancelled() && (needs.gate.result == 'success' || needs.gate.result == 'failure')"
+    )
     assert document["jobs"]["advance"]["needs"] == "merge"
-    assert document["jobs"]["advance"]["if"] == "needs.merge.result == 'success'"
+    assert document["jobs"]["advance"]["if"] == (
+        "!cancelled() && (needs.merge.result == 'success' || needs.merge.result == 'failure')"
+    )
 
 
 def test_the_example_teaches_the_same_single_trigger():
@@ -201,7 +205,9 @@ def test_the_product_runs_the_advance_example_from_its_default_branch():
     example_doc = _load(_workflow("examples/advance.yml"))
     example = example_doc["jobs"]["advance"]
     assert own.pop("needs") == "merge"
-    assert own.pop("if") == "needs.merge.result == 'success'"
+    assert own.pop("if") == (
+        "!cancelled() && (needs.merge.result == 'success' || needs.merge.result == 'failure')"
+    )
     assert own.pop("permissions") == example_doc["permissions"]
     example.pop("if")
     assert own["steps"][-1].pop("uses") == "./"

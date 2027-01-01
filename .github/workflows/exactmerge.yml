@@ -37,9 +37,10 @@ jobs:
           token: ${{ github.token }}
 
   merge:
-    # Skip merge when the publishing job failed or was cancelled.
+    # Keep running when gate exits 1 after publishing other PR verdicts; skip
+    # only if the workflow was cancelled or gate was cancelled/skipped.
     needs: gate
-    if: needs.gate.result == 'success'
+    if: "!cancelled() && (needs.gate.result == 'success' || needs.gate.result == 'failure')"
     # The only fact the release workflow needs. A merge that lands nothing leaves
     # it "false", so an hourly sweep or a review pass costs no release run.
     outputs:
@@ -80,9 +81,10 @@ jobs:
       pull-requests: write
 
   advance:
-    # Skip advance when merge failed, was cancelled, or was skipped.
+    # Keep running when merge exits 1 on one unreadable PR; skip only if the
+    # workflow was cancelled or merge was cancelled/skipped.
     needs: merge
-    if: needs.merge.result == 'success'
+    if: "!cancelled() && (needs.merge.result == 'success' || needs.merge.result == 'failure')"
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # Only for the checkout. The gate step uses the token of the App.
