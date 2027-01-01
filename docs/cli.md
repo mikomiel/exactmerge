@@ -792,6 +792,10 @@ GitHub adapter fetch `base` and `head` (`+base:refs/refresh/base` and
 `merge_guard.git_proof.is_clean_refresh`. Any error, missing token, timeout, or
 failed proof fails closed and keeps the original pending reason.
 
+The git of this fetch, and of the [fork scan](reusable-workflows.md#fork-scan), keeps only
+`GIT_HTTP_PROXY_AUTHMETHOD`, `GIT_SSL_CAINFO` and `GIT_SSL_CAPATH` of your `GIT_*`
+variables, for a proxy with authentication or a private certificate authority.
+
 When proven, the review verdict is `("success", "approved_clean_refresh")`. Exact-head
 CI checks, `additional_check_not_green`, `pull_request_from_fork`, and sensitive-path
 checks still run unchanged.

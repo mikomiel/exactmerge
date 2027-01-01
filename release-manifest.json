@@ -44,12 +44,12 @@
       "bytes": 35424
     },
     "merge_guard/git_proof.py": {
-      "sha256": "873ff67d12e949a1402303faad974adbeed424eee0438b82df4c11b32cdec346",
-      "bytes": 20473
+      "sha256": "ff9476a6b2df12bbc44f5b02d8699e3300f8381c0ceb1c7dfbb6bee8daa9ed0a",
+      "bytes": 20780
     },
     "merge_guard/github.py": {
-      "sha256": "72f3ca6010e5901e520d3cfac0273484327238f966d8045a6b0aef789abf0ff0",
-      "bytes": 39592
+      "sha256": "cfc01c735d4dee2fd11fec3346439d2473b76707722e2fe5e8148b06cf96c0cf",
+      "bytes": 39654
     },
     "merge_guard/operations.py": {
       "sha256": "60ddbfe5672ea5e093e4309ef9ccbb8740fb0f6f1918e6a59d9426a11063acd6",
