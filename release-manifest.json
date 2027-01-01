@@ -36,20 +36,20 @@
       "bytes": 32036
     },
     "exactmerge/forge.py": {
-      "sha256": "d9346589b66c0dfdc01a1ca6bb0a12cd5f671bb63c417b833cb4fb31d84f2866",
-      "bytes": 11774
+      "sha256": "70e30ab1b4b858b81cec0f375b015c69dcc2039d07e102a2df2d3353dbda3b95",
+      "bytes": 11975
     },
     "exactmerge/forgejo.py": {
-      "sha256": "3ecba7b6ecafb26e6ad223f6c77c10c32068ccf6860c4566474eaab7cb52dd7d",
-      "bytes": 35423
+      "sha256": "ee49ffd82cc9e4f1cae484fc8fe2da5576158c49381ec743c59e17329062c349",
+      "bytes": 36959
     },
     "exactmerge/git_proof.py": {
-      "sha256": "2afa0f096854ba31aedb83ff815287401fc9c001455ec5f814b9f278f00a501e",
-      "bytes": 20471
+      "sha256": "8d645112477c153b9249c683c6ba813efa770db656215722c33661447375e929",
+      "bytes": 20778
     },
     "exactmerge/github.py": {
-      "sha256": "f928aa94e755b15f38a25186982fc2e45359f673380b4791035081ce6d15b7b6",
-      "bytes": 39589
+      "sha256": "1a022787b505238c35d79ad5071c9ebad8d1a5cecefff77fae5b922c88b55216",
+      "bytes": 39752
     },
     "exactmerge/operations.py": {
       "sha256": "60ddbfe5672ea5e093e4309ef9ccbb8740fb0f6f1918e6a59d9426a11063acd6",

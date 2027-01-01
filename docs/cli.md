@@ -792,6 +792,10 @@ GitHub adapter fetch `base` and `head` (`+base:refs/refresh/base` and
 `exactmerge.git_proof.is_clean_refresh`. Any error, missing token, timeout, or
 failed proof fails closed and keeps the original pending reason.
 
+The git of this fetch, and of the [fork scan](reusable-workflows.md#fork-scan), keeps only
+`GIT_HTTP_PROXY_AUTHMETHOD`, `GIT_SSL_CAINFO` and `GIT_SSL_CAPATH` of your `GIT_*`
+variables, for a proxy with authentication or a private certificate authority.
+
 When proven, the review verdict is `("success", "approved_clean_refresh")`. Exact-head
 CI checks, `additional_check_not_green`, `pull_request_from_fork`, and sensitive-path
 checks still run unchanged.
@@ -930,6 +934,7 @@ environment:
 | --- | --- |
 | `FORGEJO_URL` | The base URL of the instance, for example `https://forgejo.example`. It must use `https`, or `http` to `localhost`, `127.0.0.1` or `::1`. It must not contain a user name or a password, not even an empty one before an `@`, and it must not contain `?`, `#`, a space or a control character (Unicode category Cc: U+0000 to U+001F and U+007F to U+009F). The host and the port must not hold `%`, percent-encoded or not. A port, when it names one, is a number from 1 to 65535 |
 | `FORGEJO_TOKEN` | An access token with the scopes `read:user`, `read:repository` and `read:issue`. A caller that writes through the library also needs `write:repository` and `write:issue` |
+| `FORGEJO_TOKEN_FILE` | Instead of `FORGEJO_TOKEN`: the path of a file that holds the token, for example a container secret. A symbolic link is followed. It must be a regular file of at most 4096 bytes. Do not set both variables. An empty variable counts as not set |
 
 The account of the token needs admin permission on the repository. Forgejo
 shows the permission of another account only to an administrator, and the gate
@@ -949,6 +954,10 @@ reads. When Actions is off for the repository, the read fails with
 
 A missing or unusable value is refused before the first request with
 `forgejo_url_missing`, `forgejo_url_invalid` or `forgejo_token_missing`, exit 2.
+The token, from the variable or from the file, may end with one line end (`\n`
+or `\r\n`), which is removed. It must be UTF-8 without white space. Both
+variables set is `forgejo_token_conflict`. A file that cannot be opened, is not
+a regular file or is too long is `forgejo_token_file_unreadable`.
 A URL that does not parse, for example an IPv6 address without its closing
 bracket, is `forgejo_url_invalid`, and so is a port outside 1 to 65535.
 The adapter sends the token only in the `Authorization` header. It does not
@@ -992,7 +1001,7 @@ as follows:
   of a job of the head does (`/ <job> (<event>)`): that job is the evidence.
   Every other status is a status, as on GitHub, and it must be `success`.
 - **The gate status.** The gate status (`gate_context`) counts only when the
-  account of `FORGEJO_TOKEN` wrote it. A gate status from another account is
+  account of the token wrote it. A gate status from another account is
   refused with `untrusted_review_status`. Give the gate an account of its own:
   a person who can use that account can write a gate status that counts.
 - **Reviews.** `APPROVED`, `REQUEST_CHANGES`, `COMMENT` and `PENDING` have the
@@ -1066,7 +1075,7 @@ Limits of this release:
   head](#the-reviewed-head).
 - While another account has a pending review on an open pull request, that pull
   request cannot be read (`forgejo_review_list_incomplete`), unless the account
-  of `FORGEJO_TOKEN` is a site administrator: Forgejo counts that review but does
+  of the token is a site administrator: Forgejo counts that review but does
   not return it. Its head gets no success, each `review` run exits 1, and `merge`
   does not merge it ([A pull request that cannot be
   read](#a-pull-request-that-cannot-be-read)). Any account that can submit a

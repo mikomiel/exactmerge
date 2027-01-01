@@ -87,6 +87,11 @@ def template_path(raw: str) -> str:
     return f"{path}?page={pages[0]}" if pages else path
 
 
+def strip_line_end(token: str) -> str:
+    """``token`` without one trailing line end, which a secret file often has."""
+    return token[:-2] if token.endswith("\r\n") else token.removesuffix("\n")
+
+
 def status_class(code: int | None) -> str:
     if code is None:
         return "error"

@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -166,6 +167,27 @@ class Pull:
 @pytest.fixture
 def change(tmp_path, forge):
     return Pull(tmp_path)
+
+
+def test_git_keeps_only_the_transport_variables_of_the_caller(monkeypatch):
+    kept = {"GIT_HTTP_PROXY_AUTHMETHOD": "basic", "GIT_SSL_CAINFO": "fake-ca.pem",
+            "GIT_SSL_CAPATH": "fake-ca-dir"}
+    dropped = ("GIT_SSL_NO_VERIFY", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_DIR",
+               "GIT_PROXY_COMMAND")
+    for name, value in (kept | dict.fromkeys(dropped, "1")).items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "untrusted")
+    env = fork_scan.git_env()
+    assert {name: env.get(name) for name in kept} == kept
+    assert not set(dropped) & set(env)
+    assert env["GIT_CONFIG_GLOBAL"] == "/dev/null"
+
+
+def test_the_script_starts_as_the_workflow_starts_it(tmp_path):
+    script = ROOT / "scripts" / "fork_scan.py"
+    done = subprocess.run([sys.executable, "-I", "-B", str(script), "--help"], cwd=tmp_path,
+                          capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
 
 
 def test_fetch_gives_the_merge_base_and_no_file(change, tmp_path):

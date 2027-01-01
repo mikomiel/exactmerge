@@ -603,9 +603,18 @@ def test_github_prove_clean_refresh_guards_and_hardened_fetch(monkeypatch):
     monkeypatch.setenv("GH_TOKEN", "bad\ntoken")
     assert adapter.prove_clean_refresh("a" * 40, "b" * 40, "c" * 40, "d" * 40) is False
 
+    monkeypatch.setenv("GH_TOKEN", "bad-token\n\n")
+    assert adapter.prove_clean_refresh("a" * 40, "b" * 40, "c" * 40, "d" * 40) is False
+
     secret = "example-test-credential-value"
-    monkeypatch.setenv("GH_TOKEN", secret)
+    monkeypatch.setenv("GH_TOKEN", secret + "\r\n")  # one trailing line end is removed
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/tmp/untrusted")
+    kept = {"GIT_HTTP_PROXY_AUTHMETHOD": "basic", "GIT_SSL_CAINFO": "fake-ca.pem",
+            "GIT_SSL_CAPATH": "fake-ca-dir"}
+    dropped = ("GIT_SSL_NO_VERIFY", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_DIR",
+               "GIT_PROXY_COMMAND")
+    for name, value in (kept | dict.fromkeys(dropped, "1")).items():
+        monkeypatch.setenv(name, value)
 
     def capture(cmd, **kwargs):
         env = kwargs["env"]
@@ -655,6 +664,8 @@ def test_github_prove_clean_refresh_guards_and_hardened_fetch(monkeypatch):
     assert fetch_env["GIT_ALLOW_PROTOCOL"] == "https"
     assert fetch_env["EXACTMERGE_GIT_TOKEN"] == secret
     assert "GH_TOKEN" not in fetch_env
+    assert {name: fetch_env.get(name) for name in kept} == kept
+    assert not set(dropped) & set(fetch_env)
 
 
 @pytest.mark.parametrize("effect", [

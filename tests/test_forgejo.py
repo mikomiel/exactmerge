@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import dataclasses
+import os
+import signal
 import socket
+import traceback
 import urllib.error
 
 import pytest
@@ -120,6 +123,82 @@ def test_the_environment_names_the_instance_and_the_token(monkeypatch):
         forgejo.Forgejo.from_environment(policy())
     monkeypatch.setenv("FORGEJO_TOKEN", "t")
     assert forgejo.Forgejo.from_environment(policy()).root == "https://forgejo.example/api/v1"
+
+
+def token_file(tmp_path, content):
+    path = tmp_path / "token"
+    path.write_bytes(content)
+    return {"FORGEJO_TOKEN_FILE": str(path)}
+
+
+def token_link(tmp_path):
+    token_file(tmp_path, b"fake-token\n")
+    (tmp_path / "link").symlink_to("token")
+    return {"FORGEJO_TOKEN_FILE": str(tmp_path / "link")}
+
+
+def token_fifo(tmp_path):
+    os.mkfifo(tmp_path / "fifo")
+    return {"FORGEJO_TOKEN_FILE": str(tmp_path / "fifo")}
+
+
+@pytest.fixture
+def deadline():
+    """Fail a test that blocks, for example in the open of a FIFO."""
+    def expire(signum, frame):
+        raise AssertionError("the read of the token blocked")
+
+    previous = signal.signal(signal.SIGALRM, expire)
+    signal.alarm(5)
+    yield
+    signal.alarm(0)
+    signal.signal(signal.SIGALRM, previous)
+
+
+@pytest.mark.parametrize("environment, token", [
+    (lambda p: token_file(p, b"fake-token"), "fake-token"),
+    (lambda p: token_file(p, b"fake-token\n"), "fake-token"),
+    (lambda p: token_file(p, b"fake-token\r\n"), "fake-token"),
+    (lambda p: token_file(p, b"x" * 4096), "x" * 4096),
+    (token_link, "fake-token"),
+    (lambda p: {"FORGEJO_TOKEN": "fake-token\n", "FORGEJO_TOKEN_FILE": ""}, "fake-token"),
+    (lambda p: {"FORGEJO_TOKEN": "fake-token\r\n"}, "fake-token"),
+], ids=["file", "lf", "crlf", "longest", "link", "variable-lf", "variable-crlf"])
+def test_the_token_of_the_environment_or_of_its_file(monkeypatch, tmp_path, deadline,
+                                                     environment, token):
+    monkeypatch.delenv("FORGEJO_TOKEN", raising=False)
+    monkeypatch.setenv("FORGEJO_URL", FORGEJO_URL)
+    for name, value in environment(tmp_path).items():
+        monkeypatch.setenv(name, value)
+    assert forgejo.Forgejo.from_environment(policy())._token == token
+
+
+@pytest.mark.parametrize("environment, code", [
+    (token_fifo, "forgejo_token_file_unreadable"),
+    (lambda p: {"FORGEJO_TOKEN_FILE": str(p)}, "forgejo_token_file_unreadable"),
+    (lambda p: {"FORGEJO_TOKEN_FILE": str(p / "absent")}, "forgejo_token_file_unreadable"),
+    (lambda p: token_file(p, b"x" * 4097), "forgejo_token_file_unreadable"),
+    (lambda p: token_file(p, b"fake-token\xff"), "forgejo_token_missing"),
+    (lambda p: token_file(p, b""), "forgejo_token_missing"),
+    (lambda p: token_file(p, b"fake-token\n\n"), "forgejo_token_missing"),
+    (lambda p: token_file(p, b"fake-token\r"), "forgejo_token_missing"),
+    (lambda p: {"FORGEJO_TOKEN": "fake-token\n\n"}, "forgejo_token_missing"),
+    (lambda p: {"FORGEJO_TOKEN": "fake-token\udcff"}, "forgejo_token_missing"),
+    (lambda p: {"FORGEJO_TOKEN": "fake-token", **token_file(p, b"fake-token")},
+     "forgejo_token_conflict"),
+], ids=["fifo", "directory", "missing", "too-long", "not-utf-8", "empty", "two-lf", "cr",
+        "variable-two-lf", "variable-not-utf-8", "both"])
+def test_an_unusable_token_of_the_environment_is_refused(monkeypatch, tmp_path, deadline,
+                                                         environment, code):
+    monkeypatch.delenv("FORGEJO_TOKEN", raising=False)
+    monkeypatch.setenv("FORGEJO_URL", FORGEJO_URL)
+    for name, value in environment(tmp_path).items():
+        monkeypatch.setenv(name, value)
+    with pytest.raises(mg.Unusable) as refused:
+        forgejo.Forgejo.from_environment(policy())
+    assert str(refused.value) == code
+    printed = "".join(traceback.format_exception(refused.value))
+    assert "fake-token" not in printed and str(tmp_path) not in printed
 
 
 def test_the_adapter_reads_only_a_policy_that_names_forgejo():

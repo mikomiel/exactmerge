@@ -23,6 +23,10 @@ MAX_CLEAN_REFRESH_MERGES = 64
 MAX_SHARED_ORDINARY_BLOBS = 64
 MAX_SHARED_ORDINARY_BLOB_BYTES = 1024 * 1024
 MAX_SHARED_ORDINARY_TOTAL_BYTES = 4 * 1024 * 1024
+#: The only GIT_* variables of the caller that a fetch keeps. Without them git can fail behind
+#: a proxy with authentication or with a private certificate authority.
+TRANSPORT_GIT_VARIABLES = frozenset({"GIT_HTTP_PROXY_AUTHMETHOD", "GIT_SSL_CAINFO",
+                                     "GIT_SSL_CAPATH"})
 _REGULAR_MODES = frozenset({"100644", "100755"})
 _IDENTITY = {f"GIT_{role}_{field}": value for role in ("AUTHOR", "COMMITTER")
              for field, value in (("NAME", "exactmerge"), ("EMAIL", "refresh@example.invalid"))}

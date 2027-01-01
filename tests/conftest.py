@@ -7,6 +7,12 @@ import pytest
 from exactmerge import queue_land, queue_turn
 
 
+@pytest.fixture(autouse=True)
+def no_inherited_token_file(monkeypatch):
+    """A test that sets ``FORGEJO_TOKEN`` must not also see the token file of the caller."""
+    monkeypatch.delenv("FORGEJO_TOKEN_FILE", raising=False)
+
+
 @pytest.fixture
 def unchecked_reads(monkeypatch):
     """Let a damaged read through, to test that each later step is safe with it too.
