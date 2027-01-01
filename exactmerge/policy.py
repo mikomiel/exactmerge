@@ -394,7 +394,7 @@ def _review_reviewed_head_code(item: dict[str, Any], head: str) -> str | None:
 
 # The marker names of the supported review engines. Both lines must have the same name.
 _REVIEW_MARKERS = re.compile(
-    r"\A<!-- (?P<name>github-review|review-guard):(?P<head>[0-9a-f]{40}) -->\n"
+    r"\A<!-- (?P<name>github-review|review-guard|vethead):(?P<head>[0-9a-f]{40}) -->\n"
     r"<!-- (?P=name)-base:(?P<base>[0-9a-f]{40}) -->\n"
 )
 CLEAN_REFRESH_VERDICTS = frozenset({
@@ -447,8 +447,8 @@ def clean_refresh_target(candidate: dict[str, Any], base_changed_at: str | None,
 
     Requires an attached, unedited GraphQL ``edit_state`` whose body starts with
     ``<!-- github-review:<reviewed_head> -->\\n<!-- github-review-base:<reviewed_base> -->\\n``
-    (with ``reviewed_head != head``), or with ``review-guard`` in place of ``github-review``
-    in both lines, and ends with ``Reviewed-Head: <reviewed_head>``.
+    (with ``reviewed_head != head``), or with ``review-guard`` or ``vethead`` in place of
+    ``github-review`` in both lines, and ends with ``Reviewed-Head: <reviewed_head>``.
     Never relies on mutable ``candidate["commit_id"]``. Refuses an approval
     submitted at or before ``base_changed_at``.
     """
