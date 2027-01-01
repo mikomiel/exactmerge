@@ -37,5 +37,5 @@ runs:
         GO_TEST_TIMEOUT: ${{ inputs.test-timeout }}
         GO_FUZZ: ${{ inputs.fuzz }}
         GO_FUZZ_TIME: ${{ inputs.fuzz-time }}
-        MERGE_GUARD_PYTHON: ${{ steps.python.outputs.python-path }}
-      run: '"$MERGE_GUARD_PYTHON" -I "$GITHUB_ACTION_PATH/go_check.py"'
+        EXACTMERGE_PYTHON: ${{ steps.python.outputs.python-path }}
+      run: '"$EXACTMERGE_PYTHON" -I "$GITHUB_ACTION_PATH/go_check.py"'

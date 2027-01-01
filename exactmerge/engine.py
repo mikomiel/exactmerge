@@ -1,4 +1,4 @@
-"""Run merge-guard for one repository: publish the review status, or merge.
+"""Run ExactMerge for one repository: publish the review status, or merge.
 
 Ported from mikomiel/ci-burst `scripts/github_pr_automation.py` at main
 31a0fefe: the same trusted-context guard, listing/deep-collection split,

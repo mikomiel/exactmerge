@@ -6,10 +6,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from merge_guard import queue_status as qs
-from merge_guard.operations import OperationRefused
-from merge_guard.queue_state import QueueStateError
-from merge_guard.queue_turn import RepositoryTurn
+from exactmerge import queue_status as qs
+from exactmerge.operations import OperationRefused
+from exactmerge.queue_state import QueueStateError
+from exactmerge.queue_turn import RepositoryTurn
 
 A, B = "a" * 40, "b" * 40
 ACTIVE = "queue=active reason=- owner=queue pos=1"

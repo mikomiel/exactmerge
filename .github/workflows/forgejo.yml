@@ -21,8 +21,8 @@ on:
     branches: [main]
   pull_request:
     paths:
-      - "merge_guard/**"
-      - "scripts/merge_guard.py"
+      - "exactmerge/**"
+      - "scripts/exactmerge.py"
       - "tests/test_forgejo_live.py"
       - "requirements-dev.txt"
       - ".github/workflows/forgejo.yml"
@@ -74,19 +74,19 @@ jobs:
       - name: Run the Forgejo adapter against the instance
         env:
           FORGEJO_CONTAINER: ${{ job.services.forgejo.id }}
-          MERGE_GUARD_FORGEJO_LIVE_URL: http://localhost:3000
-          MERGE_GUARD_FORGEJO_LIVE_ADMIN: forge-admin
+          EXACTMERGE_FORGEJO_LIVE_URL: http://localhost:3000
+          EXACTMERGE_FORGEJO_LIVE_ADMIN: forge-admin
         run: |
           # The administrator password exists only in this step and in the
           # throwaway instance.
-          MERGE_GUARD_FORGEJO_LIVE_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
-          echo "::add-mask::$MERGE_GUARD_FORGEJO_LIVE_PASSWORD"
-          export MERGE_GUARD_FORGEJO_LIVE_PASSWORD
+          EXACTMERGE_FORGEJO_LIVE_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
+          echo "::add-mask::$EXACTMERGE_FORGEJO_LIVE_PASSWORD"
+          export EXACTMERGE_FORGEJO_LIVE_PASSWORD
           docker exec --user git "$FORGEJO_CONTAINER" forgejo admin user create --admin \
-            --username "$MERGE_GUARD_FORGEJO_LIVE_ADMIN" \
-            --email "$MERGE_GUARD_FORGEJO_LIVE_ADMIN@example.com" \
-            --password="$MERGE_GUARD_FORGEJO_LIVE_PASSWORD" \
+            --username "$EXACTMERGE_FORGEJO_LIVE_ADMIN" \
+            --email "$EXACTMERGE_FORGEJO_LIVE_ADMIN@example.com" \
+            --password="$EXACTMERGE_FORGEJO_LIVE_PASSWORD" \
             --must-change-password=false
-          # The module skips only without MERGE_GUARD_FORGEJO_LIVE_URL, which
+          # The module skips only without EXACTMERGE_FORGEJO_LIVE_URL, which
           # this step sets; -rs would name a skip.
           python -m pytest -q -rs tests/test_forgejo_live.py

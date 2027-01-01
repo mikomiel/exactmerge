@@ -412,7 +412,7 @@ def _view(row: Mapping[str, Any], number: int, inspected: Mapping[str, Any]) -> 
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python3 -m merge_guard.queue_parks",
+    parser = argparse.ArgumentParser(prog="python3 -m exactmerge.queue_parks",
                                      description="Show whether a park can end. Writes nothing.")
     parser.add_argument("--state", required=True, type=Path, metavar="PATH")
     parser.add_argument("--repository", required=True, action="append", metavar="NAME")
@@ -434,7 +434,7 @@ def main(argv: list[str] | None = None) -> int:
     except (AnswerUnusable, QueueStateError, TypeError) as exc:  # TypeError: a value of a wrong type
         code = str(exc) if isinstance(exc, QueueStateError) else "queue_inspection_unusable"
         print(json.dumps({"error": code}))
-        print(f"merge_guard_refused: {code}", file=sys.stderr)
+        print(f"exactmerge_refused: {code}", file=sys.stderr)
         return 2
     print(json.dumps({"from": args.source, "pr": args.pr, **result}, sort_keys=True))
     return 0

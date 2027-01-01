@@ -1,14 +1,14 @@
-# Replace before use: the merge-guard ref with the release SHA.
-# .github/workflows/merge-guard-merge.yml — runs whenever the gate publishes.
+# Replace before use: the ExactMerge ref with the release SHA.
+# .github/workflows/exactmerge-merge.yml — runs whenever the gate publishes.
 #
 # The review workflow is the only prerequisite trigger. It is itself triggered
 # by CI and by the review relay, so both paths still reach a merge attempt
 # without evaluating a head twice (issue #23).
-name: merge-guard merge
+name: exactmerge merge
 
 on:
   workflow_run:
-    workflows: ["merge-guard review"]
+    workflows: ["exactmerge review"]
     types: [completed]
   schedule:
     - cron: "17 * * * *"
@@ -24,7 +24,7 @@ permissions:
   statuses: read
 
 concurrency:
-  group: merge-guard-merge
+  group: exactmerge-merge
   cancel-in-progress: false
 
 jobs:
@@ -42,7 +42,7 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       - id: gate
-        uses: mikomiel/merge-guard@0000000000000000000000000000000000000000  # pin the release SHA
+        uses: mikomiel/exactmerge@0000000000000000000000000000000000000000  # pin the release SHA
         with:
           mode: merge
           token: ${{ github.token }}

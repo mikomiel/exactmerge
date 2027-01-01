@@ -10,8 +10,8 @@ import yaml
 from test_reviewed_head_engine import Edits, record, rest, strict
 from test_runner import BASE, HEAD, OTHER, REVIEWER_ID, check, pull
 
-from merge_guard import engine, policy
-from merge_guard.forge import ApiError
+from exactmerge import engine, policy
+from exactmerge.forge import ApiError
 
 BOT = {"type": "Bot", "id": 71}
 RULE = replace(strict(), forge="github", request_sender_id=71, merge_workflow="merge-request.yml")

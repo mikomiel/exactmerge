@@ -17,10 +17,10 @@ from email.message import Message
 from pathlib import Path
 from typing import Any, Self
 
-from merge_guard import engine
-from merge_guard import policy as mg
-from merge_guard.forgejo import Forgejo
-from merge_guard.github import GitHub
+from exactmerge import engine
+from exactmerge import policy as mg
+from exactmerge.forgejo import Forgejo
+from exactmerge.github import GitHub
 
 CASES = Path(__file__).resolve().parent / "fixtures" / "forge"
 FORGES = ("github", "forgejo")

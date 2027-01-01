@@ -18,7 +18,7 @@ from .policy import Unusable, valid_sha
 
 #: The commits between two merges need an identity. They are deleted with the scratch.
 _IDENTITY = {f"GIT_{role}_{field}": value for role in ("AUTHOR", "COMMITTER")
-             for field, value in (("NAME", "merge-guard"), ("EMAIL", "batch@example.invalid"))}
+             for field, value in (("NAME", "exactmerge"), ("EMAIL", "batch@example.invalid"))}
 
 
 @dataclass(frozen=True)
@@ -118,7 +118,7 @@ def combine(clone: Path, base: str, members: Sequence[Candidate]) -> str:
     if not members or not valid_sha(base) or not all(_usable(item) for item in members):
         raise Unusable("batch_candidate_invalid")
     try:
-        with tempfile.TemporaryDirectory(prefix="merge-guard-") as scratch:
+        with tempfile.TemporaryDirectory(prefix="exactmerge-") as scratch:
             return _merge(clone, Path(scratch), base, members)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise Unusable("batch_git_failed") from exc

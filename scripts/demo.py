@@ -14,7 +14,7 @@ import types
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-# Before scripts/, which has a merge_guard.py that would hide the package.
+# Before scripts/, which has an exactmerge.py that would hide the package.
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
 if sys.version_info < (3, 13):  # a person can start this with any Python
@@ -22,7 +22,7 @@ if sys.version_info < (3, 13):  # a person can start this with any Python
 
 import forge_replay
 
-from merge_guard import reasons
+from exactmerge import reasons
 
 SCENES = (
     ("approval-on-older-head",
@@ -84,7 +84,7 @@ def show(number: int, name: str, situation: str) -> bool:
 
 
 def main() -> int:
-    print("merge-guard decides whether a pull request may merge without a person. It needs an")
+    print("ExactMerge decides whether a pull request may merge without a person. It needs an")
     print("approval and green checks on the exact current commit, and only allowed paths changed.")
     print("Its `review` status shows whether the approval counts.")
     print("\nOffline demo: the real engine decides five recorded cases. Nothing is contacted, and")

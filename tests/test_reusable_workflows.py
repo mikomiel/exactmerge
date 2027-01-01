@@ -168,7 +168,7 @@ PRODUCT_RULES_FOR_METADATA = (
 
 
 def gitleaks(tmp_path):
-    tool = Path(os.environ.get("RUNNER_TEMP", tmp_path)) / "merge-guard-tools/gitleaks"
+    tool = Path(os.environ.get("RUNNER_TEMP", tmp_path)) / "exactmerge-tools/gitleaks"
     if not tool.is_file():
         if not (binary := shutil.which("gitleaks")):
             pytest.skip("Gitleaks unavailable outside the checks job")

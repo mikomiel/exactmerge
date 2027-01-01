@@ -3,7 +3,7 @@
 GitHub closes a pull request's linked issues only when the identity that performs
 the merge holds ``issues: write``; without it the auto-close is skipped silently,
 which is why bot merges left tracking issues open while human merges closed them
-one second later (merge-guard#58, #37 against #44, #60). The engine therefore
+one second later (exactmerge#58, #37 against #44, #60). The engine therefore
 repeats the close from ``closingIssuesReferences`` -- GitHub's own parse of the
 body -- and never models Markdown itself.
 """
@@ -18,8 +18,8 @@ import pytest
 import yaml
 from test_runner import HEAD, Fake, policy, pull
 
-from merge_guard import engine as runner
-from merge_guard import github as github_adapter
+from exactmerge import engine as runner
+from exactmerge import github as github_adapter
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -119,7 +119,7 @@ def test_a_dry_run_closes_nothing():
 
 def test_the_merge_workflow_grants_issues_write():
     document = yaml.safe_load(
-        (ROOT / ".github" / "workflows" / "merge-guard-merge.yml").read_text(encoding="utf-8"))
+        (ROOT / ".github" / "workflows" / "exactmerge-merge.yml").read_text(encoding="utf-8"))
     assert document["permissions"]["issues"] == "write"
 
 
@@ -127,7 +127,7 @@ def test_the_consumer_example_grants_the_same_permissions():
     """A consumer copies the example, so a missing scope there disables closing."""
     example = yaml.safe_load((ROOT / "examples" / "merge.yml").read_text(encoding="utf-8"))
     workflow = yaml.safe_load(
-        (ROOT / ".github" / "workflows" / "merge-guard-merge.yml").read_text(encoding="utf-8"))
+        (ROOT / ".github" / "workflows" / "exactmerge-merge.yml").read_text(encoding="utf-8"))
     assert example["permissions"] == workflow["permissions"]
     assert example["permissions"]["issues"] == "write"
 

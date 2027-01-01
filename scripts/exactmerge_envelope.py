@@ -110,12 +110,12 @@ def _advance_row(item: dict[str, Any], texts: dict[str, Any]) -> tuple[str, str,
 
 
 def summary(envelope: Any, texts: dict[str, Any]) -> str:
-    """The envelope as Markdown. ``texts`` is the table of ``merge_guard/reasons.py``."""
+    """The envelope as Markdown. ``texts`` is the table of ``exactmerge/reasons.py``."""
     if not isinstance(envelope, dict) or not {"mode", "result"} <= envelope.keys():
-        return f"### merge-guard\n\n{NO_RESULT}\n"
+        return f"### exactmerge\n\n{NO_RESULT}\n"
     mode, result = envelope["mode"], envelope["result"]
-    lines = [f"### merge-guard {mode}" if mode in ("merge", "review", "advance")
-             else "### merge-guard", ""]
+    lines = [f"### exactmerge {mode}" if mode in ("merge", "review", "advance")
+             else "### exactmerge", ""]
     if "error" in envelope:
         codes = _codes(envelope["error"])
         # The merge can have landed, so "run again" is not the first thing to do.
@@ -142,9 +142,9 @@ def summary(envelope: Any, texts: dict[str, Any]) -> str:
 def write_summary(envelope_path: str, summary_path: str) -> None:
     """Append the summary. No failure here may change the result of the gate."""
     try:
-        # In front of scripts/, where merge_guard.py would hide the package.
+        # In front of scripts/, where exactmerge.py would hide the package.
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-        from merge_guard import reasons
+        from exactmerge import reasons
 
         try:
             text = summary(json.loads(Path(envelope_path).read_text(encoding="utf-8")),
@@ -154,7 +154,7 @@ def write_summary(envelope_path: str, summary_path: str) -> None:
         with Path(summary_path).open("a", encoding="utf-8") as handle:
             handle.write(text)
     except (OSError, ImportError) as exc:
-        print(f"merge-guard: no job summary ({type(exc).__name__})", file=sys.stderr)
+        print(f"exactmerge: no job summary ({type(exc).__name__})", file=sys.stderr)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -163,14 +163,14 @@ def main(argv: list[str] | None = None) -> int:
         write_summary(args[2], args[3])
         return 0
     if len(args) != 3:
-        print("merge_guard_refused: envelope_arguments", file=sys.stderr)
+        print("exactmerge_refused: envelope_arguments", file=sys.stderr)
         return 2
     envelope_path, output_path = Path(args[1]), Path(args[2])
     try:
         envelope = json.loads(envelope_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         # Fail closed: an unreadable envelope must never read as a merge.
-        print("merge_guard_refused: envelope_unreadable", file=sys.stderr)
+        print("exactmerge_refused: envelope_unreadable", file=sys.stderr)
         return 1
     with output_path.open("a", encoding="utf-8") as handle:
         handle.write(f"merged={'true' if merged(envelope) else 'false'}\n")

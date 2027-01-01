@@ -11,10 +11,10 @@ from test_cli import POLICY, next_line, texts
 from test_isolation import Several
 from test_runner import BASE, check, review, status
 
-from merge_guard import cli
-from merge_guard import engine as runner
-from merge_guard import policy as mg
-from merge_guard.batch import Candidate, plan
+from exactmerge import cli
+from exactmerge import engine as runner
+from exactmerge import policy as mg
+from exactmerge.batch import Candidate, plan
 
 START = "9" * 40  # the commit on the base branch that a stale pull request started from
 OLD = "8" * 40  # the base branch when GitHub last updated a stale pull request
@@ -207,7 +207,7 @@ def test_apply_is_refused_before_anything_is_read(monkeypatch, tmp_path, capsys)
     assert command(monkeypatch, tmp_path, capsys, None, "--apply") == (
         cli.EXIT_UNUSABLE, {"mode": "batch", "apply": True, "result": None, "error": "batch_is_read_only",
                              **texts("batch_is_read_only")},
-        "merge_guard_refused: batch_is_read_only\n" + next_line("batch_is_read_only"), [])
+        "exactmerge_refused: batch_is_read_only\n" + next_line("batch_is_read_only"), [])
 
 
 @pytest.mark.parametrize("broken", [("pull", 1, DOWN), ("pull", 2, DOWN), ("reviews", 2, DOWN)])
@@ -218,7 +218,7 @@ def test_an_unreadable_pull_request_fails_the_run_after_the_others(monkeypatch, 
     assert [item["number"] for item in out["result"]["batch"]] == [2, 3]
     assert out["result"]["left_out"] == [
         {"number": 1, "head": sha(1), "reason": "github_api_failed", **DOWN.detail}]
-    assert "merge_guard_refused: github_api_failed" in err
+    assert "exactmerge_refused: github_api_failed" in err
 
 
 def test_an_unreadable_base_branch_fails_the_run(monkeypatch, tmp_path, capsys):

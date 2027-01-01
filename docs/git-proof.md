@@ -1,6 +1,6 @@
 # Proofs from the commits
 
-`merge_guard/git_proof.py` answers two questions from the commits of a local clone. It
+`exactmerge/git_proof.py` answers two questions from the commits of a local clone. It
 reads no forge and writes nothing. On GitHub, `is_clean_refresh` is used by the gate when
 `[review] allow_clean_refresh = true` is enabled (see [Clean refresh](cli.md#clean-refresh)),
 subject to a per-run wall-clock proof budget (`MAX_CLEAN_REFRESH_SECONDS`, 120 seconds)

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from merge_guard import policy as mg
+from exactmerge import policy as mg
 
 HEAD = "a" * 40
 BASE = "b" * 40
@@ -495,27 +495,28 @@ def test_both_required_checks_green_is_eligible():
 
 def test_the_repository_policy_requires_its_checks():
     root = Path(__file__).resolve().parents[1]
-    data = tomllib.loads((root / ".github/merge-guard.toml").read_text())
+    data = tomllib.loads((root / ".github/exactmerge.toml").read_text())
     policy = mg.load_policy(data)
     assert policy.required_checks == ("checks", "python 3.13", "python 3.15", "dependency-review")
 
 
 def test_the_repository_policy_requires_the_reviewed_head():
     root = Path(__file__).resolve().parents[1]
-    data = tomllib.loads((root / ".github/merge-guard.toml").read_text())
+    data = tomllib.loads((root / ".github/exactmerge.toml").read_text())
     policy = mg.load_policy(data)
     assert policy.require_reviewed_head is True
     assert policy.allow_clean_refresh is True
     assert (policy.advance_enabled, policy.advance_include_sensitive) == (True, True)
     assert policy.human_approval_below == "write"
     # The review workflow must pin an engine that reads these keys: v0.25.0 or later.
-    workflow = (root / ".github/workflows/merge-guard-review.yml").read_text()
-    assert "mikomiel/merge-guard@56ca225021820e95b1fc5e9b0f957ad2793e3a63" in workflow
+    workflow = (root / ".github/workflows/exactmerge-review.yml").read_text()
+    live = data["repository"]["name"]
+    assert f"{live}@56ca225021820e95b1fc5e9b0f957ad2793e3a63" in workflow
 
 
 def test_a_person_merges_a_change_to_the_decision_ledger():
     root = Path(__file__).resolve().parents[1]
-    data = tomllib.loads((root / ".github/merge-guard.toml").read_text())
+    data = tomllib.loads((root / ".github/exactmerge.toml").read_text())
     policy = mg.load_policy(data)
     assert not mg.ordinary("docs/decisions/WHY-WE-DO-IT.md", policy)
     assert not mg.ordinary("docs/decisions/WHY-WE-WONT-DO-IT.md", policy)
@@ -525,7 +526,7 @@ def test_a_person_merges_a_change_to_the_decision_ledger():
 
 def test_the_example_policy_loads():
     root = Path(__file__).resolve().parents[1]
-    data = tomllib.loads((root / "examples/merge-guard.toml").read_text())
+    data = tomllib.loads((root / "examples/exactmerge.toml").read_text())
     data["review"]["reviewer_id"] = 1
     policy = mg.load_policy(data)
     assert policy.repository == "OWNER/REPO"

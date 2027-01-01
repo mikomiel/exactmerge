@@ -1,6 +1,6 @@
 # Queue status
 
-`merge_guard/queue_status.py` gives each pull request of a merge queue one line of text,
+`exactmerge/queue_status.py` gives each pull request of a merge queue one line of text,
 and publishes it with [`queue_status`](executor-operations.md#what-each-operation-does).
 The text is information only. It permits no merge. No merge mode uses the queue yet, and
 the interface can still change.

@@ -9,8 +9,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from merge_guard import operations
-from merge_guard import queue_order as qo
+from exactmerge import operations
+from exactmerge import queue_order as qo
 
 RULES = qo.QueueRules("Operator")
 ADDED = {"queue/high": {"actor": "oPERATOR", "added": True}}

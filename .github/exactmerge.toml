@@ -16,8 +16,8 @@ reviewer_login = "ecomwizards-gandalf[bot]"
 reviewer_type = "Bot"
 required_checks = ["checks", "python 3.13", "python 3.15", "dependency-review"]
 gate_context = "review"
-review_workflow = "merge-guard-review.yml"
-merge_workflow = "merge-guard-merge.yml"
+review_workflow = "exactmerge-review.yml"
+merge_workflow = "exactmerge-merge.yml"
 # Every approval binds to the commit it was given for. An identical patch on a
 # new head inherits nothing. So a base update needs a fresh approval here, unless
 # git proves a clean refresh (allow_clean_refresh below). Keep the explicit false:
@@ -37,12 +37,12 @@ human_approval_below = "write"
 
 [paths]
 # An allowlist. The gate never merges anything outside it: self-gate core
-# (`merge_guard/__init__.py`, `policy.py`, `dispatch.py`, `git_proof.py`),
+# (`exactmerge/__init__.py`, `policy.py`, `dispatch.py`, `git_proof.py`),
 # guard/policy/workflow/release/isolation tests, `tests/conftest.py`,
 # `scripts/`, `actions/`, `examples/`, `.github/`, `action.yml`,
 # `release-manifest.json`, `pyproject.toml`, `requirements-dev.txt`,
 # `release-please*`, `AGENTS.md`, `CLAUDE.md`, `LICENSE` and `SECURITY.md`
-# stay human-only. Note: closure modules under `merge_guard/*.py` are listed
+# stay human-only. Note: closure modules under `exactmerge/*.py` are listed
 # here, though modifying one still fails the human-only `release-manifest.json`
 # check until manifest policy changes. `docs/decisions/` is human-only too: a person
 # decides what the project does and does not do.
@@ -51,36 +51,36 @@ ordinary = [
   "CHANGELOG.md",
   "docs/*.md",
   "docs/design/**",
-  "merge_guard/batch.py",
-  "merge_guard/cli.py",
-  "merge_guard/doctor.py",
-  "merge_guard/engine.py",
-  "merge_guard/evidence.py",
-  "merge_guard/forge.py",
-  "merge_guard/forgejo.py",
-  "merge_guard/github.py",
-  "merge_guard/operations.py",
-  "merge_guard/queue_active.py",
-  "merge_guard/queue_batch.py",
-  "merge_guard/queue_coalesce.py",
-  "merge_guard/queue_evidence.py",
-  "merge_guard/queue_guard.py",
-  "merge_guard/queue_holds.py",
-  "merge_guard/queue_land.py",
-  "merge_guard/queue_order.py",
-  "merge_guard/queue_parks.py",
-  "merge_guard/queue_pass.py",
-  "merge_guard/queue_prepare.py",
-  "merge_guard/queue_rehearsal.py",
-  "merge_guard/queue_rerun.py",
-  "merge_guard/queue_review.py",
-  "merge_guard/queue_scan.py",
-  "merge_guard/queue_select.py",
-  "merge_guard/queue_state.py",
-  "merge_guard/queue_status.py",
-  "merge_guard/queue_turn.py",
-  "merge_guard/queue_turns.py",
-  "merge_guard/reasons.py",
+  "exactmerge/batch.py",
+  "exactmerge/cli.py",
+  "exactmerge/doctor.py",
+  "exactmerge/engine.py",
+  "exactmerge/evidence.py",
+  "exactmerge/forge.py",
+  "exactmerge/forgejo.py",
+  "exactmerge/github.py",
+  "exactmerge/operations.py",
+  "exactmerge/queue_active.py",
+  "exactmerge/queue_batch.py",
+  "exactmerge/queue_coalesce.py",
+  "exactmerge/queue_evidence.py",
+  "exactmerge/queue_guard.py",
+  "exactmerge/queue_holds.py",
+  "exactmerge/queue_land.py",
+  "exactmerge/queue_order.py",
+  "exactmerge/queue_parks.py",
+  "exactmerge/queue_pass.py",
+  "exactmerge/queue_prepare.py",
+  "exactmerge/queue_rehearsal.py",
+  "exactmerge/queue_rerun.py",
+  "exactmerge/queue_review.py",
+  "exactmerge/queue_scan.py",
+  "exactmerge/queue_select.py",
+  "exactmerge/queue_state.py",
+  "exactmerge/queue_status.py",
+  "exactmerge/queue_turn.py",
+  "exactmerge/queue_turns.py",
+  "exactmerge/reasons.py",
   "tests/test_base_change.py",
   "tests/test_batch.py",
   "tests/test_batch_preview.py",

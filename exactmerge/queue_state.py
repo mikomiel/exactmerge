@@ -383,7 +383,7 @@ def _unpark(store: QueueStore, name: str, numbers: list[int] | None) -> dict[str
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python3 -m merge_guard.queue_state",
+    parser = argparse.ArgumentParser(prog="python3 -m exactmerge.queue_state",
                                      description="Show a merge queue state file, or unpark.")
     parser.add_argument("--state", required=True, type=Path, metavar="PATH")
     parser.add_argument("--repository", required=True, action="append", metavar="NAME")
@@ -409,7 +409,7 @@ def main(argv: list[str] | None = None) -> int:
         code = str(exc) if isinstance(exc, QueueStateError) else (
             "AUTOMERGE_STATE_FILE_UNSAFE" if isinstance(exc, OSError) else "AUTOMERGE_STATE_INVALID")
         print(json.dumps({"error": code}))
-        print(f"merge_guard_refused: {code}", file=sys.stderr)
+        print(f"exactmerge_refused: {code}", file=sys.stderr)
         return 1 if code == "AUTOMERGE_PASS_BUSY" else 2  # 1: a retry helps
     print(json.dumps(result, sort_keys=True))
     return 0

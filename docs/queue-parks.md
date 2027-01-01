@@ -1,6 +1,6 @@
 # Parks of the merge executor
 
-`merge_guard/queue_parks.py` says why a merge queue parks a pull request and what ends the
+`exactmerge/queue_parks.py` says why a merge queue parks a pull request and what ends the
 park. It is a library with one read-only command. No merge mode uses it yet, and the
 interface can still change. Nothing here permits a merge.
 
@@ -145,7 +145,7 @@ is not a code, a code that starts with `REVIEW_` or `PR_REVIEW_`, and these code
 ## The command
 
 ```sh
-python3 -m merge_guard.queue_parks --state PATH --repository NAME [...] --from NAME \
+python3 -m exactmerge.queue_parks --state PATH --repository NAME [...] --from NAME \
     --pr N --inspected FILE
 ```
 
@@ -163,6 +163,6 @@ The command selects and writes nothing, and it reads the state without a lock. A
 also looks at holds and consent before it moves the pull request.
 
 The exit code is 0. On a refusal it is 2, the output is `{"error": CODE}` and standard error
-has `merge_guard_refused: CODE`. The codes are those of the
+has `exactmerge_refused: CODE`. The codes are those of the
 [queue state](queue-state.md#error-codes) and `queue_inspection_unusable`
 ([reasons.md](reasons.md#merge-executor-operations)).

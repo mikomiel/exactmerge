@@ -1,6 +1,6 @@
 # Queue state of the merge executor
 
-`merge_guard/queue_state.py` defines the state file of a merge queue, validates it, locks
+`exactmerge/queue_state.py` defines the state file of a merge queue, validates it, locks
 it and writes it. It is a library with one command that shows the queue and can unpark a
 pull request. No merge mode uses it yet, and the interface can still change.
 
@@ -156,9 +156,9 @@ why a queue parks and what ends a park.
 ## The command
 
 ```sh
-python3 -m merge_guard.queue_state --state PATH --repository NAME [--repository NAME ...]
-python3 -m merge_guard.queue_state --state PATH --repository NAME [...] --from NAME --unpark N [N ...]
-python3 -m merge_guard.queue_state --state PATH --repository NAME [...] --from NAME --unpark-all
+python3 -m exactmerge.queue_state --state PATH --repository NAME [--repository NAME ...]
+python3 -m exactmerge.queue_state --state PATH --repository NAME [...] --from NAME --unpark N [N ...]
+python3 -m exactmerge.queue_state --state PATH --repository NAME [...] --from NAME --unpark-all
 ```
 
 It prints one JSON object. For each named repository it shows `active` (`pr`, `head`,
@@ -175,5 +175,5 @@ it writes nothing. An unpark creates the lock file if it is absent.
 
 The exit code is 0 on success, also when nothing matched. It is 1 for
 `AUTOMERGE_PASS_BUSY`, and 2 for every other refusal. On a refusal the output is
-`{"error": CODE}` and standard error has `merge_guard_refused: CODE`. A wrong argument
+`{"error": CODE}` and standard error has `exactmerge_refused: CODE`. A wrong argument
 also exits 2, with a usage message.

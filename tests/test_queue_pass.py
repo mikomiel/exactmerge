@@ -11,14 +11,14 @@ from unittest.mock import ANY
 import pytest
 from queue_benchmark import REFUSED, Forge, Workload
 
-from merge_guard import queue_pass as qp
-from merge_guard import queue_rehearsal as qr
-from merge_guard.operations import _OPERATIONS, OperationRefused
-from merge_guard.queue_evidence import EvidenceRules
-from merge_guard.queue_guard import PassYield
-from merge_guard.queue_order import QueueRules
-from merge_guard.queue_state import QueueStateError, QueueStore, executor_lock
-from merge_guard.queue_turn import TurnRules
+from exactmerge import queue_pass as qp
+from exactmerge import queue_rehearsal as qr
+from exactmerge.operations import _OPERATIONS, OperationRefused
+from exactmerge.queue_evidence import EvidenceRules
+from exactmerge.queue_guard import PassYield
+from exactmerge.queue_order import QueueRules
+from exactmerge.queue_state import QueueStateError, QueueStore, executor_lock
+from exactmerge.queue_turn import TurnRules
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
 BASE, HEAD = "a" * 40, "b" * 40

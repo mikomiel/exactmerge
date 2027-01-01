@@ -390,7 +390,7 @@ def _order(row: Mapping[str, Any], listed: Mapping[str, Any], numbers: list[int]
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python3 -m merge_guard.queue_order",
+    parser = argparse.ArgumentParser(prog="python3 -m exactmerge.queue_order",
                                      description="Show the order of a merge queue. Writes nothing.")
     parser.add_argument("--state", required=True, type=Path, metavar="PATH")
     parser.add_argument("--repository", required=True, action="append", metavar="NAME")
@@ -414,7 +414,7 @@ def main(argv: list[str] | None = None) -> int:
         else:  # as in queue_state: the system refused the read, or the JSON is too deep
             code = "AUTOMERGE_STATE_FILE_UNSAFE" if isinstance(exc, OSError) else "AUTOMERGE_STATE_INVALID"
         print(json.dumps({"error": code}))
-        print(f"merge_guard_refused: {code}", file=sys.stderr)
+        print(f"exactmerge_refused: {code}", file=sys.stderr)
         return 2
     print(json.dumps({"from": args.source, **result}, sort_keys=True))
     return 0

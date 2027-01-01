@@ -9,14 +9,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from merge_guard import operations
-from merge_guard import queue_active as qa
-from merge_guard import queue_evidence as qe
-from merge_guard import queue_land as ql
-from merge_guard import queue_order as qo
-from merge_guard import queue_parks as qp
-from merge_guard import queue_review as qr
-from merge_guard import queue_turn as qt
+from exactmerge import operations
+from exactmerge import queue_active as qa
+from exactmerge import queue_evidence as qe
+from exactmerge import queue_land as ql
+from exactmerge import queue_order as qo
+from exactmerge import queue_parks as qp
+from exactmerge import queue_review as qr
+from exactmerge import queue_turn as qt
 
 SHA = "a" * 40
 BASE_SHA = "b" * 40
@@ -170,7 +170,7 @@ def test_the_command(tmp_path, capsys, monkeypatch, extra, marks):
 ], ids=["not-json", "not-object", "not-ok", "ok-number", "too-deep", "too-large", "list", "object"])
 def test_an_unusable_answer_is_refused(tmp_path, capsys, text):
     assert show(tmp_path, capsys, text) == (
-        2, {"error": "queue_inspection_unusable"}, "merge_guard_refused: queue_inspection_unusable\n")
+        2, {"error": "queue_inspection_unusable"}, "exactmerge_refused: queue_inspection_unusable\n")
 
 
 def test_another_wrong_type_is_compared_and_not_refused(tmp_path, capsys):

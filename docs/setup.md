@@ -1,6 +1,6 @@
-# Install merge-guard in a repository
+# Install ExactMerge in a repository
 
-This is the full guide. For what merge-guard is and when you do not need it, read the
+This is the full guide. For what ExactMerge is and when you do not need it, read the
 [README](../README.md). The commands use `OWNER/REPO` and `NUMBER` as placeholders.
 
 ## Before you start
@@ -16,7 +16,7 @@ You need:
 - a reviewer: another person, or a GitHub App that submits approving reviews;
 - `gh`, logged in. For the checks in step 5 also `git` and Python 3.13 or newer.
 
-merge-guard does not review. The pull request author never counts as the reviewer.
+ExactMerge does not review. The pull request author never counts as the reviewer.
 Another person with write access can turn `review` green, but only the configured
 reviewer's approval merges.
 
@@ -25,23 +25,23 @@ reviewer's approval merges.
 Run this at the root of your repository. It takes the files of the latest release:
 
 ```sh
-tag=$(gh api repos/mikomiel/merge-guard/releases/latest --jq .tag_name)
-sha=$(gh api "repos/mikomiel/merge-guard/commits/$tag" --jq .sha)
+tag=$(gh api repos/mikomiel/exactmerge/releases/latest --jq .tag_name)
+sha=$(gh api "repos/mikomiel/exactmerge/commits/$tag" --jq .sha)
 echo "$tag $sha"
 mkdir -p .github/workflows
 get() {
-  gh api "repos/mikomiel/merge-guard/contents/examples/$1?ref=$sha" \
+  gh api "repos/mikomiel/exactmerge/contents/examples/$1?ref=$sha" \
     -H "Accept: application/vnd.github.raw" > "$2"
 }
-get merge-guard.toml .github/merge-guard.toml
-get review.yml .github/workflows/merge-guard-review.yml
+get exactmerge.toml .github/exactmerge.toml
+get review.yml .github/workflows/exactmerge-review.yml
 get review-relay.yml .github/workflows/review-relay.yml
-get merge.yml .github/workflows/merge-guard-merge.yml
+get merge.yml .github/workflows/exactmerge-merge.yml
 ```
 
 ## 2. Fill the policy
 
-Replace every placeholder in `.github/merge-guard.toml`
+Replace every placeholder in `.github/exactmerge.toml`
 ([all fields](cli.md#policy-schema)).
 
 - `base_branch` in `[repository]` is your default branch. Change `main` if it has
@@ -82,9 +82,9 @@ only merges the base branch ([clean refresh](cli.md#clean-refresh)).
 ## 3. Pin the action
 
 - Replace the 40 zeros in the review and merge workflows with the SHA from step 1.
-- In `merge-guard-review.yml`, replace `CI` with the `name:` of your CI workflow.
+- In `exactmerge-review.yml`, replace `CI` with the `name:` of your CI workflow.
 - In `review-relay.yml`, replace `main` with the same name as `base_branch`.
-- In `merge-guard-merge.yml`, the `release` job is commented out. Turn it on only if
+- In `exactmerge-merge.yml`, the `release` job is commented out. Turn it on only if
   your `.github/workflows/release-please.yml` declares `on: workflow_call`. Without
   that file GitHub rejects the whole workflow.
 
@@ -99,15 +99,15 @@ the merge workflow, as the commented `release` job shows
 
 Which file wakes which:
 
-- Your CI and `review-relay.yml` wake `merge-guard-review.yml`.
-- `merge-guard-review.yml` wakes `merge-guard-merge.yml`.
+- Your CI and `review-relay.yml` wake `exactmerge-review.yml`.
+- `exactmerge-review.yml` wakes `exactmerge-merge.yml`.
 
 Their schedules are fallback-only repair triggers, not the normal path. On an idle
 repository, the hourly review and hourly merge schedules run about 48 times a day
 (about 1,440 runs a month) instead of every five minutes. GitHub can start a scheduled
 run hours late on a quiet repository. In a private repository you can slow down or
 remove the `schedule:` lines to save minutes. When a scheduled review run repairs a
-missed event, a merge waits until the next hourly run of `merge-guard-merge.yml`,
+missed event, a merge waits until the next hourly run of `exactmerge-merge.yml`,
 because that workflow skips `workflow_run` events triggered by `schedule`. Read
 [docs/trusted-relay.md](trusted-relay.md) before you change a trigger.
 
@@ -182,10 +182,10 @@ request. It needs Python 3.13 or later and a `gh` that is logged in, and it chan
 nothing on GitHub:
 
 ```sh
-git clone https://github.com/mikomiel/merge-guard ../merge-guard
-git -C ../merge-guard checkout --detach SHA
-python3 ../merge-guard/scripts/merge_guard.py doctor --text
-python3 ../merge-guard/scripts/merge_guard.py explain --pr NUMBER --text
+git clone https://github.com/mikomiel/exactmerge ../exactmerge
+git -C ../exactmerge checkout --detach SHA
+python3 ../exactmerge/scripts/exactmerge.py doctor --text
+python3 ../exactmerge/scripts/exactmerge.py explain --pr NUMBER --text
 ```
 
 `doctor` [checks the setup](cli.md#the-setup-check), and `explain` says why the
@@ -209,18 +209,18 @@ makes, so an update with that token would leave the pull request without its che
    repository permissions and no other: Contents and Pull requests `write`; Actions,
    Checks, Commit statuses and Issues `read`. Install it only on this repository.
    Generate a private key.
-3. Create the environment `merge-guard-advance`, allow only your base branch to use it,
+3. Create the environment `exactmerge-advance`, allow only your base branch to use it,
    and store the client ID and the key in it. A workflow on another branch then cannot
    read the key:
 
    ```sh
-   gh api -X PUT repos/OWNER/REPO/environments/merge-guard-advance --input - <<'JSON'
+   gh api -X PUT repos/OWNER/REPO/environments/exactmerge-advance --input - <<'JSON'
    {"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
    JSON
-   gh api -X POST repos/OWNER/REPO/environments/merge-guard-advance/deployment-branch-policies \
+   gh api -X POST repos/OWNER/REPO/environments/exactmerge-advance/deployment-branch-policies \
      -f name=main
-   gh variable set ADVANCE_APP_CLIENT_ID -R OWNER/REPO --env merge-guard-advance --body CLIENT_ID
-   gh secret set ADVANCE_APP_PRIVATE_KEY -R OWNER/REPO --env merge-guard-advance < PRIVATE_KEY.pem
+   gh variable set ADVANCE_APP_CLIENT_ID -R OWNER/REPO --env exactmerge-advance --body CLIENT_ID
+   gh secret set ADVANCE_APP_PRIVATE_KEY -R OWNER/REPO --env exactmerge-advance < PRIVATE_KEY.pem
    ```
 
    Then delete the key file.
@@ -229,15 +229,14 @@ makes, so an update with that token would leave the pull request without its che
    It lists the pull requests that can be updated. A real run updates only the first one:
 
    ```sh
-   python3 ../merge-guard/scripts/merge_guard.py advance --policy ../advance-trial.toml \
+   python3 ../exactmerge/scripts/exactmerge.py advance --policy ../advance-trial.toml \
      | jq '.result[] | select(.eligible)'
    ```
 
 5. In one pull request, copy [`examples/advance.yml`](../examples/advance.yml) to
-   `.github/workflows/merge-guard-advance.yml`, replace the 40 zeros with your release
-   SHA, and set `enabled = true` under `[advance]`. A person merges it. Every
-   merge-guard workflow must pin 0.24.0 or later first, because an older release refuses
-   a policy with an `[advance]` section.
+   `.github/workflows/exactmerge-advance.yml`, replace the 40 zeros with your release
+   SHA, and set `enabled = true` under `[advance]`. A person merges it. Pin every
+   ExactMerge workflow to the same release first.
 
 Set `include_sensitive = true` only if it must also update pull requests that a person
 merges.
@@ -279,14 +278,14 @@ before merging" with at least one approval, and dismiss stale approvals.
    workflow another trigger first:
 
    ```sh
-   gh workflow disable merge-guard-merge.yml -R OWNER/REPO
-   gh workflow disable merge-guard-review.yml -R OWNER/REPO
+   gh workflow disable exactmerge-merge.yml -R OWNER/REPO
+   gh workflow disable exactmerge-review.yml -R OWNER/REPO
    ```
 
 3. To remove the gate for good, delete these four files in one pull request:
-   `.github/workflows/merge-guard-merge.yml`, `.github/workflows/merge-guard-review.yml`,
-   `.github/workflows/review-relay.yml` and `.github/merge-guard.toml`. If you use serial
-   auto-advance, delete `.github/workflows/merge-guard-advance.yml` too.
+   `.github/workflows/exactmerge-merge.yml`, `.github/workflows/exactmerge-review.yml`,
+   `.github/workflows/review-relay.yml` and `.github/exactmerge.toml`. If you use serial
+   auto-advance, delete `.github/workflows/exactmerge-advance.yml` too.
 
 [Switch the gate off](pin-bump.md#switch-the-gate-off) covers rulesets, other file names
 and how to switch the gate on again.

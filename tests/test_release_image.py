@@ -28,7 +28,7 @@ def test_latest_is_decided_after_the_build():
     """An input would carry the answer of a job that a repeated run does not run again."""
     *_, checkout, now, publish = STEPS
     assert checkout["uses"].startswith("actions/checkout@") and checkout["with"]["fetch-depth"] == 0
-    assert now["run"] == '"$MERGE_GUARD_PYTHON" -I "$GITHUB_ACTION_PATH/../release-verify/release_verify.py"'
+    assert now["run"] == '"$EXACTMERGE_PYTHON" -I "$GITHUB_ACTION_PATH/../release-verify/release_verify.py"'
     assert (ACTION.parent / "../release-verify/release_verify.py").is_file()
     assert publish["env"]["LATEST"] == "${{ steps.now.outputs.latest }}"
 

@@ -226,7 +226,7 @@ def test_output_holds_no_command_and_no_escape(capsys):
 
 @pytest.fixture
 def gitleaks(tmp_path):
-    tool = Path(os.environ.get("RUNNER_TEMP", tmp_path)) / "merge-guard-tools/gitleaks"
+    tool = Path(os.environ.get("RUNNER_TEMP", tmp_path)) / "exactmerge-tools/gitleaks"
     found = str(tool) if tool.is_file() else shutil.which("gitleaks")
     if not found:
         pytest.skip("Gitleaks is not installed")
@@ -456,7 +456,7 @@ def test_the_example_gives_the_workflow_the_permissions_that_it_needs():
     job, = example["jobs"].values()
     assert job["permissions"] == needed and example["permissions"] == {}
     assert job["cache-mode"] == "none" and "secrets" not in job
-    assert job["uses"].startswith("mikomiel/merge-guard/.github/workflows/fork-scan.yml@")
+    assert job["uses"].startswith("mikomiel/exactmerge/.github/workflows/fork-scan.yml@")
     assert set(example[True]) == set(called[True]) - {"workflow_call"}
     # The same group here and in the called workflow would wait for itself.
     assert "concurrency" not in example and "concurrency" not in job

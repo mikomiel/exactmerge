@@ -12,9 +12,9 @@ thread.
 
 ## Scope
 
-merge-guard binds a merge to a review decision and a CI verdict for the same
+ExactMerge binds a merge to a review decision and a CI verdict for the same
 exact head. In scope: a refusal that should happen and does not, evidence from
 one head satisfying another, and a merge path that bypasses the gate. A proven
 [clean refresh](docs/cli.md#clean-refresh), where an earlier approval counts for a
 new head, is intended; a refresh accepted without a valid proof is in scope. Findings
-about a project that merely *uses* merge-guard belong to that project.
+about a project that merely *uses* ExactMerge belong to that project.

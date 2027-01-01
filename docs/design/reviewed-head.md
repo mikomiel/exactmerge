@@ -168,7 +168,7 @@ the new head only merges the base branch (see [Clean refresh](../cli.md#clean-re
 - A reviewer service can check with [git-proof.md](../git-proof.md) that a new head
   is a clean refresh of the head that it approved, and then submit an approval that
   names the new head. The gate needs no rule for that
-  ([#48](https://github.com/mikomiel/merge-guard/issues/48)).
+  ([#48](https://github.com/mikomiel/exactmerge/issues/48)).
 
 ## Adding the line
 
@@ -219,7 +219,7 @@ default. When it is off, the engine does not read the line.
    revision was deleted. The case of the second account was not tested, by the
    maintainer's decision.
 2. **Release** the field, the [codes](#refusal-codes) and the edit-state read,
-   with `cli.md`, `examples/merge-guard.toml` and `troubleshooting.md`.
+   with `cli.md`, `examples/exactmerge.toml` and `troubleshooting.md`.
    `cli.md` freezes the schema, so this is a release, not a patch. *Done, in
    v0.4.0.*
 3. **The reviewer service emits the line** here, with the switch still off,

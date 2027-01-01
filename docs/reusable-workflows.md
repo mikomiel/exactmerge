@@ -15,13 +15,13 @@ checker scripts under human review. See [GitHub's reusable workflow guide](https
 jobs:
   scan:
     permissions: { contents: read }
-    uses: mikomiel/merge-guard/.github/workflows/reusable-public-content.yml@<40-hex-commit-sha>
+    uses: mikomiel/exactmerge/.github/workflows/reusable-public-content.yml@<40-hex-commit-sha>
     with:
       check-identifiers: true
   dependencies:
     if: github.event_name == 'pull_request'
     permissions: { contents: read }
-    uses: mikomiel/merge-guard/.github/workflows/reusable-dependency-review.yml@<40-hex-commit-sha>
+    uses: mikomiel/exactmerge/.github/workflows/reusable-dependency-review.yml@<40-hex-commit-sha>
 ```
 
 Dependency review fails at `low` severity by default. It accepts

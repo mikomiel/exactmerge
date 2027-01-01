@@ -9,14 +9,14 @@ from types import SimpleNamespace
 import pytest
 from test_queue_rehearsal import BATCH, run
 
-from merge_guard import queue_guard as qg
-from merge_guard import queue_turns as qt
-from merge_guard.operations import _OPERATIONS, CheckedOperations
-from merge_guard.queue_evidence import EvidenceRules
-from merge_guard.queue_order import QueueRules, listing_facts
-from merge_guard.queue_prepare import prepare_row
-from merge_guard.queue_rehearsal import RecordedGate
-from merge_guard.queue_turn import RepositoryTurn, TurnRules
+from exactmerge import queue_guard as qg
+from exactmerge import queue_turns as qt
+from exactmerge.operations import _OPERATIONS, CheckedOperations
+from exactmerge.queue_evidence import EvidenceRules
+from exactmerge.queue_order import QueueRules, listing_facts
+from exactmerge.queue_prepare import prepare_row
+from exactmerge.queue_rehearsal import RecordedGate
+from exactmerge.queue_turn import RepositoryTurn, TurnRules
 
 OLD_BASE, NEW_BASE, HEAD, MOVED = "a" * 40, "b" * 40, "c" * 40, "d" * 40
 READY = {"ok": True, "pr_state": "open", "head_sha": HEAD, "base_sha": OLD_BASE, "ci_state": "green",

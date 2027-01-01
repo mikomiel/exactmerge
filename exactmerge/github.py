@@ -338,7 +338,7 @@ class GitHub:
             }
             refspecs = (f"+{base}:refs/refresh/base", f"+{head}:refs/refresh/head")
             url = f"https://github.com/{self.policy.repository}.git"
-            with tempfile.TemporaryDirectory(prefix="merge-guard-proof-") as tmpdir:
+            with tempfile.TemporaryDirectory(prefix="exactmerge-proof-") as tmpdir:
                 root = Path(tmpdir)
                 repo = root / "repo.git"
                 init = git_proof.run_git(
@@ -353,7 +353,7 @@ class GitHub:
                     "#!/bin/sh\n"
                     'case "$1" in\n'
                     "  *Username*) printf '%s\\n' 'x-access-token' ;;\n"
-                    '  *Password*) printf \'%s\\n\' "$MERGE_GUARD_GIT_TOKEN" ;;\n'
+                    '  *Password*) printf \'%s\\n\' "$EXACTMERGE_GIT_TOKEN" ;;\n'
                     "  *) exit 1 ;;\n"
                     "esac\n",
                     encoding="utf-8",
@@ -363,7 +363,7 @@ class GitHub:
                     **init_env,
                     "GIT_ALLOW_PROTOCOL": "https",
                     "GIT_ASKPASS": str(askpass),
-                    "MERGE_GUARD_GIT_TOKEN": token,
+                    "EXACTMERGE_GIT_TOKEN": token,
                 }
                 fetch_prefix = ["-C", str(repo), "-c", "http.followRedirects=false",
                                 "-c", f"core.hooksPath={os.devnull}", "-c", "fetch.fsckObjects=true",

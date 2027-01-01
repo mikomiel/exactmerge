@@ -23,11 +23,11 @@ from test_queue_coalesce import (
 )
 from test_queue_low import DONE, OUTDATED
 
-from merge_guard.operations import _OPERATIONS, CheckedOperations, OperationRefused
-from merge_guard.queue_coalesce import repair_row
-from merge_guard.queue_order import QueueRules, listing_facts
-from merge_guard.queue_state import QueueStateError, validate
-from merge_guard.queue_turn import RepositoryTurn, TurnRules
+from exactmerge.operations import _OPERATIONS, CheckedOperations, OperationRefused
+from exactmerge.queue_coalesce import repair_row
+from exactmerge.queue_order import QueueRules, listing_facts
+from exactmerge.queue_state import QueueStateError, validate
+from exactmerge.queue_turn import RepositoryTurn, TurnRules
 
 CLAIM = {**UNREADY, **OUTDATED}
 BATCH = {"pr": 99, "branch": BRANCH, "base": BASE, "head": HEAD, "tree": OTHER, "members": opened([1, 2])["members"],

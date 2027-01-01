@@ -1,15 +1,15 @@
-# Replace before use: the merge-guard ref with the release SHA.
-# .github/workflows/merge-guard-advance.yml — optional: updates one approved pull
+# Replace before use: the ExactMerge ref with the release SHA.
+# .github/workflows/exactmerge-advance.yml — optional: updates one approved pull
 # request that is behind the base branch, after each merge run.
 #
 # Set up the GitHub App and the environment first: see "Optional: update pull
 # requests one at a time" in docs/setup.md. The workflow token cannot do this work:
 # GitHub starts no CI for a commit that the workflow token makes.
-name: merge-guard advance
+name: exactmerge advance
 
 on:
   workflow_run:
-    workflows: ["merge-guard merge"]
+    workflows: ["exactmerge merge"]
     types: [completed]
   schedule:
     - cron: "37 * * * *"
@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: merge-guard-advance
+  group: exactmerge-advance
   cancel-in-progress: false
 
 jobs:
@@ -32,7 +32,7 @@ jobs:
     # `deployment: false` uses it without a deployment record:
     # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idenvironment
     environment:
-      name: merge-guard-advance
+      name: exactmerge-advance
       deployment: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -50,7 +50,7 @@ jobs:
           permission-checks: read
           permission-issues: read
           permission-statuses: read
-      - uses: mikomiel/merge-guard@0000000000000000000000000000000000000000  # pin the release SHA
+      - uses: mikomiel/exactmerge@0000000000000000000000000000000000000000  # pin the release SHA
         with:
           mode: advance
           token: ${{ steps.app-token.outputs.token }}

@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from merge_guard import forge, forgejo, git_proof, github
-from merge_guard import policy as mg
-from merge_guard.operations import NOT_OFFERED, CheckedOperations, OperationRefused
-from merge_guard.policy import Unusable
+from exactmerge import forge, forgejo, git_proof, github
+from exactmerge import policy as mg
+from exactmerge.operations import NOT_OFFERED, CheckedOperations, OperationRefused
+from exactmerge.policy import Unusable
 
 HEAD, BASE, OLD = "a" * 40, "b" * 40, "c" * 40
 #: One good call of each operation.

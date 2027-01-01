@@ -1,6 +1,6 @@
 # Election of the merge executor
 
-`merge_guard/queue_select.py` gives the free turn of a repository to one pull request. It is
+`exactmerge/queue_select.py` gives the free turn of a repository to one pull request. It is
 a library, and the [rehearsal](queue-rehearsal.md) runs it after its prepare step. No merge
 mode uses it yet, and the interface can still change. An election permits no merge.
 

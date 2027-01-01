@@ -10,7 +10,7 @@ import subprocess
 import pytest
 from test_cli import POLICY, next_line, texts
 
-from merge_guard import cli, reasons
+from exactmerge import cli, reasons
 
 BRANCH = "repos/owner/repo/branches/main"
 PROTECTION = f"{BRANCH}/protection"
@@ -18,7 +18,7 @@ RULES = "repos/owner/repo/rules/branches/main?per_page=100&page=1"
 SEVEN, EIGHT = (f"repos/owner/repo/rulesets/{number}" for number in (7, 8))
 FILES = "repos/owner/repo/contents/.github/workflows"
 FLOWS = "repos/owner/repo/actions/workflows"
-REVIEW, MERGE = "merge-guard-review.yml", "merge-guard-merge.yml"
+REVIEW, MERGE = "exactmerge-review.yml", "exactmerge-merge.yml"
 ACTIONS = 15368
 SHA, OLD = "a1" * 20, "b2" * 20
 
@@ -66,7 +66,7 @@ def runs(*ends):
         for at, (event, end) in zip(AT, ends, strict=False)]}
 
 
-PINNED = uses("- uses: actions/checkout@v7", f"- uses: mikomiel/merge-guard@{SHA}  # v1")
+PINNED = uses("- uses: actions/checkout@v7", f"- uses: mikomiel/exactmerge@{SHA}  # v1")
 BOTH = (("checks", ACTIONS), ("review", ACTIONS))
 OFF = {"enabled": False, "required_status_checks": {"enforcement_level": "off", "checks": []}}
 REPO = {"full_name": "owner/repo", "default_branch": "main", "allow_squash_merge": True}
@@ -203,13 +203,13 @@ def test_a_good_setup_has_no_problem(found, setup):
         ("workflow_run", "success"), ("pull_request_target", "startup_failure"),
         ("workflow_run", "startup_failure"), ("pull_request_target", "success"))},
      [problem("workflows", "setup_workflow_not_started", REVIEW, "pull_request_target")]),
-    ({f"{FILES}/{MERGE}?ref=main": uses(f"  uses: 'mikomiel/merge-guard@{OLD}'")},
+    ({f"{FILES}/{MERGE}?ref=main": uses(f"  uses: 'mikomiel/exactmerge@{OLD}'")},
      [problem("pins", "setup_pins_differ", SHA, OLD)]),
-    ({f"{FILES}/{name}?ref=main": uses(f"- uses: mikomiel/merge-guard@{'0' * 40}")
+    ({f"{FILES}/{name}?ref=main": uses(f"- uses: mikomiel/exactmerge@{'0' * 40}")
       for name in (REVIEW, MERGE)},
      [problem("pins", "setup_pin_not_a_commit", REVIEW), problem("pins", "setup_pin_not_a_commit", MERGE)]),
     # One good pin does not hide another in the same file.
-    ({f"{FILES}/{REVIEW}?ref=main": uses(f"- uses: mikomiel/merge-guard@{SHA}", "- uses: mikomiel/merge-guard@v1")},
+    ({f"{FILES}/{REVIEW}?ref=main": uses(f"- uses: mikomiel/exactmerge@{SHA}", "- uses: mikomiel/exactmerge@v1")},
      [problem("pins", "setup_pin_not_a_commit", REVIEW), problem("pins", "setup_pins_differ", SHA, "v1")]),
 ])
 def test_each_difference_is_named(found, changes, expected):
@@ -344,9 +344,9 @@ def test_a_setting_that_is_not_in_the_answer_is_not_known(found, path, answer, c
 
 
 @pytest.mark.parametrize("line", [
-    "- uses: ./", f"# uses: mikomiel/merge-guard@{SHA}", "- run: python3 scripts/merge_guard.py merge",
-    f"uses: mikomiel/merge-guard/.github/workflows/gate.yml@{OLD}",
-    f"- uses: mikomiel/merge-guard/actions/release-verify@{OLD}"])
+    "- uses: ./", f"# uses: mikomiel/exactmerge@{SHA}", "- run: python3 scripts/exactmerge.py merge",
+    f"uses: mikomiel/exactmerge/.github/workflows/gate.yml@{OLD}",
+    f"- uses: mikomiel/exactmerge/actions/release-verify@{OLD}"])
 def test_a_workflow_without_the_action_itself_is_not_checked(found, doctor, line):
     changes = {f"{FILES}/{MERGE}?ref=main": uses(line)}
     assert found(changes) == [("pins", "not_checked", "setup_pin_not_found", [MERGE])]
@@ -522,7 +522,7 @@ def test_the_text_groups_checks_that_could_not_run_for_the_same_reason(doctor):
     (["--apply"], "github", "doctor_is_read_only"), ([], "forgejo", "doctor_forge_unsupported")])
 def test_a_run_that_cannot_answer_is_refused_before_a_read(doctor, flags, forge, code):
     policy = POLICY.replace('"github"', f'"{forge}"')
-    refusal = f"merge_guard_refused: {code}\n{next_line(code)}"
+    refusal = f"exactmerge_refused: {code}\n{next_line(code)}"
     status, out, err = doctor(None, *flags, policy=policy)
     assert (status, json.loads(out), err) == (cli.EXIT_UNUSABLE, {
         "mode": "doctor", "apply": bool(flags), "result": None, "error": code, **texts(code)}, refusal)
@@ -654,7 +654,7 @@ def _policy_with(*, review_lines: list[str] = (), ordinary: list[str] | None = N
     return text
 
 
-@pytest.mark.parametrize("name", ["merge-guard-review.yml", "ci_v2-check.yaml", "a.yml"])
+@pytest.mark.parametrize("name", ["exactmerge-review.yml", "ci_v2-check.yaml", "a.yml"])
 def test_valid_workflow_names_have_no_policy_problem(found, name):
     policy = _policy_with(review_lines=[f"review_workflow = {json.dumps(name)}"])
     changes = {
@@ -667,7 +667,7 @@ def test_valid_workflow_names_have_no_policy_problem(found, name):
 
 
 @pytest.mark.parametrize("name", [
-    ".github/workflows/merge-guard-review.yml",
+    ".github/workflows/exactmerge-review.yml",
     "sub/review.yml",
     "./review.yml",
     "../review.yml",
@@ -836,7 +836,7 @@ def test_the_text_escapes_control_characters_in_not_checked_names():
     assert "Not checked, pins: setup_pin_not_found (review\\n.yml, merge\\x1b[31m.yml)" in text
 
 
-ADVANCE = "merge-guard-advance.yml"
+ADVANCE = "exactmerge-advance.yml"
 
 
 def _advance_policy(*, enabled: bool = True, allow_clean_refresh: bool = True) -> str:
@@ -868,9 +868,9 @@ def test_doctor_checks_advance_workflow_pin_and_clean_refresh(doctor, found):
         problem("policy", "setup_advance_without_clean_refresh", "allow_clean_refresh")]
     missing = {**_advance_good(), f"{FILES}?ref=main": [{"name": REVIEW}, {"name": MERGE}]}
     assert found(missing, policy=policy) == [problem("workflows", "setup_workflow_missing", ADVANCE)]
-    differ = {**_advance_good(), f"{FILES}/{ADVANCE}?ref=main": uses(f"- uses: mikomiel/merge-guard@{OLD}")}
+    differ = {**_advance_good(), f"{FILES}/{ADVANCE}?ref=main": uses(f"- uses: mikomiel/exactmerge@{OLD}")}
     assert found(differ, policy=policy) == [problem("pins", "setup_pins_differ", SHA, OLD)]
-    zeros = {**_advance_good(), f"{FILES}/{ADVANCE}?ref=main": uses(f"- uses: mikomiel/merge-guard@{'0' * 40}")}
+    zeros = {**_advance_good(), f"{FILES}/{ADVANCE}?ref=main": uses(f"- uses: mikomiel/exactmerge@{'0' * 40}")}
     assert found(zeros, policy=policy) == [
         problem("pins", "setup_pin_not_a_commit", ADVANCE),
         problem("pins", "setup_pins_differ", "0" * 40, SHA)]

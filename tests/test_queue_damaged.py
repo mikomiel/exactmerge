@@ -6,9 +6,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from merge_guard.operations import OperationRefused
-from merge_guard.queue_land import land
-from merge_guard.queue_turn import RepositoryTurn, failure_record, usable_read
+from exactmerge.operations import OperationRefused
+from exactmerge.queue_land import land
+from exactmerge.queue_turn import RepositoryTurn, failure_record, usable_read
 
 GOOD = {"ok": True, "pr_state": "open", "head_sha": "a" * 40, "base_sha": "b" * 40, "blocking_reason": None}
 UNUSABLE = {"ok": False, "code": "INSPECT_UNUSABLE"}

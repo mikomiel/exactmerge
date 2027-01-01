@@ -9,9 +9,9 @@ from typing import Any
 
 import pytest
 
-from merge_guard import batch, git_proof
-from merge_guard.batch import Candidate
-from merge_guard.policy import Unusable
+from exactmerge import batch, git_proof
+from exactmerge.batch import Candidate
+from exactmerge.policy import Unusable
 
 
 def pr(number: int, *paths: str, **fields: Any) -> Candidate:

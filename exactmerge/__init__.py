@@ -1,6 +1,6 @@
-"""merge-guard: a review gate and a single-pull-request merger for GitHub.
+"""ExactMerge: a review gate and a single-pull-request merger for GitHub.
 
-The package owns the engine and the command line. ``scripts/merge_guard.py``
+The package owns the engine and the command line. ``scripts/exactmerge.py``
 stays a thin entry point because the composite action invokes that path, and
 consumers pin the action by tag.
 """

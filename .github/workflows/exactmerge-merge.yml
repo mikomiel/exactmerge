@@ -1,16 +1,16 @@
 # Replace before use: `uses: ./` in the gate step with the pinned release ref,
 # as in examples/merge.yml.
-# .github/workflows/merge-guard-merge.yml — runs whenever the gate publishes.
+# .github/workflows/exactmerge-merge.yml — runs whenever the gate publishes.
 #
 # The review workflow is the only prerequisite trigger. It is itself triggered
 # by CI and by the review relay, so a finished CI run and a review that arrives
 # after CI both still lead to a merge attempt. Listing CI here as well evaluated
 # every head twice, once before the gate had published (issue #23).
-name: merge-guard merge
+name: exactmerge merge
 
 on:
   workflow_run:
-    workflows: ["merge-guard review"]
+    workflows: ["exactmerge review"]
     types: [completed]
   schedule:
     - cron: "17 * * * *"
@@ -28,7 +28,7 @@ permissions:
   statuses: read
 
 concurrency:
-  group: merge-guard-merge
+  group: exactmerge-merge
   cancel-in-progress: false
 
 jobs:

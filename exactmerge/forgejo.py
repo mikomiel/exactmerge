@@ -234,7 +234,7 @@ class Forgejo:
         request = urllib.request.Request(url, data=data, method=method)
         request.add_header("Accept", "application/json")
         request.add_header("Authorization", f"token {self._token}")
-        request.add_header("User-Agent", "merge-guard")
+        request.add_header("User-Agent", "exactmerge")
         if data is not None:
             request.add_header("Content-Type", "application/json")
         started, endpoint = time.perf_counter(), template_path(url)

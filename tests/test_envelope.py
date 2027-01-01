@@ -15,11 +15,11 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "scripts" / "merge_guard_envelope.py"
+SCRIPT = ROOT / "scripts" / "exactmerge_envelope.py"
 
 
 def _module():
-    spec = importlib.util.spec_from_file_location("merge_guard_envelope", SCRIPT)
+    spec = importlib.util.spec_from_file_location("exactmerge_envelope", SCRIPT)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -101,7 +101,7 @@ def test_the_summary_of_an_advance_run(tmp_path):
         {"number": 4, "update_requested": True, "reason": "advance_update_requested"},
         {"number": 5, "update_requested": False, "reason": "advance_one_per_run"},
     ]})
-    assert text.startswith("### merge-guard advance\n\n| Pull request | Outcome | Reason | Next action |\n")
+    assert text.startswith("### exactmerge advance\n\n| Pull request | Outcome | Reason | Next action |\n")
     assert "| #4 | update requested | `advance_update_requested` | - |" in text
     assert "| #5 | no update requested | `advance_one_per_run` | Wait for the next advance run |" in text
 
@@ -153,7 +153,7 @@ def test_the_summary_of_a_merge_run_has_a_row_for_each_pull_request(tmp_path):
         {"number": 8, "merged": False, "reason": "github_api_failed",
          "error_class": "http_error", "http_status": 403},
         {"number": 9, "merged": True, "reason": "eligible"}))
-    assert text.startswith("### merge-guard merge\n\n| Pull request | Outcome | Reason | Next action |\n")
+    assert text.startswith("### exactmerge merge\n\n| Pull request | Outcome | Reason | Next action |\n")
     assert ("| #6 | not merged | `current_head_approval_required` "
             "| Request a review of this head from the configured reviewer.") in text
     assert "| #7 | not merged | `mergeability_not_clean` (not_computed) | Resolve conflicts" in text
@@ -206,7 +206,7 @@ def test_the_summary_shows_the_error_of_the_run_and_keeps_the_decisions(tmp_path
     assert "| #3 | not merged | `shared_head` |" in text
     refusal = {"mode": "review", "apply": True, "result": None, "error": "[Errno 2] no: 'a.toml'"}
     assert _summary(tmp_path, refusal) == (
-        "### merge-guard review\n\nThe run failed: see the log. Next action: -\n")
+        "### exactmerge review\n\nThe run failed: see the log. Next action: -\n")
 
 
 @pytest.mark.parametrize("output", [
@@ -236,7 +236,7 @@ def test_only_numbers_commit_ids_and_codes_reach_the_summary(tmp_path):
         {"mode": "review", "result": {"heads": {EVIL: [EVIL, EVIL], f"{HEAD}\n": ["x", "a\n"]}}}]
     for output in outputs:
         text = _summary(tmp_path, output)
-        assert text.startswith("### merge-guard")
+        assert text.startswith("### exactmerge")
         assert not [part for part in ("evil", "img", "someone", HEAD[:12]) if part in text]
 
 
@@ -245,4 +245,4 @@ def test_a_summary_that_cannot_be_written_does_not_fail_the_step(tmp_path, capsy
     source.write_text(json.dumps(_merge()), encoding="utf-8")
     for target in (str(tmp_path), "", str(tmp_path / "absent" / "file")):
         assert _module().main(["envelope", "--summary", str(source), target]) == 0
-        assert "merge-guard: no job summary" in capsys.readouterr().err
+        assert "exactmerge: no job summary" in capsys.readouterr().err

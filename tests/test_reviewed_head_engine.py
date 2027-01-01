@@ -16,11 +16,11 @@ from dataclasses import replace
 import pytest
 from test_runner import HEAD, OTHER, REVIEWER_ID, Fake, policy, pull
 
-from merge_guard import engine as runner
-from merge_guard import forgejo
-from merge_guard import github as github_adapter
-from merge_guard import policy as mg
-from merge_guard.forge import Forge
+from exactmerge import engine as runner
+from exactmerge import forgejo
+from exactmerge import github as github_adapter
+from exactmerge import policy as mg
+from exactmerge.forge import Forge
 
 OLD = "c" * 40
 LINE = f"Reviewed-Head: {HEAD}"

@@ -9,13 +9,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from merge_guard.operations import _OPERATIONS, CheckedOperations, OperationRefused
-from merge_guard.policy import Unusable
-from merge_guard.queue_batch import batch_row
-from merge_guard.queue_order import QueueRules, listing_facts
-from merge_guard.queue_parks import parked_changed
-from merge_guard.queue_state import QueueStateError, validate
-from merge_guard.queue_turn import STOP_CODES, RepositoryTurn, TurnRules
+from exactmerge.operations import _OPERATIONS, CheckedOperations, OperationRefused
+from exactmerge.policy import Unusable
+from exactmerge.queue_batch import batch_row
+from exactmerge.queue_order import QueueRules, listing_facts
+from exactmerge.queue_parks import parked_changed
+from exactmerge.queue_state import QueueStateError, validate
+from exactmerge.queue_turn import STOP_CODES, RepositoryTurn, TurnRules
 
 BASE, HEAD, NEW, BRANCH = "a" * 40, "b" * 40, "f" * 40, "mq/main/staging-1"
 NOW, LIMIT = 100000, 3600

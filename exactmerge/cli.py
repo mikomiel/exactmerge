@@ -1,4 +1,4 @@
-"""The merge-guard command line: the consumer contract.
+"""The ExactMerge command line: the consumer contract.
 
 ``docs/cli.md`` documents the modes, the JSON envelope, the exit codes and the
 policy schema; ``tests/test_contract.py`` pins them. Changing any of them is a
@@ -47,9 +47,9 @@ EXIT_UNUSABLE = 2
 
 
 def parser() -> argparse.ArgumentParser:
-    result = argparse.ArgumentParser(prog="merge-guard", description=__doc__)
+    result = argparse.ArgumentParser(prog="exactmerge", description=__doc__)
     result.add_argument("mode", choices=MODES)
-    result.add_argument("--policy", default=".github/merge-guard.toml")
+    result.add_argument("--policy", default=".github/exactmerge.toml")
     result.add_argument("--forge", choices=mg.FORGES,
                         help="the forge, when the policy file does not name it")
     result.add_argument("--apply", action="store_true",
@@ -61,7 +61,7 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument("--text", action="store_true",
                         help="explain, doctor: a short text for a person instead of JSON")
     result.add_argument("--version", action="version",
-                        version=f"merge-guard {__version__}")
+                        version=f"exactmerge {__version__}")
     return result
 
 
@@ -158,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
         return json.dumps({"mode": args.mode, "apply": args.apply, "result": result, **extra},
                           sort_keys=True)
 
-    def refuse(error: object, code: int = EXIT_UNUSABLE, *, prefix: str = "merge_guard_refused: ",
+    def refuse(error: object, code: int = EXIT_UNUSABLE, *, prefix: str = "exactmerge_refused: ",
                result: Any = None, reason: str | None = None, **detail: Any) -> int:
         """Print the refusal for a program and for a person. Text needs a result.
 
@@ -170,10 +170,10 @@ def main(argv: list[str] | None = None) -> int:
             print(envelope(result, error=str(error), **texts, **detail))
         print(f"{prefix}{error}", file=sys.stderr)
         if detail:
-            print("merge_guard_detail:", *(f"{name}={value}" for name, value
+            print("exactmerge_detail:", *(f"{name}={value}" for name, value
                                            in detail.items()), file=sys.stderr)
         if texts["next_action"]:
-            print(f"merge_guard_next: {texts['next_action']}", file=sys.stderr)
+            print(f"exactmerge_next: {texts['next_action']}", file=sys.stderr)
         return code
 
     if args.apply and args.mode in READ_ONLY:

@@ -13,8 +13,8 @@ import pytest
 import yaml
 from test_cli import next_line
 
-from merge_guard import cli, forgejo
-from merge_guard import policy as mg
+from exactmerge import cli, forgejo
+from exactmerge import policy as mg
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -32,12 +32,12 @@ required_checks = ["checks"]
 TRUSTED = {
     "GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": "owner/repo", "GITHUB_EVENT_NAME": "schedule",
     "GITHUB_REF": "refs/heads/main", "GITHUB_REF_PROTECTED": "true",
-    "GITHUB_WORKFLOW_REF": "owner/repo/.github/workflows/merge-guard-review.yml@refs/heads/main",
+    "GITHUB_WORKFLOW_REF": "owner/repo/.github/workflows/exactmerge-review.yml@refs/heads/main",
 }
 
 
 def write(tmp_path: Path, forge: str | None) -> str:
-    path = tmp_path / "merge-guard.toml"
+    path = tmp_path / "exactmerge.toml"
     path.write_text(POLICY.format(forge=f'forge = "{forge}"' if forge else ""), encoding="utf-8")
     return str(path)
 
@@ -80,7 +80,7 @@ def test_require_forge_has_no_default():
 def test_the_command_line_refuses_a_policy_that_names_no_forge(tmp_path, capsys):
     code = cli.main(["status", "--policy", write(tmp_path, None)])
     assert code == cli.EXIT_UNUSABLE
-    assert "merge_guard_refused: policy_forge_missing" in capsys.readouterr().err
+    assert "exactmerge_refused: policy_forge_missing" in capsys.readouterr().err
 
 
 def test_the_forge_flag_names_it_for_an_older_policy(tmp_path, monkeypatch, capsys):
@@ -94,7 +94,7 @@ def test_the_forge_flag_names_it_for_an_older_policy(tmp_path, monkeypatch, caps
 def test_a_flag_that_contradicts_the_policy_is_refused(tmp_path, capsys):
     code = cli.main(["status", "--forge", "github", "--policy", write(tmp_path, "forgejo")])
     assert code == cli.EXIT_UNUSABLE
-    assert "merge_guard_refused: policy_forge_conflict" in capsys.readouterr().err
+    assert "exactmerge_refused: policy_forge_conflict" in capsys.readouterr().err
 
 
 def test_a_forgejo_policy_runs_against_the_configured_instance(tmp_path, monkeypatch, capsys):
@@ -112,7 +112,7 @@ def test_a_forgejo_run_without_an_instance_is_refused(tmp_path, monkeypatch, cap
     monkeypatch.delenv("FORGEJO_URL", raising=False)
     code = cli.main(["status", "--policy", write(tmp_path, "forgejo")])
     assert code == cli.EXIT_UNUSABLE
-    assert "merge_guard_refused: forgejo_url_missing" in capsys.readouterr().err
+    assert "exactmerge_refused: forgejo_url_missing" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("url", ["https://[", "https://forgejo.example:99999",
@@ -128,7 +128,7 @@ def test_a_malformed_forgejo_url_is_an_unusable_input(tmp_path, monkeypatch, cap
     code = cli.main(["status", "--policy", write(tmp_path, "forgejo")])
     assert code == cli.EXIT_UNUSABLE
     assert capsys.readouterr().err == (
-        "merge_guard_refused: forgejo_url_invalid\n" + next_line("forgejo_url_invalid"))
+        "exactmerge_refused: forgejo_url_invalid\n" + next_line("forgejo_url_invalid"))
 
 
 @pytest.mark.parametrize("mode", ["review", "merge"])
@@ -144,14 +144,14 @@ def test_the_command_line_writes_to_github_only(tmp_path, monkeypatch, capsys, m
             monkeypatch.delenv(name, raising=False)
     if mode == "merge" and trusted:
         monkeypatch.setenv("GITHUB_WORKFLOW_REF",
-                           "owner/repo/.github/workflows/merge-guard-merge.yml@refs/heads/main")
+                           "owner/repo/.github/workflows/exactmerge-merge.yml@refs/heads/main")
     monkeypatch.setenv("FORGEJO_URL", "https://forgejo.example")
     monkeypatch.setenv("FORGEJO_TOKEN", "t")
     monkeypatch.setattr(cli, "Forgejo", None)  # the refusal comes before any adapter
     code = cli.main([mode, "--apply", "--policy", write(tmp_path, "forgejo")])
     assert code == cli.EXIT_UNUSABLE
     err = capsys.readouterr().err
-    assert err == ("merge_guard_refused: forgejo_write_unsupported\n"
+    assert err == ("exactmerge_refused: forgejo_write_unsupported\n"
                    + next_line("forgejo_write_unsupported"))
     assert "write_refused_outside_trusted_workflow" not in err
 
@@ -163,13 +163,13 @@ def test_a_github_write_outside_the_trusted_context_keeps_its_code(tmp_path, mon
     assert code == cli.EXIT_UNUSABLE
     assert capsys.readouterr().err == (
         "write_refused_outside_trusted_workflow\n"
-        "merge_guard_detail: check=not_github_actions\n"
+        "exactmerge_detail: check=not_github_actions\n"
         + next_line("write_refused_outside_trusted_workflow"))
 
 
 def test_the_action_names_github_on_its_run_line():
     action = yaml.safe_load((ROOT / "action.yml").read_text(encoding="utf-8"))
-    runs = [step["run"] for step in action["runs"]["steps"] if "scripts/merge_guard.py" in step.get("run", "")]
+    runs = [step["run"] for step in action["runs"]["steps"] if "scripts/exactmerge.py" in step.get("run", "")]
     assert len(runs) == 1
     assert "--forge github" in runs[0]
 

@@ -21,10 +21,10 @@ from test_queue_coalesce import (
     turn_of,
 )
 
-from merge_guard.operations import OperationRefused
-from merge_guard.queue_coalesce import _SHARED_FAULTS
-from merge_guard.queue_state import QueueStateError
-from merge_guard.queue_turn import STOP_CODES
+from exactmerge.operations import OperationRefused
+from exactmerge.queue_coalesce import _SHARED_FAULTS
+from exactmerge.queue_state import QueueStateError
+from exactmerge.queue_turn import STOP_CODES
 
 RED = {"ci_state": "red", "ci_run_conclusion": "failure"}
 CHANGES = {"review_state": "changes_requested", "blocking_reason": "PR_REVIEW_CHANGES_REQUESTED"}

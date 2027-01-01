@@ -10,24 +10,24 @@ import ast
 import re
 from pathlib import Path
 
-from merge_guard import reasons
+from exactmerge import reasons
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = [
-    *sorted((ROOT / "merge_guard").glob("*.py")),
+    *sorted((ROOT / "exactmerge").glob("*.py")),
     ROOT / "scripts" / "assurance.py",
-    ROOT / "scripts" / "merge_guard_envelope.py",
+    ROOT / "scripts" / "exactmerge_envelope.py",
     *sorted((ROOT / "actions").glob("*/*.py")),
 ]
 #: Strings with the shape of a code that are no refusal.
 NOT_A_CODE = {
     "approved_at_head", "checks_green", "doc_only", "eligible_dependency_update", "in_progress",
-    "merge_guard_refused", "model_definition", "previous_filename", "pull_request_target",
+    "exactmerge_refused", "model_definition", "previous_filename", "pull_request_target",
     "store_true", "tests_and_review", "workflow_runs",
     # Fields of a GitHub answer that `doctor` reads, or a policy field it names.
     "allow_clean_refresh", "allow_deletions", "allow_force_pushes", "pull_request",
     # The second line of a refusal and the values of its fields: docs/cli.md has them.
-    "error_class", "http_error", "merge_guard_detail", "merge_guard_next", "no_status", "not_computed", "too_large",
+    "error_class", "http_error", "exactmerge_detail", "exactmerge_next", "no_status", "not_computed", "too_large",
     # The state of a setting that `doctor` could not read.
     "not_checked",
     # The state of a pull request in `explain`.
@@ -80,7 +80,7 @@ NOT_A_CODE = {
     "head_unknown", "needs_full_run", "not_in_order", "not_mergeable",
     # A field of the queue state: docs/queue-state.md has it.
     "pending_splits",
-    # Trusted-context check labels in `merge_guard/engine.py`.
+    # Trusted-context check labels in `exactmerge/engine.py`.
     "event_not_allowed", "not_github_actions", "ref_mismatch",
     "ref_not_protected", "repository_mismatch", "workflow_ref_mismatch",
 }
@@ -137,7 +137,7 @@ def _source_codes() -> set[str]:
     for path in SOURCES:
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for text in _strings(tree):
-            match = CODE.fullmatch(text.removeprefix("merge_guard_refused: "))
+            match = CODE.fullmatch(text.removeprefix("exactmerge_refused: "))
             if match:
                 codes.add(match[1])
         for node in ast.walk(tree):

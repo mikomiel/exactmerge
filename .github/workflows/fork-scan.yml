@@ -64,9 +64,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PULL_REQUEST: ${{ inputs.pull_request }}
-          MERGE_GUARD_PYTHON: ${{ steps.python.outputs.python-path }}
+          EXACTMERGE_PYTHON: ${{ steps.python.outputs.python-path }}
         run: >-
-          "$MERGE_GUARD_PYTHON" -I scripts/fork_scan.py find "$PULL_REQUEST"
+          "$EXACTMERGE_PYTHON" -I scripts/fork_scan.py find "$PULL_REQUEST"
 
   scan:
     needs: find
@@ -99,9 +99,9 @@ jobs:
       - id: fetch
         name: Fetch the pull request as data
         env:
-          MERGE_GUARD_PYTHON: ${{ steps.python.outputs.python-path }}
+          EXACTMERGE_PYTHON: ${{ steps.python.outputs.python-path }}
         run: >-
-          "$MERGE_GUARD_PYTHON" -I scripts/fork_scan.py fetch "$NUMBER" "$HEAD" "$BASE"
+          "$EXACTMERGE_PYTHON" -I scripts/fork_scan.py fetch "$NUMBER" "$HEAD" "$BASE"
           "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$RUNNER_TEMP/pull.git"
 
       # Each scanner runs also when an earlier one found something.
@@ -109,7 +109,7 @@ jobs:
         if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
         env:
           MERGE_BASE: ${{ steps.fetch.outputs.merge-base }}
-          MERGE_GUARD_PYTHON: ${{ steps.python.outputs.python-path }}
+          EXACTMERGE_PYTHON: ${{ steps.python.outputs.python-path }}
         run: |
           set -euo pipefail
           tools="$(mktemp -d "$RUNNER_TEMP/gitleaks.XXXXXXXX")"
@@ -120,7 +120,7 @@ jobs:
             '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb' \
             "$tools/gitleaks.tar.gz" | sha256sum --check -
           tar --extract --gzip --file "$tools/gitleaks.tar.gz" --directory "$tools" gitleaks
-          "$MERGE_GUARD_PYTHON" -I scripts/fork_scan.py secrets \
+          "$EXACTMERGE_PYTHON" -I scripts/fork_scan.py secrets \
             "$RUNNER_TEMP/pull.git" "$MERGE_BASE" "$HEAD" "$tools/gitleaks"
       - name: Dependency review
         if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
@@ -169,17 +169,17 @@ jobs:
       - id: fetch
         name: Fetch the pull request as data
         env:
-          MERGE_GUARD_PYTHON: ${{ steps.python.outputs.python-path }}
+          EXACTMERGE_PYTHON: ${{ steps.python.outputs.python-path }}
         run: >-
-          "$MERGE_GUARD_PYTHON" -I scripts/fork_scan.py fetch "$NUMBER" "$HEAD" "$BASE"
+          "$EXACTMERGE_PYTHON" -I scripts/fork_scan.py fetch "$NUMBER" "$HEAD" "$BASE"
           "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$RUNNER_TEMP/pull.git"
       - id: files
         name: Write its files without a checkout
         env:
           MERGE_BASE: ${{ steps.fetch.outputs.merge-base }}
-          MERGE_GUARD_PYTHON: ${{ steps.python.outputs.python-path }}
+          EXACTMERGE_PYTHON: ${{ steps.python.outputs.python-path }}
         run: >-
-          "$MERGE_GUARD_PYTHON" -I scripts/fork_scan.py files
+          "$EXACTMERGE_PYTHON" -I scripts/fork_scan.py files
           "$RUNNER_TEMP/pull.git" "$MERGE_BASE" "$HEAD" "$GITHUB_WORKSPACE/pull/candidate"
       # The Python extractor starts Python in `source-root`, and Python imports from there.
       # So `pull` holds only the directory `candidate`. The workflow files have to be at
@@ -209,9 +209,9 @@ jobs:
         env:
           MERGE_BASE: ${{ steps.fetch.outputs.merge-base }}
           LANGUAGE: ${{ matrix.language }}
-          MERGE_GUARD_PYTHON: ${{ steps.python.outputs.python-path }}
+          EXACTMERGE_PYTHON: ${{ steps.python.outputs.python-path }}
         run: >-
-          "$MERGE_GUARD_PYTHON" -I scripts/fork_scan.py findings
+          "$EXACTMERGE_PYTHON" -I scripts/fork_scan.py findings
           "$RUNNER_TEMP/pull.git" "$MERGE_BASE" "$HEAD" "$RUNNER_TEMP/sarif" "$LANGUAGE"
 
   publish:
@@ -240,6 +240,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TARGETS: ${{ needs.find.outputs.targets }}
-          MERGE_GUARD_PYTHON: ${{ steps.python.outputs.python-path }}
+          EXACTMERGE_PYTHON: ${{ steps.python.outputs.python-path }}
         run: >-
-          "$MERGE_GUARD_PYTHON" -I scripts/fork_scan.py publish "$TARGETS"
+          "$EXACTMERGE_PYTHON" -I scripts/fork_scan.py publish "$TARGETS"

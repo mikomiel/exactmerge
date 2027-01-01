@@ -88,8 +88,8 @@ def test_a_helper_runs_on_its_own_python_and_leaves_the_python_of_the_job(path):
             if ".py" in run:
                 # A step with a condition must not run without the interpreter.
                 assert setup is not None and setup.get("if") in (None, step.get("if"))
-                assert '"$MERGE_GUARD_PYTHON" ' in run
-                assert step["env"]["MERGE_GUARD_PYTHON"] == "${{ steps.python.outputs.python-path }}"
+                assert '"$EXACTMERGE_PYTHON" ' in run
+                assert step["env"]["EXACTMERGE_PYTHON"] == "${{ steps.python.outputs.python-path }}"
 
 
 def test_only_a_version_tag_starts_a_release_and_finalize_waits_for_verify():
@@ -111,7 +111,7 @@ def test_the_example_uses_each_action_and_publishes_only_after_what_can_fail():
         assert example[key] == own[key]
     jobs = example["jobs"]
     used = [step["uses"].partition("@")[0] for job in jobs.values() for step in job["steps"]]
-    assert {f"mikomiel/merge-guard/actions/{path.name}" for path in ACTIONS.iterdir()} <= set(used)
+    assert {f"mikomiel/exactmerge/actions/{path.name}" for path in ACTIONS.iterdir()} <= set(used)
     assert {name: job.get("needs") for name, job in jobs.items()} == {
         "verify": None,
         "python": "verify",

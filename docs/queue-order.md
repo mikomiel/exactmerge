@@ -1,6 +1,6 @@
 # Queue order of the merge executor
 
-`merge_guard/queue_order.py` reads a listing of open pull requests and says in which order
+`exactmerge/queue_order.py` reads a listing of open pull requests and says in which order
 a merge queue takes them. It is a library with one read-only command. No merge mode uses
 it yet, and the interface can still change.
 
@@ -103,7 +103,7 @@ can merge when it is ready. A [batch](queue-batch.md#low-ones-in-the-free-places
 ## The command
 
 ```sh
-python3 -m merge_guard.queue_order --state PATH --repository NAME [...] --from NAME \
+python3 -m exactmerge.queue_order --state PATH --repository NAME [...] --from NAME \
     --operator LOGIN --listing FILE
 ```
 
@@ -118,7 +118,7 @@ after the slots), `renovate`, `draft`, `hold`, `parked` (both a reason or `null`
 still in the list, with its mark. It reads the state without a lock and writes nothing.
 
 The exit code is 0. On a refusal it is 2, the output is `{"error": CODE}` and standard
-error has `merge_guard_refused: CODE`. The codes are those of the
+error has `exactmerge_refused: CODE`. The codes are those of the
 [queue state](queue-state.md#error-codes) and `queue_listing_unusable`
 ([reasons.md](reasons.md#merge-executor-operations)). A wrong argument also gives 2, with a
 usage message and no JSON.

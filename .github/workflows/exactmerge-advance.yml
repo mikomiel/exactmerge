@@ -1,11 +1,11 @@
-# .github/workflows/merge-guard-advance.yml - updates one approved pull request that
+# .github/workflows/exactmerge-advance.yml - updates one approved pull request that
 # is behind `main`, after each merge run. See docs/setup.md for the GitHub App and the
-# environment. The gate step runs the tree of `main`, as merge-guard-merge.yml does.
-name: merge-guard advance
+# environment. The gate step runs the tree of `main`, as exactmerge-merge.yml does.
+name: exactmerge advance
 
 on:
   workflow_run:
-    workflows: ["merge-guard merge"]
+    workflows: ["exactmerge merge"]
     types: [completed]
   schedule:
     - cron: "37 * * * *"
@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: merge-guard-advance
+  group: exactmerge-advance
   cancel-in-progress: false
 
 jobs:
@@ -28,7 +28,7 @@ jobs:
     # `deployment: false` uses it without a deployment record:
     # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idenvironment
     environment:
-      name: merge-guard-advance
+      name: exactmerge-advance
       deployment: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from merge_guard import queue_prepare as qp
-from merge_guard.operations import OperationRefused
-from merge_guard.queue_evidence import EvidenceRules
-from merge_guard.queue_order import ListingFacts, QueueRules
-from merge_guard.queue_state import QueueStateError
-from merge_guard.queue_turn import RepositoryTurn, TurnRules, failure_record
+from exactmerge import queue_prepare as qp
+from exactmerge.operations import OperationRefused
+from exactmerge.queue_evidence import EvidenceRules
+from exactmerge.queue_order import ListingFacts, QueueRules
+from exactmerge.queue_state import QueueStateError
+from exactmerge.queue_turn import RepositoryTurn, TurnRules, failure_record
 
 A = "a" * 40
 

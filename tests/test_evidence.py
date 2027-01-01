@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from merge_guard import evidence
+from exactmerge import evidence
 
 HEAD, BASE, OTHER = "a" * 40, "b" * 40, "c" * 40
 TRUST = evidence.TrustProfile("pull_request_target", ".example/workflows/checks.yml")

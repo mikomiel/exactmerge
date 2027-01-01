@@ -7,15 +7,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from merge_guard import queue_active
-from merge_guard.operations import _OPERATIONS, CheckedOperations, OperationRefused
-from merge_guard.queue_active import active_row
-from merge_guard.queue_evidence import EvidenceRules
-from merge_guard.queue_order import QueueRules, listing_facts
-from merge_guard.queue_select import elect_row
-from merge_guard.queue_state import QueueStateError, validate
-from merge_guard.queue_turn import RepositoryTurn, TurnRules
-from merge_guard.queue_turns import run_turns
+from exactmerge import queue_active
+from exactmerge.operations import _OPERATIONS, CheckedOperations, OperationRefused
+from exactmerge.queue_active import active_row
+from exactmerge.queue_evidence import EvidenceRules
+from exactmerge.queue_order import QueueRules, listing_facts
+from exactmerge.queue_select import elect_row
+from exactmerge.queue_state import QueueStateError, validate
+from exactmerge.queue_turn import RepositoryTurn, TurnRules
+from exactmerge.queue_turns import run_turns
 
 A, B, C, NOW = "a" * 40, "b" * 40, "c" * 40, 10000
 BOT, STALE = "renovate/x", "CI_BASE_STALE"

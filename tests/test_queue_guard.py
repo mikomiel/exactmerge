@@ -10,13 +10,13 @@ import pytest
 from test_queue_rehearsal import BATCH, LISTING, ROW, run
 from test_queue_state import FULL, posix
 
-from merge_guard import queue_guard as qg
-from merge_guard import queue_rehearsal as qr
-from merge_guard import queue_state as qs
-from merge_guard.operations import _OPERATIONS, _OPTIONAL, CheckedOperations
-from merge_guard.queue_order import QueueRules, listing_facts
-from merge_guard.queue_state import QueueStateError, QueueStore
-from merge_guard.queue_turn import RepositoryTurn
+from exactmerge import queue_guard as qg
+from exactmerge import queue_rehearsal as qr
+from exactmerge import queue_state as qs
+from exactmerge.operations import _OPERATIONS, _OPTIONAL, CheckedOperations
+from exactmerge.queue_order import QueueRules, listing_facts
+from exactmerge.queue_state import QueueStateError, QueueStore
+from exactmerge.queue_turn import RepositoryTurn
 
 HOLD = ("EXAMPLE_WAITING", "an example")
 GUARDED = {"refresh", "merge", "mark_candidate", "rerun_lost", "rerun_lost_main", "batch_open", "batch_merge", "batch_abort",

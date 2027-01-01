@@ -51,7 +51,7 @@ def test_the_demo_runs_offline_and_shows_the_expected_codes(tmp_path):
 
 def test_a_scene_that_ends_otherwise_fails_the_demo(tmp_path):
     clone = tmp_path / "clone"
-    for part in ("merge_guard", "tests/fixtures/forge/github"):
+    for part in ("exactmerge", "tests/fixtures/forge/github"):
         shutil.copytree(ROOT / part, clone / part)
     for part in ("scripts/demo.py", "tests/forge_replay.py", "docs/reasons.md"):
         (clone / part).parent.mkdir(parents=True, exist_ok=True)

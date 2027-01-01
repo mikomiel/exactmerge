@@ -5,8 +5,8 @@ from dataclasses import replace
 
 import pytest
 
-from merge_guard import engine as runner
-from merge_guard import policy as mg
+from exactmerge import engine as runner
+from exactmerge import policy as mg
 
 HEAD = "a" * 40
 BASE = "b" * 40
@@ -418,7 +418,7 @@ def test_a_head_shared_by_two_pull_requests_gets_the_worst_verdict(order):
     assert fake.published == [(HEAD, "failure", "changes_requested")]
 
 
-WRITE_WORKFLOWS = {"review": "merge-guard-review.yml", "merge": "merge-guard-merge.yml"}
+WRITE_WORKFLOWS = {"review": "exactmerge-review.yml", "merge": "exactmerge-merge.yml"}
 WRITE_EVENTS = {"review": {"workflow_run", "schedule", "pull_request_target"},
                 "merge": {"workflow_run", "schedule"}}
 
@@ -442,7 +442,7 @@ def trusted(monkeypatch, mode, workflow, event="schedule", **changed):
     ({"GITHUB_WORKFLOW_REF": "o/r/.github/workflows/wrong.yml@refs/heads/main"}, "workflow_ref_mismatch"),
 ])
 def test_trusted_context_problem_reports_first_failing_check(monkeypatch, env_override, expected):
-    assert trusted(monkeypatch, "review", "merge-guard-review.yml", **env_override) is (expected is None)
+    assert trusted(monkeypatch, "review", "exactmerge-review.yml", **env_override) is (expected is None)
     assert runner.trusted_context_problem(policy(), "review") == expected
 
 

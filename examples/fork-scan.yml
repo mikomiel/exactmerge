@@ -26,6 +26,6 @@ jobs:
       actions: read
       statuses: write
     cache-mode: none
-    uses: mikomiel/merge-guard/.github/workflows/fork-scan.yml@0000000000000000000000000000000000000000  # pin the release SHA
+    uses: mikomiel/exactmerge/.github/workflows/fork-scan.yml@0000000000000000000000000000000000000000  # pin the release SHA
     with:
       pull_request: ${{ inputs.pull_request || '' }}

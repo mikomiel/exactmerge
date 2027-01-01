@@ -1,9 +1,9 @@
 # Pinning a release
 
-If your workflows pin merge-guard with `uses:`, read
+If your workflows pin ExactMerge with `uses:`, read
 [Updating the action](#updating-the-action). That covers the gate
-(`mikomiel/merge-guard@<sha>`), a release action
-(`mikomiel/merge-guard/actions/release-<name>@<sha>`) and a reusable workflow.
+(`mikomiel/exactmerge@<sha>`), a release action
+(`mikomiel/exactmerge/actions/release-<name>@<sha>`) and a reusable workflow.
 The rest of this page is for a repository that copies the files.
 
 A release in this repository is a tag on `main`. `v0.0.1` and `v0.0.2` are
@@ -36,6 +36,7 @@ release actions, the classifier and your own code.
 
 | Update to | Policy | Review workflow | Relay | Merge workflow |
 | --- | --- | --- | --- | --- |
+| [ExactMerge](#move-from-merge-guard-to-exactmerge), first release with this name | rename the file and the workflow names | new file name, `name:` and pin | - | new file name, `name:`, the watched name in `workflow_run`, and pin |
 | [0.26.2](#from-0260-to-0262) | - | pin only | - | pin only, but look at your own code that calls `merge_decision` |
 | [0.26.0](#from-0250-to-0260) | - | pin only | - | pin only, but a workflow that reads the output `advanced` must read `update_requested` |
 | [0.25.0](#from-0240-to-0250) | optional: `human_approval_below` (off by default) | pin only | - | pin only |
@@ -64,8 +65,8 @@ Versions 0.6.0 and 0.9.0 also change how jobs with one name count, so look at th
 of your CI jobs.
 
 1. Get the commit of the new release:
-   `gh api repos/mikomiel/merge-guard/commits/<new tag> --jq .sha`.
-2. See what changed in the examples. In a clone of merge-guard, run
+   `gh api repos/mikomiel/exactmerge/commits/<new tag> --jq .sha`.
+2. See what changed in the examples. In a clone of ExactMerge, run
    `git diff <your tag> <new tag> -- examples action.yml`.
 3. Do the checks below.
 4. In one pull request, change every pin, and your workflows and policy as needed.
@@ -76,6 +77,63 @@ of your CI jobs.
 Each item below says who it concerns, how to check and what to change. Coming from an
 older release, read every section from yours to the new one.
 
+### Move from merge-guard to ExactMerge
+
+merge-guard is now ExactMerge. The first ExactMerge release has only the new names.
+
+**This is a breaking change and it has no alias.** The new release does not read an old
+file name, environment variable or module name. A new pin with old files, or old pins
+with new files, is a gate that refuses. GitHub also does not redirect
+`uses: owner/repo@sha` after a repository rename, so change every `uses:` line.
+
+The gate decides as before. The commit status `review`, the reason codes, the
+`Reviewed-Head:` line, the schema ids such as `release-manifest.v1` and the `ADVANCE_APP_*`
+names do not change. Your branch protection needs no change for them.
+
+Do the steps in this order:
+
+1. **Only if you use advance.** Create the environment `exactmerge-advance` next to the
+   old one, as [setup](setup.md) does it: only your base branch may use it. Add the
+   variable `ADVANCE_APP_CLIENT_ID` and the secret `ADVANCE_APP_PRIVATE_KEY`. GitHub
+   does not show a stored secret, so you need the key file or a new key of the App.
+2. **In one pull request**, make every change of the table below that applies to you.
+   The old gate on your base branch still judges this pull request. A person merges it.
+3. [Open a test pull request](setup.md#5-open-a-test-pull-request). Check that `review`
+   appears and that the merge workflow runs.
+4. Then delete the environment `merge-guard-advance`.
+
+| What you have | Old | New |
+| --- | --- | --- |
+| Action pin | `mikomiel/merge-guard@<sha>` | `mikomiel/exactmerge@<new sha>` |
+| Release actions | `mikomiel/merge-guard/actions/release-<name>@<sha>` | `mikomiel/exactmerge/actions/release-<name>@<new sha>` |
+| Reusable workflows | `mikomiel/merge-guard/.github/workflows/<file>@<sha>` | `mikomiel/exactmerge/.github/workflows/<file>@<new sha>` |
+| Policy file | `.github/merge-guard.toml` | `.github/exactmerge.toml` |
+| Action input `policy`, or `--policy`, if you set it | a path with `merge-guard.toml` | the path of the renamed file |
+| Workflow files | `merge-guard-review.yml`, `merge-guard-merge.yml`, `merge-guard-advance.yml` | `exactmerge-review.yml`, `exactmerge-merge.yml`, `exactmerge-advance.yml` |
+| Policy keys `review_workflow`, `merge_workflow` and `[advance] workflow`, if you set them | the old file names | the new file names |
+| Policy `ordinary` entries that name these files or your copy | `merge-guard`, `merge_guard` | `exactmerge` |
+| Workflow `name:` | `merge-guard review`, `merge-guard merge`, `merge-guard advance` | `exactmerge review`, `exactmerge merge`, `exactmerge advance` |
+| `workflow_run` lists, also in your release or other workflows | the old `name:` values | the new `name:` values |
+| Concurrency groups | `merge-guard-review`, `merge-guard-merge`, `merge-guard-advance` | `exactmerge-review`, `exactmerge-merge`, `exactmerge-advance` |
+| Advance environment | `merge-guard-advance` | `exactmerge-advance` |
+| Scripts that read stderr | `merge_guard_refused:`, `merge_guard_detail:`, `merge_guard_next:` | `exactmerge_refused:`, `exactmerge_detail:`, `exactmerge_next:` |
+| Environment variables that start with | `MERGE_GUARD_` | `EXACTMERGE_` |
+| Copied package | `merge_guard/` | `exactmerge/` |
+| Copied launcher | `scripts/merge_guard.py` | `scripts/exactmerge.py` |
+| Imports and `python3 -m` calls | `merge_guard.<module>` | `exactmerge.<module>` |
+| Your record of the copy | product `mikomiel/merge-guard` | product `mikomiel/exactmerge` |
+| Vendor directory, if you named it after the product | `vendor/merge-guard` | `vendor/exactmerge` |
+
+The request workflow from `examples/request.yml` keeps your file name. Change its
+`name:`, its concurrency group and its pin.
+
+To roll back, restore the old files, names and pins in one pull request. If you use advance
+and did step 4, create the old environment again first.
+
+The sections below are for earlier releases, which had the old name. Where they say
+`exactmerge`, `exactmerge_` or `EXACTMERGE_`, those releases use `merge-guard`,
+`merge_guard_` or `MERGE_GUARD_`.
+
 ### From 0.26.0 to 0.26.2
 
 The gate decides as before unless you set `human_approval_below`. With that key, a `merge`
@@ -84,7 +142,7 @@ or `advance` run judges the approval of the person again just before it writes.
 **`merge_decision` needs `final_approvers` when `human_approval_below` is set.** Without
 the field it refuses with `invalid_pull_snapshot`, as `review_plan` already did.
 
-- Who: a repository that sets the key and calls `merge_guard.policy.merge_decision` from its
+- Who: a repository that sets the key and calls `exactmerge.policy.merge_decision` from its
   own code, for example in a test of its policy. The gate itself fills the field.
 - Check: search your scripts for `merge_decision`.
 - Change: add `"final_approvers": None` to the pull request that you pass. `None` means that
@@ -128,7 +186,7 @@ approval of the configured reviewer and then one of a person
 The gate decides as before unless you turn on `[advance]`. The oldest supported Python is
 now 3.13.
 
-**Python 3.13 or newer.** `scripts/merge_guard.py` refuses an older Python. The gate and the
+**Python 3.13 or newer.** `scripts/exactmerge.py` refuses an older Python. The gate and the
 release actions install Python 3.14 for themselves.
 
 - Who: a consumer that copies the closure or runs the command line. Also a repository that
@@ -197,7 +255,7 @@ within one run.
 - Who: repositories on GitHub that already enable `allow_clean_refresh = true` and
   want clean refresh to cover shared ordinary paths.
 - Change: nothing is required. Set `allow_clean_refresh_shared_ordinary = true` in
-  `[review]` only if you want that behavior; `examples/merge-guard.toml` shows the
+  `[review]` only if you want that behavior; `examples/exactmerge.toml` shows the
   default.
 
 **Validation and resilience fixes:** `repository.name` rejects `.` and `..` segments,
@@ -238,7 +296,7 @@ only merges the base branch ([clean refresh](cli.md#clean-refresh)). It defaults
 - Who: repositories on GitHub that already enforce `require_reviewed_head = true` and
   want clean base-branch merge refreshes to reuse the earlier approval.
 - Change: nothing is required. Set `allow_clean_refresh = true` in `[review]` only if
-  you want that behavior; `examples/merge-guard.toml` shows the commented default.
+  you want that behavior; `examples/exactmerge.toml` shows the commented default.
 
 **New: multi-turn, preemption, fairness and multi-repository pass support in the queue
 rehearsal library.** The rehearsal adds `run_turns`, preemption, `ticket_streak`
@@ -361,7 +419,7 @@ It reads the same runs, with `Contents: read` and `Actions: read` as before.
 The gate uses neither.
 
 - Who: you copy the closure into your own repository.
-- Change: copy it from the tag again. It has one more file, `merge_guard/git_proof.py`,
+- Change: copy it from the tag again. It has one more file, `exactmerge/git_proof.py`,
   which `batch` imports.
 
 ### From 0.13.0 to 0.14.0
@@ -372,7 +430,7 @@ No action needed. The gate decides as before.
 ([CI evidence](ci-evidence.md)).
 
 - Who: you copy the closure into your own repository.
-- Change: copy it from the tag again. It has one more file, `merge_guard/evidence.py`.
+- Change: copy it from the tag again. It has one more file, `exactmerge/evidence.py`.
 
 ### From 0.12.0 to 0.13.0
 
@@ -406,7 +464,7 @@ No action needed. The gate still squashes.
 The gate needs no change in your files. These points concern programs that read its output.
 
 **A refusal says what to do next.** The JSON object of a refusal also has `cause` and
-`next_action`, and stderr can end with a new line `merge_guard_next: ...`.
+`next_action`, and stderr can end with a new line `exactmerge_next: ...`.
 
 - Who: your program reads the last line of stderr.
 - Change: read the first line, which stays the same, or `error` in the JSON object.
@@ -534,7 +592,7 @@ END_COMMIT_OVERRIDE
 
 - Who: your own script runs the command line, and it takes an empty stdout as a refusal
   or any JSON as a success. A workflow that only uses the action needs no change.
-- Check: search your scripts for `merge_guard.py`.
+- Check: search your scripts for `exactmerge.py`.
 - Change: read the exit code. The object of a refusal has the key `error`, and its
   `result` can be `null` ([the output](cli.md#output)).
 
@@ -577,8 +635,8 @@ before it.
 
 - Who: an entry has `**` elsewhere, or a `*` before a trailing `/**`, as in
   `DIR/*/**`.
-- Check: in a clone of merge-guard at the new tag, run
-  `python3 scripts/merge_guard.py status --forge github --policy <path to your policy>`.
+- Check: in a clone of ExactMerge at the new tag, run
+  `python3 scripts/exactmerge.py status --forge github --policy <path to your policy>`.
   A refused policy prints `policy_ordinary_paths_invalid` and exits 2 before any
   forge call.
   An accepted policy makes the command read your repository; it writes nothing.
@@ -690,13 +748,13 @@ merging" with at least one approval, and dismiss stale approvals.
    a release or a deployment, give that workflow another trigger first:
 
    ```sh
-   gh workflow disable merge-guard-merge.yml -R OWNER/REPO
-   gh workflow disable merge-guard-review.yml -R OWNER/REPO
+   gh workflow disable exactmerge-merge.yml -R OWNER/REPO
+   gh workflow disable exactmerge-review.yml -R OWNER/REPO
    ```
 
 3. To remove the gate for good, delete these four files in one pull request:
-   `merge-guard-merge.yml`, `merge-guard-review.yml` and `review-relay.yml` in
-   `.github/workflows/`, and `.github/merge-guard.toml`. If your policy has other names in
+   `exactmerge-merge.yml`, `exactmerge-review.yml` and `review-relay.yml` in
+   `.github/workflows/`, and `.github/exactmerge.toml`. If your policy has other names in
    `merge_workflow` or `review_workflow`, delete those files instead.
 
 To switch the gate on again, first restore the files if you deleted them. Then enable the
@@ -711,35 +769,35 @@ The closure is the classifier plus the package:
 | Files | What they are |
 | --- | --- |
 | `scripts/assurance.py` and `scripts/reference-rules.toml` | The classifier, and an example rule set. The classifier needs a rule set from its caller and reads the example only when a caller passes it. |
-| Every file under `merge_guard/` | The package: the engine, the forge port with its GitHub and Forgejo adapters, the policy and the command line. |
-| `scripts/merge_guard.py` | The launcher of the command line. It puts the directory above `scripts/` on the import path and calls `merge_guard.cli`. |
+| Every file under `exactmerge/` | The package: the engine, the forge port with its GitHub and Forgejo adapters, the policy and the command line. |
+| `scripts/exactmerge.py` | The launcher of the command line. It puts the directory above `scripts/` on the import path and calls `exactmerge.cli`. |
 
 The manifest's `entrypoints` lists what a consumer runs or imports: the
 classifier, the launcher and the package's command line. Read the list in the
 manifest, not here. Every other closure file is something an entrypoint needs.
 
 A test keeps the package whole. `tests/test_release_manifest.py` fails, and names
-the file, when a file committed under `merge_guard/` has no manifest entry. A
+the file, when a file committed under `exactmerge/` has no manifest entry. A
 package file can therefore never be released outside the closure.
 
 These stay outside the closure:
 
-- **The action.** A consumer runs `uses: mikomiel/merge-guard@<sha>`, pinned to
+- **The action.** A consumer runs `uses: mikomiel/exactmerge@<sha>`, pinned to
   the commit a tag names. GitHub resolves that tree directly, so `action.yml` and
   the helper it runs for its `merged` output and its job summary,
-  `scripts/merge_guard_envelope.py`, are consumed by ref. That is deliberate rather
+  `scripts/exactmerge_envelope.py`, are consumed by ref. That is deliberate rather
   than an omission. Add them to
   the closure only as a new release decision, never as a manifest refresh. The
   release actions under `actions/` are consumed in the same way
   ([release-actions.md](release-actions.md)).
 - **The development tools** `scripts/check_estate_identifiers.py` and
   `scripts/release_manifest.py`. No entrypoint imports or runs either.
-- `tests/`, the workflows, the policy file `.github/merge-guard.toml`,
+- `tests/`, the workflows, the policy file `.github/exactmerge.toml`,
   `examples/` and `docs/`.
 
-**Python.** merge-guard supports Python 3.13 or newer, and `pyproject.toml`
+**Python.** ExactMerge supports Python 3.13 or newer, and `pyproject.toml`
 declares `requires-python = ">=3.13"`. CI runs the tests on 3.13, 3.14 and 3.15.
-Releases up to 0.23.0 named 3.11 as the minimum. `scripts/merge_guard.py` refuses
+Releases up to 0.23.0 named 3.11 as the minimum. `scripts/exactmerge.py` refuses
 an older Python; no module of the closure refuses on import. The closure needs no
 third-party Python package. The GitHub adapter runs the `gh` command; the Forgejo
 adapter uses the standard library only. The action installs Python 3.14 for
@@ -749,18 +807,18 @@ carries none.
 **Layout.** A consumer mirrors repository paths under its vendor root. A file the
 manifest lists as `scripts/assurance.py` lands at
 `<vendor root>/scripts/assurance.py`, never at `<vendor root>/assurance.py`. Do
-not flatten the tree. `scripts/merge_guard.py` finds the package at `merge_guard/`
+not flatten the tree. `scripts/exactmerge.py` finds the package at `exactmerge/`
 beside `scripts/`. `assurance.py` reads no file of its own: it needs a rule set
 from its caller, as `--rules FILE` or `rules=`, and `reference-rules.toml` is an
 example of one. The launcher is the runnable form of the command line: with the
-vendor root `vendor/merge-guard`, it runs as
-`python3 vendor/merge-guard/scripts/merge_guard.py <mode>`. Do not run
-`merge_guard/cli.py` as a file: it uses relative imports and fails with
+vendor root `vendor/exactmerge`, it runs as
+`python3 vendor/exactmerge/scripts/exactmerge.py <mode>`. Do not run
+`exactmerge/cli.py` as a file: it uses relative imports and fails with
 `ImportError`. To call the command line in process, put the vendor root on
-`sys.path` and import `merge_guard.cli`. If `<vendor root>/scripts` is also on
+`sys.path` and import `exactmerge.cli`. If `<vendor root>/scripts` is also on
 `sys.path`, for `import assurance`, the vendor root must come before it. With
-`scripts/` first, `scripts/merge_guard.py` is found as the module `merge_guard`,
-shadows the package, and `import merge_guard.cli` fails. [`cli.md`](cli.md) owns
+`scripts/` first, `scripts/exactmerge.py` is found as the module `exactmerge`,
+shadows the package, and `import exactmerge.cli` fails. [`cli.md`](cli.md) owns
 the command line's arguments and [`classifier-rules.md`](classifier-rules.md) owns
 the classifier's.
 
@@ -776,14 +834,14 @@ digest that does not match. Step 3 says when a version can be compared.
    resolves to a different commit than the pin records is a mismatch: refuse it.
 2. **Take the closure from the manifest.** Read the manifest from that commit.
    Refuse it unless `schema` is `release-manifest.v1` and `product` is
-   `mikomiel/merge-guard`. Refuse a listed path that is absolute, contains `..` or
+   `mikomiel/exactmerge`. Refuse a listed path that is absolute, contains `..` or
    a backslash, or would leave the vendor root. Copy every listed file from that
    commit to `<vendor root>/<path>`, and refuse a copy whose size or SHA-256
    differs from the manifest's. A file the manifest does not list is not part of
    the release, whatever `tests/`, the workflows or the policy file carry.
 3. **Check the version.** The manifest names no version, so the tag is the
    version, and step 4 records the tag. When the manifest lists
-   `merge_guard/__init__.py`, `__version__` in the copied file must also be the
+   `exactmerge/__init__.py`, `__version__` in the copied file must also be the
    tag without its leading `v`: refuse the pin if it is not. When the manifest
    does not list that file, there is no second value to compare, and the tag
    alone is the version. The manifests of `v0.1.0`, `v0.2.0` and `v0.2.1` are
@@ -839,7 +897,7 @@ regenerates the manifest, as its own commit. Two cases are easy to miss:
 
 - **A new package file.** The test above fails until the file has an entry.
 - **Every release pull request.** Release Please bumps `__version__` in
-  `merge_guard/__init__.py`, and that file is in the closure, so its digest
+  `exactmerge/__init__.py`, and that file is in the closure, so its digest
   changes with the version. The workflow `.github/workflows/release-please.yml`
   regenerates the manifest, so nobody runs `write` by hand for this. It is one
   job. It runs the Release Please action, finds the open release pull request,
@@ -854,7 +912,7 @@ regenerates the manifest, as its own commit. Two cases are easy to miss:
   rewrites the branch and drops that commit, and the same run regenerates it. A
   run on a branch that is already correct commits nothing. The first `checks`
   run on a head that Release Please has just written fails and names
-  `merge_guard/__init__.py`; the run for the regeneration commit is the one that
+  `exactmerge/__init__.py`; the run for the regeneration commit is the one that
   counts, and that head needs its own review. If the push fails, for example
   because the branch moved after the fetch, run the `release-please` workflow
   again with `workflow_dispatch` on the default branch: it regenerates only when
@@ -897,7 +955,7 @@ depends on how you called the classifier before the bump:
 
 - **No rules.** You ran the script without `--rules`, or called a function with
   `rules=None` or without `rules=`. Before the bump, the call classified against
-  the old layout. Now the script prints `merge_guard_refused: rules_required: ...`
+  the old layout. Now the script prints `exactmerge_refused: rules_required: ...`
   on stderr, prints no rows and exits 2, and a function raises `RulesRequired`, a
   subclass of `RulesUnusable`, which is a `ValueError`.
 - **The vendored file.** You passed `--rules` or `rules=` with the vendored
@@ -957,8 +1015,9 @@ that ships it:
 ## Bumping this repository's own gate
 
 This repository runs its own gate, and the release is pinned in one line:
-`uses: mikomiel/merge-guard@<sha>  # <tag>: <text>` in
-`.github/workflows/merge-guard-review.yml`. A bump is one edit of that line: the
+`uses: <repository>@<sha>  # <tag>: <text>` in
+`.github/workflows/exactmerge-review.yml`, where `<repository>` is `[repository] name`
+of `.github/exactmerge.toml`. A bump is one edit of that line: the
 40-hex SHA and the tag in the trailing comment. Change the same SHA in
 `tests/test_policy.py`, which names the release that the review workflow must run.
 
@@ -966,8 +1025,8 @@ The merge workflow runs the checked-out tree (`uses: ./`) and carries no pin.
 The files under `examples/` keep the all-zero placeholder by design: a consumer
 replaces it with a real release ref.
 
-`tests/test_release_config.py` proves the pin is consistent: it is the only
-`mikomiel/merge-guard@` reference in `.github/workflows/`, the ref is 40
+`tests/test_release_config.py` proves the pin is consistent: it is the only reference to
+this action in `.github/workflows/`, it uses that repository name, the ref is 40
 lowercase hex, and the SHA is the commit the comment tag names. The test needs
 the tag in the clone, so run `git fetch --tags` first if it fails. CI checks out
 with full history for the same reason.

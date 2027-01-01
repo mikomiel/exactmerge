@@ -18,9 +18,9 @@ from test_queue_coalesce import (
 )
 from test_queue_split import CHANGES, FIVE, RED, scanned, splits
 
-from merge_guard.operations import OperationRefused
-from merge_guard.queue_order import QueueRules, listing_facts
-from merge_guard.queue_state import QueueStateError
+from exactmerge.operations import OperationRefused
+from exactmerge.queue_order import QueueRules, listing_facts
+from exactmerge.queue_state import QueueStateError
 
 MOVED = {"row": {"parked": {"2": PARK}}, "head_shas": {"2": HEAD}}
 OUTDATED, FIRST = {"claim_error": "PR_CLAIM_OUTDATED_HEAD"}, {"refresh_first": True}

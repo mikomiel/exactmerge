@@ -1,6 +1,6 @@
 # Instead of merge.yml. Use a new, dedicated file: merge-request.yml.
 # Set review.merge_workflow to that file and pin a release with request support.
-name: merge-guard request
+name: exactmerge request
 run-name: PR ${{ github.event.client_payload.pull_request }} ${{ github.event.client_payload.expected_head }}
 
 on:
@@ -15,7 +15,7 @@ permissions:
   statuses: read
 
 concurrency:
-  group: merge-guard-merge
+  group: exactmerge-merge
   cancel-in-progress: false
 
 jobs:
@@ -27,6 +27,6 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: mikomiel/merge-guard@0000000000000000000000000000000000000000  # pin the release SHA
+      - uses: mikomiel/exactmerge@0000000000000000000000000000000000000000  # pin the release SHA
         with:
           mode: merge

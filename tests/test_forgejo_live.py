@@ -9,9 +9,9 @@ the responses, hold against the real API.
 The module fills the instance with accounts, a repository and pull requests,
 so it accepts only a Forgejo on this machine. It needs:
 
-- ``MERGE_GUARD_FORGEJO_LIVE_URL``: the base URL, for example
+- ``EXACTMERGE_FORGEJO_LIVE_URL``: the base URL, for example
   ``http://localhost:3000``.
-- ``MERGE_GUARD_FORGEJO_LIVE_ADMIN`` and ``MERGE_GUARD_FORGEJO_LIVE_PASSWORD``:
+- ``EXACTMERGE_FORGEJO_LIVE_ADMIN`` and ``EXACTMERGE_FORGEJO_LIVE_PASSWORD``:
   the login and the password of an administrator account.
 """
 
@@ -34,14 +34,14 @@ from typing import Any
 
 import pytest
 
-from merge_guard import engine, forgejo
-from merge_guard import policy as mg
-from merge_guard.forge import ApiError
+from exactmerge import engine, forgejo
+from exactmerge import policy as mg
+from exactmerge.forge import ApiError
 
 ROOT = Path(__file__).resolve().parents[1]
-URL = "MERGE_GUARD_FORGEJO_LIVE_URL"
-ADMIN = "MERGE_GUARD_FORGEJO_LIVE_ADMIN"
-PASSWORD = "MERGE_GUARD_FORGEJO_LIVE_PASSWORD"
+URL = "EXACTMERGE_FORGEJO_LIVE_URL"
+ADMIN = "EXACTMERGE_FORGEJO_LIVE_ADMIN"
+PASSWORD = "EXACTMERGE_FORGEJO_LIVE_PASSWORD"
 #: What the gate account's token needs: its own identity, the repository
 #: (pull requests, reviews, statuses, the merge) and the issue comments.
 SCOPES = ["read:user", "write:repository", "write:issue"]
@@ -62,7 +62,7 @@ WORKFLOW = """name: ci
 on: [pull_request]
 jobs:
   checks:
-    runs-on: merge-guard-no-runner
+    runs-on: exactmerge-no-runner
     steps:
       - run: "true"
 """
@@ -204,7 +204,7 @@ def live() -> Live:
     accounts = {role: _account(admin, base, repository, run, role) for role in SHARED_ROLES}
     gate = accounts["merge-gate"][0]
     token = gate.call("POST", f"/users/{gate.login}/tokens",
-                      {"name": f"merge-guard-{run}", "scopes": SCOPES})["sha1"]
+                      {"name": f"exactmerge-{run}", "scopes": SCOPES})["sha1"]
     policy = mg.load_policy({
         "repository": {"name": repository, "base_branch": "main", "forge": "forgejo"},
         "review": {"reviewer_id": accounts["review-bot"][1],
@@ -303,8 +303,8 @@ def test_the_adapter_reads_writes_and_merges_on_a_live_forgejo(live, tmp_path):
 
     # The command line reaches the same verdict from the environment.
     completed = subprocess.run(
-        [sys.executable, str(ROOT / "scripts" / "merge_guard.py"), "status",
-         "--policy", str(_policy_file(live, tmp_path / "merge-guard.toml"))],
+        [sys.executable, str(ROOT / "scripts" / "exactmerge.py"), "status",
+         "--policy", str(_policy_file(live, tmp_path / "exactmerge.toml"))],
         env={**os.environ, "FORGEJO_URL": live.base, "FORGEJO_TOKEN": live.token},
         capture_output=True, text=True, timeout=120, check=False)
     assert completed.returncode == 0, completed.stderr
@@ -320,9 +320,9 @@ def test_the_adapter_reads_writes_and_merges_on_a_live_forgejo(live, tmp_path):
     checks = [status["creator"] for status in api.statuses(head) if status["context"] == "checks"]
     assert checks == [{"login": live.client("carol").login, "type": "User"}]
 
-    writer.comment(number, "merge-guard live test: a parked pull request")
+    writer.comment(number, "exactmerge live test: a parked pull request")
     comments = live.admin.call("GET", f"/repos/{live.repository}/issues/{number}/comments")
-    assert "merge-guard live test: a parked pull request" in [item["body"] for item in comments]
+    assert "exactmerge live test: a parked pull request" in [item["body"] for item in comments]
 
     # The expected-head merge: a commit that is not the head is refused, and
     # the pull request stays open; the head itself merges.

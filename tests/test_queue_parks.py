@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from merge_guard import queue_evidence as qe
-from merge_guard import queue_parks as qp
-from merge_guard import queue_state as qs
+from exactmerge import queue_evidence as qe
+from exactmerge import queue_parks as qp
+from exactmerge import queue_state as qs
 
 A, B, C, DIGEST = "a" * 40, "b" * 40, "c" * 40, "d" * 64
 GREEN = {"ci_state": "green"}

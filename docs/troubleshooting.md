@@ -98,7 +98,7 @@ If only a maintainer's approval qualifies, the gate is green and the merge run r
 ## A run fails with `review_edit_state_unusable`
 
 **Symptom.** The `review` run exits 1 with
-`merge_guard_refused: review_edit_state_unusable`. With `--apply`, it also
+`exactmerge_refused: review_edit_state_unusable`. With `--apply`, it also
 publishes `review_snapshot_unavailable` for the head of the pull request that it
 could not read, so that head keeps no old green. The other heads get their verdict.
 In a `merge` run the code is the `reason` of that pull request in the JSON output.
@@ -162,7 +162,7 @@ Nothing fails and nothing reports it. After a merge by a person the workflow run
 for an event that this token causes.
 
 **What to do.** Give the workflow a `workflow_call` trigger, and call it from
-`merge-guard-merge.yml` in a job with `needs: merge` and
+`exactmerge-merge.yml` in a job with `needs: merge` and
 `if: needs.merge.outputs.merged == 'true'`. The commented `release` job in
 [`examples/merge.yml`](../examples/merge.yml) has this form. One merge run lands at most
 one pull request, so the job runs once for each. If the workflow also keeps its
@@ -173,7 +173,7 @@ one pull request, so the job runs once for each. If the workflow also keeps its
 **Symptom.** `advance` is on, a pull request is approved and behind the base branch, and
 nothing updates it.
 
-**What to do.** Read the reason in the summary of the `merge-guard advance` run. Most
+**What to do.** Read the reason in the summary of the `exactmerge advance` run. Most
 reasons are a normal wait: another pull request goes first
 ([codes](cli.md#serial-auto-advance)). These need an action:
 
@@ -188,7 +188,7 @@ reasons are a normal wait: another pull request goes first
   approval. Turn on [`allow_clean_refresh`](cli.md#clean-refresh), or ask for a new review.
 - **The job fails before the gate step.** The App is not installed on the repository, a
   permission from the [setup](setup.md#optional-update-pull-requests-one-at-a-time) is
-  missing, or the client ID or key in the environment `merge-guard-advance` is wrong.
+  missing, or the client ID or key in the environment `exactmerge-advance` is wrong.
 
 ## The gate stopped
 
@@ -199,14 +199,14 @@ the merge workflow. When their runs fail or stop, the gate stops. A failed run i
 visible on the Actions page. A run that never starts leaves no trace.
 
 **How to notice it.** Call [`doctor`](cli.md#the-setup-check) from a scheduler
-outside the repository. This script needs a clone of merge-guard, a copy of your
+outside the repository. This script needs a clone of ExactMerge, a copy of your
 policy file, `gh`, `jq` and a token in `GH_TOKEN`. It exits with a non-zero code
 when you must look:
 
 ```sh
 #!/bin/sh
 set -eu
-out=$(python3 merge-guard/scripts/merge_guard.py doctor --forge github --policy merge-guard.toml)
+out=$(python3 exactmerge/scripts/exactmerge.py doctor --forge github --policy exactmerge.toml)
 printf '%s\n' "$out" | jq -e '.result
   | ([.checks[] | select(.check == "workflows") | .state] == ["ok"])
     and ([.last_success_at[] | . != null and now - fromdateiso8601 < 86400] | all)'

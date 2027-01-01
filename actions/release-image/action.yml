@@ -28,8 +28,8 @@ runs:
     - id: release
       shell: bash
       env:
-        MERGE_GUARD_PYTHON: ${{ steps.python.outputs.python-path }}
-      run: '"$MERGE_GUARD_PYTHON" -I "$GITHUB_ACTION_PATH/../release-verify/release_verify.py"'
+        EXACTMERGE_PYTHON: ${{ steps.python.outputs.python-path }}
+      run: '"$EXACTMERGE_PYTHON" -I "$GITHUB_ACTION_PATH/../release-verify/release_verify.py"'
     - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
       with:
         registry: ghcr.io
@@ -98,8 +98,8 @@ runs:
     - id: now
       shell: bash
       env:
-        MERGE_GUARD_PYTHON: ${{ steps.python.outputs.python-path }}
-      run: '"$MERGE_GUARD_PYTHON" -I "$GITHUB_ACTION_PATH/../release-verify/release_verify.py"'
+        EXACTMERGE_PYTHON: ${{ steps.python.outputs.python-path }}
+      run: '"$EXACTMERGE_PYTHON" -I "$GITHUB_ACTION_PATH/../release-verify/release_verify.py"'
     - name: Check the image as a user without an account, then tag it
       id: publish
       shell: bash

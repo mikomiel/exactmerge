@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in merge-guard does not work, or a gate decision looks wrong.
+description: Something in ExactMerge does not work, or a gate decision looks wrong.
 title: "[bug] "
 labels: ["bug"]
 body:

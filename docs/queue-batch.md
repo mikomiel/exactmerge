@@ -1,7 +1,7 @@
 # The batch of the merge executor
 
 A batch lands several pull requests together through one staging pull request.
-`merge_guard/queue_batch.py` follows the `batch` that the [state](queue-state.md#batch-and-member)
+`exactmerge/queue_batch.py` follows the `batch` that the [state](queue-state.md#batch-and-member)
 of a repository records. Only the [rehearsal](queue-rehearsal.md) runs it, and the interface can
 still change. The step merges, splits or aborts a batch, [runs the groups](#the-groups-of-a-failed-batch) of a failed one, finds
 [who is ready](#the-scan) for the next one and [opens](#the-open) it. The
@@ -181,7 +181,7 @@ not count: only its author can help it.
 
 ## The scan
 
-With `coalesce`, `merge_guard/queue_scan.py` runs after the clean-up when no group ran. It says who is ready to land in one
+With `coalesce`, `exactmerge/queue_scan.py` runs after the clean-up when no group ran. It says who is ready to land in one
 batch, and gives each other one a reason. The scan itself writes nothing on the forge. "Ready" is no permission: when a
 batch [opens](#the-open), the gate must check each member again.
 
@@ -281,7 +281,7 @@ with it: the next run asks if it still covers the head.
 ### The claim of a waiting one
 
 An active pull request or a batch can keep the turn for a long time. An outdated claim behind it would be found only
-later. So with `coalesce`, `repair_row` in `merge_guard/queue_coalesce.py` runs after the step of the active pull request, also after a halt or a wait.
+later. So with `coalesce`, `repair_row` in `exactmerge/queue_coalesce.py` runs after the step of the active pull request, also after a halt or a wait.
 It reads one waiting pull request in each turn, as the scan does. The read is not done when one of these is true:
 
 - there is no active pull request and no batch after the other steps. The next election or scan reads the queue,
@@ -331,7 +331,7 @@ With `QueueRules.linger_seconds > 0` (default `0`), `coalesce` only holds a read
 
 A mark starts a full CI run for one pull request. With `coalesce`, the queue first tries to put the active one in a batch
 that opens now. It does this at each point of the [mark](queue-active.md#the-mark), and for a suspect that
-[needs its full run](queue-active.md#the-merge). `before_mark` in `merge_guard/queue_coalesce.py` uses the read of that point. The
+[needs its full run](queue-active.md#the-merge). `before_mark` in `exactmerge/queue_coalesce.py` uses the read of that point. The
 first row that fits decides:
 
 | The active pull request | Effect |
@@ -354,7 +354,7 @@ In a turn that looked for a batch before the election, the first read does not l
 
 ## The overtake
 
-An active pull request can wait a long time while others are ready. `overtake_row` in `merge_guard/queue_coalesce.py` runs after
+An active pull request can wait a long time while others are ready. `overtake_row` in `exactmerge/queue_coalesce.py` runs after
 the [active step](queue-active.md). With `coalesce` it can open a batch that passes the active one. It uses the read of that step.
 It does nothing when no pull request is active, or after the end of the turn. The first row that fits decides. All but the last give the `reason`:
 
@@ -404,7 +404,7 @@ Known risk: an adapter without `review_attempt` cannot show that a review runs. 
 
 ## The open
 
-`merge_guard/queue_coalesce.py` asks for one batch with `batch_open`, for a [group](#the-groups-of-a-failed-batch) or
+`exactmerge/queue_coalesce.py` asks for one batch with `batch_open`, for a [group](#the-groups-of-a-failed-batch) or
 when the scan gives no `reason` and nobody gets the turn alone. It sends the first eight ready ones, in their order, and
 the base. The first of all has the turn. For an [overtake](#the-overtake) three must be ready, the active one keeps the turn, and other rules apply to a refusal. [Low ones](#low-ones-in-the-free-places) are the last, and "others" and "left" below do not count them.
 

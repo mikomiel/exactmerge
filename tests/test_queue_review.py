@@ -7,10 +7,10 @@ import os
 
 import pytest
 
-from merge_guard import queue_order as qo
-from merge_guard import queue_parks as qp
-from merge_guard import queue_review as qr
-from merge_guard.queue_evidence import EvidenceRules
+from exactmerge import queue_order as qo
+from exactmerge import queue_parks as qp
+from exactmerge import queue_review as qr
+from exactmerge.queue_evidence import EvidenceRules
 
 A, B, C, E = "a" * 40, "b" * 40, "c" * 40, "e" * 40
 RULES, MARKS = qo.QueueRules("operator"), EvidenceRules(marks_candidates=True)

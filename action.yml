@@ -1,4 +1,4 @@
-name: merge-guard
+name: ExactMerge
 description: Publish the review status, merge one eligible pull request, or advance one behind pull request.
 inputs:
   mode:
@@ -7,7 +7,7 @@ inputs:
   policy:
     description: Path to the consumer policy file, relative to the repository root.
     required: false
-    default: .github/merge-guard.toml
+    default: .github/exactmerge.toml
   token:
     description: Token used by `gh`. Defaults to the workflow token.
     required: false
@@ -26,7 +26,7 @@ runs:
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
       with:
         python-version: "3.14"
-    - name: merge-guard ${{ inputs.mode }}
+    - name: exactmerge ${{ inputs.mode }}
       id: guard
       shell: bash
       env:
@@ -34,13 +34,13 @@ runs:
         # Inputs reach the script as data through the environment, never spliced into the shell source.
         # The action is the GitHub surface, so it names the forge itself: a policy written before the
         # forge key existed keeps working, and a policy that names another forge is refused.
-        MERGE_GUARD_MODE: ${{ inputs.mode }}
-        MERGE_GUARD_POLICY: ${{ inputs.policy }}
-        MERGE_GUARD_ENVELOPE: ${{ runner.temp }}/merge-guard-envelope.json
+        EXACTMERGE_MODE: ${{ inputs.mode }}
+        EXACTMERGE_POLICY: ${{ inputs.policy }}
+        EXACTMERGE_ENVELOPE: ${{ runner.temp }}/exactmerge-envelope.json
       run: |
         set -o pipefail
-        python3 "$GITHUB_ACTION_PATH/scripts/merge_guard.py" "$MERGE_GUARD_MODE" --apply --forge github --policy "$MERGE_GUARD_POLICY" \
-          | tee "$MERGE_GUARD_ENVELOPE"
+        python3 "$GITHUB_ACTION_PATH/scripts/exactmerge.py" "$EXACTMERGE_MODE" --apply --forge github --policy "$EXACTMERGE_POLICY" \
+          | tee "$EXACTMERGE_ENVELOPE"
     # The envelope already says whether a merge landed. Deriving the output from it
     # adds no CLI flag and no second source of truth for the same fact.
     - name: Report whether this run merged a pull request
@@ -48,15 +48,15 @@ runs:
       if: always() && steps.guard.outcome != 'skipped'
       shell: bash
       env:
-        MERGE_GUARD_ENVELOPE: ${{ runner.temp }}/merge-guard-envelope.json
+        EXACTMERGE_ENVELOPE: ${{ runner.temp }}/exactmerge-envelope.json
       run: |
-        python3 "$GITHUB_ACTION_PATH/scripts/merge_guard_envelope.py" "$MERGE_GUARD_ENVELOPE" "$GITHUB_OUTPUT"
+        python3 "$GITHUB_ACTION_PATH/scripts/exactmerge_envelope.py" "$EXACTMERGE_ENVELOPE" "$GITHUB_OUTPUT"
     # Only a view of the envelope, also for a run that failed. It never changes the result.
     - name: Write the job summary
       if: always() && steps.guard.outcome != 'skipped'
       continue-on-error: true
       shell: bash
       env:
-        MERGE_GUARD_ENVELOPE: ${{ runner.temp }}/merge-guard-envelope.json
+        EXACTMERGE_ENVELOPE: ${{ runner.temp }}/exactmerge-envelope.json
       run: |
-        python3 "$GITHUB_ACTION_PATH/scripts/merge_guard_envelope.py" --summary "$MERGE_GUARD_ENVELOPE" "$GITHUB_STEP_SUMMARY"
+        python3 "$GITHUB_ACTION_PATH/scripts/exactmerge_envelope.py" --summary "$EXACTMERGE_ENVELOPE" "$GITHUB_STEP_SUMMARY"
