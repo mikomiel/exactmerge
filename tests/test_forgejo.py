@@ -12,9 +12,9 @@ import urllib.error
 import pytest
 from forge_replay import FORGEJO_TOKEN, FORGEJO_URL, Exchanges, ForgejoOpener
 
-from merge_guard import forgejo, github
-from merge_guard import policy as mg
-from merge_guard.forge import ApiError
+from exactmerge import forgejo, github
+from exactmerge import policy as mg
+from exactmerge.forge import ApiError
 
 HEAD = "a" * 40
 

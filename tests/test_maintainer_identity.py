@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import pytest
 
-from merge_guard import engine
-from merge_guard.forge import ApiError
+from exactmerge import engine
+from exactmerge.forge import ApiError
 
 HEAD = "a" * 40
 

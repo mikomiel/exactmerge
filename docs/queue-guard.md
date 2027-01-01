@@ -1,6 +1,6 @@
 # The guard and the start of a pass
 
-A pass is one run of a merge queue over its repositories. `merge_guard/queue_guard.py` can hold a
+A pass is one run of a merge queue over its repositories. `exactmerge/queue_guard.py` can hold a
 pass before each write but the status texts. It also starts a pass.
 Only the [rehearsal](queue-rehearsal.md#the-answers-file) runs it, and the interface can still change.
 

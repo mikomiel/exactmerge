@@ -10,17 +10,17 @@ from types import SimpleNamespace
 
 import pytest
 
-from merge_guard import queue_active as qa
-from merge_guard import queue_coalesce as qc
-from merge_guard import queue_order as qo
-from merge_guard import queue_pass as qp
-from merge_guard import queue_select as qs
-from merge_guard import queue_turns as qt
-from merge_guard.operations import _OPERATIONS, CheckedOperations
-from merge_guard.queue_evidence import EvidenceRules
-from merge_guard.queue_prepare import prepare_row
-from merge_guard.queue_state import QueueStore, validate
-from merge_guard.queue_turn import RepositoryTurn, TurnRules
+from exactmerge import queue_active as qa
+from exactmerge import queue_coalesce as qc
+from exactmerge import queue_order as qo
+from exactmerge import queue_pass as qp
+from exactmerge import queue_select as qs
+from exactmerge import queue_turns as qt
+from exactmerge.operations import _OPERATIONS, CheckedOperations
+from exactmerge.queue_evidence import EvidenceRules
+from exactmerge.queue_prepare import prepare_row
+from exactmerge.queue_state import QueueStore, validate
+from exactmerge.queue_turn import RepositoryTurn, TurnRules
 
 RULES = qo.QueueRules("Operator")
 ADDED = {"queue/high": {"actor": "operator", "added": True}}

@@ -19,15 +19,15 @@ from test_queue_coalesce import (
     refused,
 )
 
-from merge_guard.operations import _OPERATIONS, CheckedOperations
-from merge_guard.policy import Unusable
-from merge_guard.queue_active import active_row
-from merge_guard.queue_batch import batch_row
-from merge_guard.queue_evidence import EvidenceRules
-from merge_guard.queue_order import QueueRules, listing_facts
-from merge_guard.queue_select import elect_row
-from merge_guard.queue_state import QueueStateError, validate
-from merge_guard.queue_turn import RepositoryTurn, TurnRules
+from exactmerge.operations import _OPERATIONS, CheckedOperations
+from exactmerge.policy import Unusable
+from exactmerge.queue_active import active_row
+from exactmerge.queue_batch import batch_row
+from exactmerge.queue_evidence import EvidenceRules
+from exactmerge.queue_order import QueueRules, listing_facts
+from exactmerge.queue_select import elect_row
+from exactmerge.queue_state import QueueStateError, validate
+from exactmerge.queue_turn import RepositoryTurn, TurnRules
 
 READY = SHOWN | {"merge_candidate": False}
 FULL = {"ci_accepted_profile": "checks/c1"}

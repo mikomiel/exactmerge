@@ -1,7 +1,7 @@
 # CI evidence
 
-`merge_guard/evidence.py` answers one question: does this workflow run prove this
-commit of a pull request? It is a library. No command of merge-guard calls it yet,
+`exactmerge/evidence.py` answers one question: does this workflow run prove this
+commit of a pull request? It is a library. No command of ExactMerge calls it yet,
 and the gate does not use it: the gate reads the required checks, as
 [cli.md](cli.md) says.
 

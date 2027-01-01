@@ -16,7 +16,7 @@ from pathlib import Path
 import test_forgejo_live as live
 import yaml
 
-from merge_guard import forgejo
+from exactmerge import forgejo
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "forgejo.yml"
@@ -41,7 +41,7 @@ def test_a_pull_request_runs_the_job_when_it_changes_what_the_job_exercises():
     assert triggers["push"] == {"branches": ["main"]}
     assert "workflow_dispatch" in triggers
     paths = triggers["pull_request"]["paths"]
-    assert set(paths) == {"merge_guard/**", "scripts/merge_guard.py", "tests/test_forgejo_live.py",
+    assert set(paths) == {"exactmerge/**", "scripts/exactmerge.py", "tests/test_forgejo_live.py",
                           "requirements-dev.txt", ".github/workflows/forgejo.yml"}
     source = (ROOT / "tests" / "test_forgejo_live.py").read_text(encoding="utf-8")
     # The live module also runs scripts as subprocesses; each one it names
@@ -55,7 +55,7 @@ def test_a_pull_request_runs_the_job_when_it_changes_what_the_job_exercises():
     local = {name for name in re.findall(r"^(?:from|import) ([A-Za-z_][\w]*)", source, re.MULTILINE)
              if (ROOT / name).is_dir() or (ROOT / f"{name}.py").exists()
              or (ROOT / "tests" / f"{name}.py").exists()}
-    assert local == {"merge_guard"}, local
+    assert local == {"exactmerge"}, local
 
 
 def test_every_action_is_pinned_by_full_commit():

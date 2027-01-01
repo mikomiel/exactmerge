@@ -16,8 +16,8 @@ from test_forgejo import run as actions_run
 from test_reasons import _table_codes
 from test_runner import check, pull, review, status
 
-from merge_guard import cli, reasons
-from merge_guard import engine as runner
+from exactmerge import cli, reasons
+from exactmerge import engine as runner
 
 FILES = {1: ["docs/a.md"], 2: ["docs/b.md"], 3: ["docs/c.md"]}
 
@@ -433,14 +433,14 @@ def test_a_failed_read_exits_one_and_still_prints_the_blockers(command):
     broken = {1: ("pull", 2, DOWN)}
     code, out, err = command(Open(FILES, broken), "--pr", "1")
     assert (code, json.loads(out)["error"]) == (cli.EXIT_OPERATIONAL, "github_api_failed")
-    assert "merge_guard_refused: github_api_failed" in err
+    assert "exactmerge_refused: github_api_failed" in err
     code, out, _ = command(Open(FILES, broken), "--pr", "1", "--text")
     assert code == cli.EXIT_OPERATIONAL
     assert out.endswith("A read failed (github_api_failed), so there can be more blockers.\n")
 
 
 def test_apply_is_refused_before_anything_is_read(command):
-    refusal = "merge_guard_refused: explain_is_read_only\n" + next_line("explain_is_read_only")
+    refusal = "exactmerge_refused: explain_is_read_only\n" + next_line("explain_is_read_only")
     code, out, err = command(None, "--pr", "1", "--apply")
     assert (code, json.loads(out), err) == (cli.EXIT_UNUSABLE, {
         "mode": "explain", "apply": True, "result": None, "error": "explain_is_read_only",

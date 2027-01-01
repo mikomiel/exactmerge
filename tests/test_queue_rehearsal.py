@@ -8,9 +8,9 @@ import os
 
 import pytest
 
-from merge_guard import queue_rehearsal as qr
-from merge_guard.operations import OperationRefused
-from merge_guard.queue_state import MAX_BYTES
+from exactmerge import queue_rehearsal as qr
+from exactmerge.operations import OperationRefused
+from exactmerge.queue_state import MAX_BYTES
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
 PARK = {"reason": "renovate_major", "head": "a" * 40, "run": [None, None], "review": [None, None]}
@@ -242,7 +242,7 @@ def test_a_merge_needs_a_recorded_answer_and_a_list_shows_a_second_read(tmp_path
 
 
 def test_the_command_marks_and_does_not_wait(tmp_path, capsys, monkeypatch):
-    monkeypatch.setattr("merge_guard.queue_land.REFRESHED_RUN_POLL_SECONDS", -1)  # a real wait fails
+    monkeypatch.setattr("exactmerge.queue_land.REFRESHED_RUN_POLL_SECONDS", -1)  # a real wait fails
     old = {"ok": True, "head_sha": "b" * 40, "base_sha": "c" * 40, "ci_state": "green", "ci_run_conclusion": "success",
            "review_state": "approved", "blocking_reason": "CI_BASE_STALE"}
     new = {**old, "head_sha": "d" * 40, "blocking_reason": None}

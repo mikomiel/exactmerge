@@ -37,7 +37,7 @@ To move these pins to a newer release, read
 1. Copy [`examples/release.yml`](../examples/release.yml) to
    `.github/workflows/release.yml`. Keep the jobs that your product needs, remove the
    others from every `needs`, and pin the actions to the 40-hex commit SHA of a
-   merge-guard release. Without a `pypi` job, remove `pypi-project`. Without any
+   ExactMerge release. Without a `pypi` job, remove `pypi-project`. Without any
    files, set `files: "false"`. Every value other than `true` and `false` is refused.
 2. Let Release Please create the tag and a draft. Set `draft` and
    `force-tag-creation` to `true` in `release-please-config.json`, and keep
@@ -111,7 +111,7 @@ a `go.work` file, so both see the dependencies of `go.mod`. The `go` job of
         with:
           go-version-file: go.mod
           cache: false
-      - uses: mikomiel/merge-guard/actions/release-go@<commit SHA>
+      - uses: mikomiel/exactmerge/actions/release-go@<commit SHA>
         with:
           version: ${{ needs.verify.outputs.version }}
           packages: ./cmd/my-tool
@@ -134,7 +134,7 @@ The `verify` job must give its version to this job:
       version: ${{ steps.verify.outputs.version }}
     steps:
       - id: verify
-        uses: mikomiel/merge-guard/actions/release-verify@<commit SHA>
+        uses: mikomiel/exactmerge/actions/release-verify@<commit SHA>
 ```
 
 Name the `go` job in `needs` of `finalize`.

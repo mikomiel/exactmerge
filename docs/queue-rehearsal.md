@@ -1,13 +1,13 @@
 # Queue rehearsal
 
-`merge_guard/queue_rehearsal.py` is a command that shows what a merge queue would do with
+`exactmerge/queue_rehearsal.py` is a command that shows what a merge queue would do with
 recorded data. Use it to test a queue before it may write. It calls no forge and writes
 nothing. No merge mode uses the queue yet, and the interface can still change.
 
 ## The command
 
 ```sh
-python3 -m merge_guard.queue_rehearsal --state PATH --repository NAME [...] --from NAME \
+python3 -m exactmerge.queue_rehearsal --state PATH --repository NAME [...] --from NAME \
     --operator LOGIN --executor LOGIN --listing FILE --answers FILE \
     [--marks-candidates] [--batching off|coalesce|drain] \
     [--recovery-label NAME] [--now SECONDS]
@@ -86,7 +86,7 @@ One JSON object.
 | `before`, `after` | the row before and after the run |
 
 The exit code is 0, also when `stopped` is `true`. On a refusal it is 2, the output is
-`{"error": CODE}` and standard error has `merge_guard_refused: CODE`. The codes are those
+`{"error": CODE}` and standard error has `exactmerge_refused: CODE`. The codes are those
 of the [queue state](queue-state.md#error-codes), `queue_listing_unusable` and
 `queue_answers_unusable` ([reasons.md](reasons.md#merge-executor-operations)). The new
 state must pass the same checks and size limit as a real write. A wrong argument also exits 2,
@@ -122,7 +122,7 @@ with the usage message of `argparse` and no JSON.
       request is only removed from the list. Without the option, the list is emptied with no
       write.
 
-Steps 3 to 5 run in the round loop of `merge_guard/queue_turns.py` (`run_turns`). Each round
+Steps 3 to 5 run in the round loop of `exactmerge/queue_turns.py` (`run_turns`). Each round
 starts with a guard check (when `guard` is present) and resets `election`, `active_read`, `active_reason` and `preempted`.
 `refreshed`, `base_red`, `base_head`, `withheld`, `priorities`, `queued`,
 `skipped` and `ended` last for the whole run. After a stop code, the row is saved and the loop
@@ -194,7 +194,7 @@ An adapter adds its own codes of this kind in `TurnRules.stop_codes`, and gives
 
 ## Multi-repository pass
 
-`merge_guard/queue_pass.py` runs one pass with `run_pass(repositories, store, *, now=..., clock=..., guard=None,
+`exactmerge/queue_pass.py` runs one pass with `run_pass(repositories, store, *, now=..., clock=..., guard=None,
 waiting_reasons=None, hold_id=None)`.
 Each `PassRepository(name, gate, queue_rules, turn_rules, sleep)` is wrapped with
 `CheckedOperations(gate, batching=turn_rules.batching != "off")`, plus `GuardedOperations` when `guard` is set.

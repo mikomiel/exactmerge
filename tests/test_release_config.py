@@ -71,7 +71,7 @@ def test_release_type_and_tag_shape():
     # Before 1.0.0 a breaking change raises the minor version, not the major one.
     assert config["bump-minor-pre-major"] is True
     assert list(config["packages"]) == ["."]
-    assert config["packages"]["."]["package-name"] == "merge-guard"
+    assert config["packages"]["."]["package-name"] == "exactmerge"
 
 
 def test_manifest_starts_from_the_last_released_version():
@@ -107,7 +107,7 @@ def test_the_merge_workflow_calls_the_release_workflow_only_when_it_merged():
     merge job now reports whether it landed a pull request, and the release
     workflow is called from that result.
     """
-    merge = _yaml(ROOT / ".github" / "workflows" / "merge-guard-merge.yml")
+    merge = _yaml(ROOT / ".github" / "workflows" / "exactmerge-merge.yml")
     job = merge["jobs"]["merge"]
     assert job["outputs"] == {"merged": "${{ steps.gate.outputs.merged }}"}
     gate = next(step for step in job["steps"] if step.get("id") == "gate")
@@ -120,7 +120,7 @@ def test_the_merge_workflow_calls_the_release_workflow_only_when_it_merged():
     assert release["permissions"] == {"contents": "write", "pull-requests": "write"}
     # The called workflow must not share the caller's group: with
     # cancel-in-progress that cancels the workflow that called it.
-    assert merge["concurrency"]["group"] == "merge-guard-merge"
+    assert merge["concurrency"]["group"] == "exactmerge-merge"
     called = _workflow()["concurrency"]
     assert called["group"] == "release-please"
     assert called["group"] != merge["concurrency"]["group"]
@@ -129,13 +129,13 @@ def test_the_merge_workflow_calls_the_release_workflow_only_when_it_merged():
 
 def test_the_product_dogfoods_the_default_branch_and_consumers_pin_a_release():
     """The released tag has no `merged` output yet, so the product runs its own tree."""
-    real = _yaml(ROOT / ".github" / "workflows" / "merge-guard-merge.yml")
+    real = _yaml(ROOT / ".github" / "workflows" / "exactmerge-merge.yml")
     real_gate = next(step for step in real["jobs"]["merge"]["steps"] if step.get("id") == "gate")
     assert real_gate["uses"] == "./"
     example = _yaml(ROOT / "examples" / "merge.yml")
     example_gate = next(step for step in example["jobs"]["merge"]["steps"] if step.get("id") == "gate")
     owner, _, ref = example_gate["uses"].partition("@")
-    assert owner == "mikomiel/merge-guard"
+    assert owner == "mikomiel/exactmerge"
     assert ref == "0" * 40, "the example teaches a pinned release, never a branch"
 
 
@@ -176,9 +176,9 @@ def test_the_python_updater_targets_exist_in_the_shape_it_rewrites():
     # a literal ``__version__ = "x.y.z"`` in <name>/__init__.py. A computed value
     # or a moved attribute would silently stop being updated.
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert project["project"]["name"] == "merge-guard"
+    assert project["project"]["name"] == "exactmerge"
     assert SEMVER.fullmatch(project["project"]["version"])
-    init_text = (ROOT / "merge_guard" / "__init__.py").read_text(encoding="utf-8")
+    init_text = (ROOT / "exactmerge" / "__init__.py").read_text(encoding="utf-8")
     assert re.search(r'^__version__ = "\d+\.\d+\.\d+"$', init_text, re.MULTILINE)
 
 
@@ -191,12 +191,12 @@ def test_the_release_metadata_stays_outside_the_ordinary_allowlist():
     # The release pull request always changes a version-bearing path, so the gate
     # must never merge it: that is what makes merging it the release decision.
     policy = tomllib.loads(
-        (ROOT / ".github" / "merge-guard.toml").read_text(encoding="utf-8")
+        (ROOT / ".github" / "exactmerge.toml").read_text(encoding="utf-8")
     )
     ordinary = policy["paths"]["ordinary"]
     for path in (
         "pyproject.toml",
-        "merge_guard/__init__.py",
+        "exactmerge/__init__.py",
         "release-please-config.json",
         ".release-please-manifest.json",
     ):
@@ -214,19 +214,24 @@ _REPO_GIT_ENV = (
 )
 
 
+#: The action under the new name, and under the name before it: the pin uses the live
+#: repository name, which is ``[repository] name`` of the policy.
+_OWN_ACTION = ("mikomiel/exactmerge@", "mikomiel/merge-guard@")
+
+
 def _own_pins(workflows: Path) -> list[tuple[str, str]]:
     """Every step in *workflows* that uses this action, as (file name, uses)."""
     pins = []
     for path in sorted([*workflows.glob("*.yml"), *workflows.glob("*.yaml")]):
         for job in (_yaml(path).get("jobs") or {}).values():
             for step in job.get("steps") or []:
-                if str(step.get("uses", "")).startswith("mikomiel/merge-guard@"):
+                if str(step.get("uses", "")).startswith(_OWN_ACTION):
                     pins.append((path.name, step["uses"]))
     return pins
 
 
 def test_a_second_pin_under_either_workflow_suffix_is_found(tmp_path):
-    step = "jobs:\n  j:\n    steps:\n      - uses: mikomiel/merge-guard@" + "0" * 40 + "\n"
+    step = "jobs:\n  j:\n    steps:\n      - uses: mikomiel/exactmerge@" + "0" * 40 + "\n"
     (tmp_path / "a.yml").write_text(step, encoding="utf-8")
     (tmp_path / "b.yaml").write_text(step, encoding="utf-8")
     assert [name for name, _ in _own_pins(tmp_path)] == ["a.yml", "b.yaml"]
@@ -236,11 +241,14 @@ def test_the_repository_pins_its_own_release_in_one_place_and_the_tag_names_it()
     """The review workflow holds the only real pin, and its comment tag resolves to it."""
     workflows = ROOT / ".github" / "workflows"
     pins = _own_pins(workflows)
-    assert [name for name, _ in pins] == ["merge-guard-review.yml"], pins
+    assert [name for name, _ in pins] == ["exactmerge-review.yml"], pins
+    policy = tomllib.loads((ROOT / ".github" / "exactmerge.toml").read_text(encoding="utf-8"))
+    live = policy["repository"]["name"]
+    assert pins[0][1].startswith(f"{live}@"), pins
     ref = pins[0][1].partition("@")[2]
     assert re.fullmatch(r"[0-9a-f]{40}", ref), ref
     text = (workflows / pins[0][0]).read_text(encoding="utf-8")
-    (line,) = [line for line in text.splitlines() if "mikomiel/merge-guard@" in line]
+    (line,) = [line for line in text.splitlines() if f"{live}@" in line]
     comment = line.partition("#")[2].split()
     assert comment, "the pin line must carry its release tag in a trailing comment"
     tag = comment[0].rstrip(":")

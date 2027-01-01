@@ -1,6 +1,6 @@
 # Holds of the merge executor
 
-`merge_guard/queue_holds.py` parks the pull requests that a label holds. It is a library,
+`exactmerge/queue_holds.py` parks the pull requests that a label holds. It is a library,
 and the [rehearsal](queue-rehearsal.md) runs it in its prepare step. No merge mode uses it
 yet, and the interface can still change. Nothing here permits a merge.
 

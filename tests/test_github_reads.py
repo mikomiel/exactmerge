@@ -11,9 +11,9 @@ from urllib.parse import parse_qs
 import pytest
 from test_runner import COMMITTED_AT, HEAD, OTHER, policy, pull, review, status
 
-from merge_guard import forgejo, github
-from merge_guard import policy as mg
-from merge_guard.forge import ApiError
+from exactmerge import forgejo, github
+from exactmerge import policy as mg
+from exactmerge.forge import ApiError
 
 RUN = subprocess.run
 NEEDS_JQ = pytest.mark.skipif(shutil.which("jq") is None, reason="needs jq")

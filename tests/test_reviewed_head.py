@@ -21,8 +21,8 @@ from test_policy import (
     review,
 )
 
-from merge_guard import cli
-from merge_guard import policy as mg
+from exactmerge import cli
+from exactmerge import policy as mg
 
 OTHER_HEAD = "d" * 40
 LINE = f"Reviewed-Head: {HEAD}"
@@ -518,7 +518,7 @@ required_checks = ["checks"]
 
 
 def write(tmp_path, forge="", review=""):
-    path = tmp_path / "merge-guard.toml"
+    path = tmp_path / "exactmerge.toml"
     path.write_text(POLICY_FILE.format(forge=forge, review=review), encoding="utf-8")
     return str(path)
 
@@ -544,7 +544,7 @@ def test_the_command_line_refuses_an_unusable_switch_before_any_forge_is_built(
     monkeypatch.setattr(cli, "Forgejo", None)
     exit_code = cli.main(["status", *flag, "--policy", write(tmp_path, forge, review)])
     assert exit_code == cli.EXIT_UNUSABLE
-    assert capsys.readouterr().err == f"merge_guard_refused: {code}\n{next_line(code)}"
+    assert capsys.readouterr().err == f"exactmerge_refused: {code}\n{next_line(code)}"
 
 
 def test_the_command_line_accepts_the_switch_on_github(tmp_path, monkeypatch):

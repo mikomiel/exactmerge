@@ -7,13 +7,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from merge_guard.operations import _OPERATIONS, CheckedOperations
-from merge_guard.queue_evidence import EvidenceRules
-from merge_guard.queue_order import QueueRules, listing_facts
-from merge_guard.queue_rehearsal import STEPS
-from merge_guard.queue_select import elect_row
-from merge_guard.queue_state import validate
-from merge_guard.queue_turn import RepositoryTurn, TurnRules
+from exactmerge.operations import _OPERATIONS, CheckedOperations
+from exactmerge.queue_evidence import EvidenceRules
+from exactmerge.queue_order import QueueRules, listing_facts
+from exactmerge.queue_rehearsal import STEPS
+from exactmerge.queue_select import elect_row
+from exactmerge.queue_state import validate
+from exactmerge.queue_turn import RepositoryTurn, TurnRules
 
 HEAD, BASE, OLD, LABEL = "a" * 40, "b" * 40, "c" * 40, "example/repair"
 READY = {"ok": True, "head_sha": HEAD, "base_sha": BASE, "pr_state": "open", "review_state": "approved", "label_history": [],

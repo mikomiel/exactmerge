@@ -1,6 +1,6 @@
 # Operations of the merge executor
 
-`merge_guard/operations.py` defines how a merge executor reaches the gate that does the
+`exactmerge/operations.py` defines how a merge executor reaches the gate that does the
 work. It is a library. Only the [rehearsal](queue-rehearsal.md) uses an adapter, with recorded
 answers. The other queue commands read a stored answer with its `read_answer`. The interface can
 still change, and later releases can add members.
@@ -186,7 +186,7 @@ Several threads can call the operations.
 ## Example
 
 ```python
-from merge_guard.operations import CheckedOperations
+from exactmerge.operations import CheckedOperations
 
 
 class ExampleGate:

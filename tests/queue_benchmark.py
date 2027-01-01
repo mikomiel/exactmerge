@@ -14,11 +14,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from merge_guard.queue_evidence import EvidenceRules
-from merge_guard.queue_order import QueueRules
-from merge_guard.queue_pass import PassRepository, run_pass
-from merge_guard.queue_state import QueueStore
-from merge_guard.queue_turn import TurnRules
+from exactmerge.queue_evidence import EvidenceRules
+from exactmerge.queue_order import QueueRules
+from exactmerge.queue_pass import PassRepository, run_pass
+from exactmerge.queue_state import QueueStore
+from exactmerge.queue_turn import TurnRules
 
 LINGER_SECONDS = (0, 15, 30, 60)
 NAME = "example"

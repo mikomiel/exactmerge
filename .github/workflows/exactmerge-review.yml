@@ -1,7 +1,7 @@
-# .github/workflows/merge-guard-review.yml — publishes the `review` status.
+# .github/workflows/exactmerge-review.yml — publishes the `review` status.
 # The job id is not `review`: a job named after the status context confuses
 # readers and the two are unrelated.
-name: merge-guard review
+name: exactmerge review
 
 on:
   workflow_run:
@@ -17,7 +17,7 @@ permissions:
   statuses: write
 
 concurrency:
-  group: merge-guard-review
+  group: exactmerge-review
   cancel-in-progress: false
 
 jobs:
@@ -32,4 +32,6 @@ jobs:
       - uses: mikomiel/merge-guard@56ca225021820e95b1fc5e9b0f957ad2793e3a63  # v0.25.0: the first release that reads human_approval_below
         with:
           mode: review
+          # The pinned release has the old name and reads .github/merge-guard.toml by default.
+          policy: .github/exactmerge.toml
           token: ${{ github.token }}

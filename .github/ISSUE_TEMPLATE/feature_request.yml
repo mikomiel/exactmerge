@@ -19,7 +19,7 @@ body:
     id: proposal
     attributes:
       label: Proposal
-      description: What should merge-guard do?
+      description: What should ExactMerge do?
     validations:
       required: true
   - type: textarea

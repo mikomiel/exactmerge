@@ -29,7 +29,7 @@ TRANSPORT_GIT_VARIABLES = frozenset({"GIT_HTTP_PROXY_AUTHMETHOD", "GIT_SSL_CAINF
                                      "GIT_SSL_CAPATH"})
 _REGULAR_MODES = frozenset({"100644", "100755"})
 _IDENTITY = {f"GIT_{role}_{field}": value for role in ("AUTHOR", "COMMITTER")
-             for field, value in (("NAME", "merge-guard"), ("EMAIL", "refresh@example.invalid"))}
+             for field, value in (("NAME", "exactmerge"), ("EMAIL", "refresh@example.invalid"))}
 #: For each git call that reads commits or trees. A replace ref or a graft of the clone would
 #: change the history that git shows. A partial clone would fetch a missing object.
 _REAL_HISTORY = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": os.devnull,
@@ -313,7 +313,7 @@ def _verify_merge_trees(clone: Path, *, chain: Sequence[tuple[str, str, str]],
     shallow, _, objects = out.decode("utf-8", "replace").removesuffix("\n").partition("\n")
     if st != 0 or shallow != "false" or not objects or "\n" in objects:
         return False
-    with tempfile.TemporaryDirectory(prefix="merge-guard-refresh-") as tmpdir:
+    with tempfile.TemporaryDirectory(prefix="exactmerge-refresh-") as tmpdir:
         scratch = Path(tmpdir)
         settings = {**_REAL_HISTORY, **_IDENTITY, "HOME": str(scratch),
                     "XDG_CONFIG_HOME": str(scratch), "GIT_CONFIG_NOSYSTEM": "1",

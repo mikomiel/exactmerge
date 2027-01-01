@@ -1,6 +1,6 @@
-# merge-guard agent instructions
+# ExactMerge agent instructions
 
-merge-guard is a pre-merge gate. It refuses a merge unless the review and the
+ExactMerge is a pre-merge gate. It refuses a merge unless the review and the
 CI result both belong to the exact commit being merged, and it names the rule
 that refused. Consumers install it as a composite action pinned by commit
 SHA. Licence: Apache-2.0. GitHub is the only writable source and pull-request
@@ -59,15 +59,15 @@ python -m pytest -q
 - This repository runs the gate on itself. The author of a pull request does
   not merge it. When the gate cannot merge, report the pull request and the
   tested head to the maintainer.
-- `.github/merge-guard.toml` owns the ordinary-path allowlist: `README.md`,
+- `.github/exactmerge.toml` owns the ordinary-path allowlist: `README.md`,
   `CHANGELOG.md`, `docs/*.md` and `docs/design/**` (not `docs/decisions/`, where
-  a person decides), the explicit ordinary `merge_guard/*.py` modules
-  (excluding `merge_guard/__init__.py`, `policy.py`, `dispatch.py` and
-  `git_proof.py`; note that closure modules under `merge_guard/*.py` still
+  a person decides), the explicit ordinary `exactmerge/*.py` modules
+  (excluding `exactmerge/__init__.py`, `policy.py`, `dispatch.py` and
+  `git_proof.py`; note that closure modules under `exactmerge/*.py` still
   fail the human-only `release-manifest.json` check when modified until manifest
   policy changes), the explicit ordinary unit tests under `tests/`,
   `tests/forge_replay.py` and `tests/fixtures/**`. The gate never merges another
-  path, including the self-gate core (`merge_guard/__init__.py`, `policy.py`,
+  path, including the self-gate core (`exactmerge/__init__.py`, `policy.py`,
   `dispatch.py`, `git_proof.py`), guard/policy/workflow/release/isolation tests
   (including `test_merge_blockers.py`, `test_merge_trigger.py`,
   `test_examples.py`, `test_cli.py`, `test_runner.py`, `test_forgejo_live.py`,
@@ -84,13 +84,13 @@ python -m pytest -q
 - `release-manifest.json` owns the release closure: the files a consumer copies,
   their SHA-256 and their size, taken from the checked-out commit's blobs.
   `checks` fails when a declared file differs from it, or is not a regular blob
-  in that commit. The closure is the classifier plus the `merge_guard/` package:
-  a test fails, naming the file, when a committed file under `merge_guard/` has
+  in that commit. The closure is the classifier plus the `exactmerge/` package:
+  a test fails, naming the file, when a committed file under `exactmerge/` has
   no entry. Extending the closure further is a release decision, so the file
   stays outside the ordinary allowlist.
 - Release Please owns the version, the changelog and the tag. One release pull
-  request bumps `pyproject.toml` and `merge_guard/__init__.py` together, and a
-  person merges it. `merge_guard/__init__.py` is in the closure, so
+  request bumps `pyproject.toml` and `exactmerge/__init__.py` together, and a
+  person merges it. `exactmerge/__init__.py` is in the closure, so
   `.github/workflows/release-please.yml` regenerates `release-manifest.json` on
   the release branch and pushes one commit when the manifest changed
   (`docs/pin-bump.md`): no one regenerates it by hand. Do not tag by hand and

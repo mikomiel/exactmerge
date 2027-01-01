@@ -1,6 +1,6 @@
 """The release workflow regenerates the release manifest on the release branch.
 
-release-please's release pull request always edits ``merge_guard/__init__.py``, a file of the
+release-please's release pull request always edits ``exactmerge/__init__.py``, a file of the
 release closure, so ``release-manifest.json`` is stale there and ``checks`` fails until somebody
 regenerates it. One job does that, and the only code it runs is the default branch's: the
 release branch is data, fetched as one ref, read through git and committed to without a checkout.
@@ -36,7 +36,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "release-please.yml"
 
 PINNED_ACTION = re.compile(r"^[^@]+@[0-9a-f]{40}$")
-RELEASE_BRANCH = "release-please--branches--main--components--merge-guard"
+RELEASE_BRANCH = "release-please--branches--main--components--exactmerge"
 MANIFEST = "release-manifest.json"
 BOT_NAME = "github-actions[bot]"
 BOT_EMAIL = "41898282+github-actions[bot]@users.noreply.github.com"
@@ -215,7 +215,7 @@ def test_the_step_that_reads_the_release_branch_holds_no_secret_and_fetches_anon
         assert forbidden not in text, forbidden
     assert step["env"] == {
         "BRANCH": "${{ steps.target.outputs.branch }}",
-        "MERGE_GUARD_PYTHON": "${{ steps.python.outputs.python-path }}",
+        "EXACTMERGE_PYTHON": "${{ steps.python.outputs.python-path }}",
         "GIT_TERMINAL_PROMPT": "0",
         "GIT_AUTHOR_NAME": BOT_NAME,
         "GIT_AUTHOR_EMAIL": BOT_EMAIL,
@@ -239,9 +239,9 @@ def test_no_step_checks_out_merges_or_runs_a_file_of_the_release_branch():
     # With `-u`, `read-tree` writes the tree to the working tree, or to wherever GIT_WORK_TREE
     # points. It reads into the temporary index here and nothing else.
     assert re.findall(r"read-tree .*", commit) == ['read-tree "${tip}"']
-    assert re.findall(r'"\$MERGE_GUARD_PYTHON" \S+ \w+ --commit "\$\{\w+\}"', commit) == [
-        '"$MERGE_GUARD_PYTHON" scripts/release_manifest.py write --commit "${tip}"',
-        '"$MERGE_GUARD_PYTHON" scripts/release_manifest.py check --commit "${commit}"',
+    assert re.findall(r'"\$EXACTMERGE_PYTHON" \S+ \w+ --commit "\$\{\w+\}"', commit) == [
+        '"$EXACTMERGE_PYTHON" scripts/release_manifest.py write --commit "${tip}"',
+        '"$EXACTMERGE_PYTHON" scripts/release_manifest.py check --commit "${commit}"',
     ]
     assert commit.count("PYTHON") == 2 and "python" not in commit
     # The step that holds the token runs no file of the repository at all.
@@ -514,16 +514,16 @@ def _stage(tmp_path: Path) -> Stage:
     """What the job starts from: the default branch checked out, and on the server a release
     branch that bumps ``__version__`` as the release pull request does, so its manifest is stale."""
     work = tmp_path / "work"
-    for name in ("scripts", "merge_guard"):
+    for name in ("scripts", "exactmerge"):
         (work / name).mkdir(parents=True)
     shutil.copy(ROOT / "scripts" / "release_manifest.py", work / "scripts")
     (work / "scripts" / "assurance.py").write_text("print('classify')\n", encoding="utf-8")
-    init = work / "merge_guard" / "__init__.py"
+    init = work / "exactmerge" / "__init__.py"
     init.write_text('__version__ = "0.1.0"\n', encoding="utf-8")
     _git(work, "init", "-q")
     _commit_all(work, "closure")
     files = {}
-    for relative in ("merge_guard/__init__.py", "scripts/assurance.py"):
+    for relative in ("exactmerge/__init__.py", "scripts/assurance.py"):
         sha256, size = release_manifest.digest(work / relative)
         files[relative] = {"sha256": sha256, "bytes": size}
     manifest = {
@@ -577,7 +577,7 @@ def _server(stage: Stage) -> dict[str, str]:
 
 
 def _commit(stage: Stage, tmp_path: Path, branch: str = RELEASE_BRANCH):
-    supplied = {"BRANCH": branch, "MERGE_GUARD_PYTHON": str(_bin(tmp_path) / "python3")}
+    supplied = {"BRANCH": branch, "EXACTMERGE_PYTHON": str(_bin(tmp_path) / "python3")}
     return _run("commit", stage.runner, tmp_path, supplied, _server(stage))
 
 
@@ -660,7 +660,7 @@ def test_commit_builds_one_ordinary_commit_of_the_manifest_alone_as_the_bot(tmp_
     # Nothing of the release branch reached the checkout, its index or its refs.
     assert _state(runner) == before
     assert _git(runner, "status", "--porcelain").stdout == ""
-    version = (runner / "merge_guard" / "__init__.py").read_text(encoding="utf-8")
+    version = (runner / "exactmerge" / "__init__.py").read_text(encoding="utf-8")
     assert version == '__version__ = "0.1.0"\n'
 
 

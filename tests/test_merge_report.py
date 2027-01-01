@@ -12,9 +12,9 @@ from test_forgejo import FORGEJO_TOKEN, FORGEJO_URL
 from test_isolation import THIRD, Several
 from test_runner import HEAD, MERGE, OTHER, policy, pull
 
-from merge_guard import cli, forgejo
-from merge_guard import engine as runner
-from merge_guard.forge import MergeLanded
+from exactmerge import cli, forgejo
+from exactmerge import engine as runner
+from exactmerge.forge import MergeLanded
 
 REFUSED = runner.ApiError("github_api_failed", 409)
 LOST = runner.ApiError("github_transport_unavailable")
@@ -270,6 +270,6 @@ def test_a_failed_merge_run_prints_its_decisions_and_exits_1(monkeypatch, tmp_pa
     assert json.loads(out) == {"mode": "merge", "apply": False, "result": [decision],
                                "error": "github_api_failed", "error_class": "http_error",
                                "http_status": 403, **texts("github_api_failed")}
-    assert err == ("merge_guard_refused: github_api_failed\n"
-                   "merge_guard_detail: error_class=http_error http_status=403\n"
+    assert err == ("exactmerge_refused: github_api_failed\n"
+                   "exactmerge_detail: error_class=http_error http_status=403\n"
                    + next_line("github_api_failed"))

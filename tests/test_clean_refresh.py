@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from merge_guard import engine, forgejo, git_proof, github
-from merge_guard import policy as mg
-from merge_guard.forge import ApiError
+from exactmerge import engine, forgejo, git_proof, github
+from exactmerge import policy as mg
+from exactmerge.forge import ApiError
 
 REVIEWER_ID = 42
 MAINTAINER_ID = 99
@@ -640,7 +640,7 @@ def test_github_prove_clean_refresh_guards_and_hardened_fetch(monkeypatch):
     assert init_env["GIT_CONFIG_NOSYSTEM"] == "1"
     assert init_env["GIT_CONFIG_GLOBAL"] == "/dev/null"
     assert init_env["GIT_TERMINAL_PROMPT"] == "0"
-    assert "MERGE_GUARD_GIT_TOKEN" not in init_env
+    assert "EXACTMERGE_GIT_TOKEN" not in init_env
 
     fetch_cmd, fetch_env = calls[1]
     for flag in (
@@ -662,7 +662,7 @@ def test_github_prove_clean_refresh_guards_and_hardened_fetch(monkeypatch):
     assert fetch_env["GIT_CONFIG_GLOBAL"] == "/dev/null"
     assert fetch_env["GIT_TERMINAL_PROMPT"] == "0"
     assert fetch_env["GIT_ALLOW_PROTOCOL"] == "https"
-    assert fetch_env["MERGE_GUARD_GIT_TOKEN"] == secret
+    assert fetch_env["EXACTMERGE_GIT_TOKEN"] == secret
     assert "GH_TOKEN" not in fetch_env
     assert {name: fetch_env.get(name) for name in kept} == kept
     assert not set(dropped) & set(fetch_env)

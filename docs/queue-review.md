@@ -1,6 +1,6 @@
 # Review before the turn
 
-`merge_guard/queue_review.py` says which waiting pull request can get a review before its
+`exactmerge/queue_review.py` says which waiting pull request can get a review before its
 turn, and over which base. It is a library with one read-only command. It starts no review,
 and no merge mode uses it yet. A base permits no merge: the gate checks each pull request again.
 
@@ -73,7 +73,7 @@ and `PR_BASE_UNVERIFIED`. So the caller must give it only when the head contains
 ## The command
 
 ```sh
-python3 -m merge_guard.queue_review --state PATH --repository NAME [...] --from NAME \
+python3 -m exactmerge.queue_review --state PATH --repository NAME [...] --from NAME \
     --operator LOGIN --listing FILE --pr N --inspected FILE [--marks-candidates]
 ```
 
@@ -86,7 +86,7 @@ The output is `{"from", "order", "withheld", "pr", "base", "reason"}`. The reaso
 `not_in_order` when `N` is in no list. The command reads the state without a lock and writes nothing.
 
 The exit code is 0. On a refusal it is 2, the output is `{"error": CODE}` and standard error
-has `merge_guard_refused: CODE`. The codes are those of the [queue state](queue-state.md#error-codes),
+has `exactmerge_refused: CODE`. The codes are those of the [queue state](queue-state.md#error-codes),
 `queue_listing_unusable` and `queue_inspection_unusable`
 ([reasons.md](reasons.md#merge-executor-operations)). A wrong argument also gives 2, with a
 usage message and no JSON.

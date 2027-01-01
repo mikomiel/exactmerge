@@ -6,7 +6,7 @@ import ast
 import re
 from pathlib import Path
 
-PACKAGE = Path(__file__).resolve().parents[1] / "merge_guard"
+PACKAGE = Path(__file__).resolve().parents[1] / "exactmerge"
 FORGE = re.compile(r"github|forgejo|gitlab|gitea", re.IGNORECASE)
 ADAPTERS = {"github", "forgejo"}
 #: Modules that import an adapter today. Do not add one: take the port as an argument.
@@ -40,7 +40,7 @@ def test_only_the_known_modules_import_an_adapter_or_name_a_forge():
 def test_the_check_sees_an_import_and_a_name():
     assert used("from .forgejo import Forgejo")[0] == {"forgejo"}
     assert used("from . import github")[0] == {"github"}
-    assert used("import merge_guard.github")[0] == {"github"}
+    assert used("import exactmerge.github")[0] == {"github"}
     assert used("if api.name == 'gitlab': pass")[1] == {"gitlab"}
     assert used("from .gitlab import Adapter")[1] == {"gitlab"}
     assert used('"""GitHub"""  # Forgejo') == (set(), set())

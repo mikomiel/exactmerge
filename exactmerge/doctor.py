@@ -26,7 +26,7 @@ Problem = tuple[str, list[str]]
 #: What an answer that cannot be used raises.
 _UNUSABLE = (ApiError, AttributeError, KeyError, TypeError, ValueError)
 #: The action itself, not one of its other actions or a reusable workflow.
-_PIN = re.compile(r"""^\s*(?:-\s+)?uses:\s*["']?mikomiel/merge-guard@([^\s"'#]+)""", re.MULTILINE | re.IGNORECASE)
+_PIN = re.compile(r"""^\s*(?:-\s+)?uses:\s*["']?mikomiel/exactmerge@([^\s"'#]+)""", re.MULTILINE | re.IGNORECASE)
 #: The one code that says that an answer was read and still proves nothing.
 NO_PIN = "setup_pin_not_found"
 #: The one form of a time of GitHub that is read here. Such times sort as text.

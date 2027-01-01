@@ -8,15 +8,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from merge_guard import queue_pass as qp
-from merge_guard import queue_rehearsal as qr
-from merge_guard.operations import _OPERATIONS
-from merge_guard.queue_evidence import EvidenceRules
-from merge_guard.queue_guard import PassYield
-from merge_guard.queue_order import QueueRules
-from merge_guard.queue_state import QueueStore, executor_lock
-from merge_guard.queue_status import QUEUE_HELD
-from merge_guard.queue_turn import TurnRules
+from exactmerge import queue_pass as qp
+from exactmerge import queue_rehearsal as qr
+from exactmerge.operations import _OPERATIONS
+from exactmerge.queue_evidence import EvidenceRules
+from exactmerge.queue_guard import PassYield
+from exactmerge.queue_order import QueueRules
+from exactmerge.queue_state import QueueStore, executor_lock
+from exactmerge.queue_status import QUEUE_HELD
+from exactmerge.queue_turn import TurnRules
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
 BASE, HEAD = "a" * 40, "b" * 40
@@ -238,7 +238,7 @@ def test_wait_metrics_clamp_after_clock_rollback_and_future_timestamps(tmp_path)
 
 
 def test_decision_actions_and_formatter_error_isolation(tmp_path, caplog, monkeypatch):
-    caplog.set_level("INFO", logger="merge_guard.queue_pass")
+    caplog.set_level("INFO", logger="exactmerge.queue_pass")
     members = [{"pr": pr, "head": f"{pr:040x}", "base": BASE, "claim": "e" * 64, "review": "none"} for pr in (1, 2)]
     opened = {"ok": True, "pr": 9, "branch": "mq/main/staging-1", "base_sha": BASE, "head_sha": HEAD, "tree_sha": "f" * 40, "members": members}
     l2 = {"ok": True, "pull_requests": [1, 2], "head_refs": {}, "main_head_sha": BASE}
@@ -265,7 +265,7 @@ def test_decision_actions_and_formatter_error_isolation(tmp_path, caplog, monkey
 
 
 def test_run_pass_records_io_counts_phases_and_inspected_tiers(tmp_path):
-    from merge_guard.forge import record_call
+    from exactmerge.forge import record_call
 
     reads, log = {1: READY, 2: WAITING, 3: {**WAITING, "review_state": "none"}, 4: {"ok": False, "code": "DOWN"}}, []
     gate = SimpleNamespace(**{

@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from merge_guard import forge, git_proof, github, policy
-from merge_guard.git_proof import (
+from exactmerge import forge, git_proof, github, policy
+from exactmerge.git_proof import (
     can_check_shared_ordinary,
     is_clean_refresh,
     run_base_proof,

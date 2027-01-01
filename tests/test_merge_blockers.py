@@ -15,7 +15,7 @@ from test_policy import (
     run,
 )
 
-from merge_guard import policy as mg
+from exactmerge import policy as mg
 
 POLICY = make_policy(review={"required_checks": ["build", "tests"]})
 

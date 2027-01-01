@@ -15,7 +15,7 @@ endings, and a consumer reproduces bytes from the tag. It deliberately does not 
 names the commit, and the manifest at that commit is that tag's closure. Keeping
 the version out removes the circularity of a file that would otherwise have to
 record the digest of the commit containing it. It does not keep a release pull
-request clear of this file: ``merge_guard/__init__.py`` carries ``__version__``
+request clear of this file: ``exactmerge/__init__.py`` carries ``__version__``
 and is in the closure, so the pull request that bumps the version also changes
 that file's digest, and the manifest is regenerated on the release branch.
 
@@ -47,7 +47,7 @@ from typing import Any
 
 MANIFEST_NAME = "release-manifest.json"
 SCHEMA = "release-manifest.v1"
-PRODUCT = "mikomiel/merge-guard"
+PRODUCT = "mikomiel/exactmerge"
 TOP_LEVEL_KEYS = {"schema", "product", "entrypoints", "files"}
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")

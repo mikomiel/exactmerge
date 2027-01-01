@@ -1,9 +1,9 @@
-"""Policy decisions for merge-guard: a parameterised port of ci-burst's gate.
+"""Policy decisions for ExactMerge: a parameterised port of ci-burst's gate.
 
 Ported from mikomiel/ci-burst `scripts/pr_policy.py` at main 31a0fefe. The
 logic is deliberately kept: same snapshot checks, same review precedence, same
 allowlist model. What changed is only where the rules live — a consumer's
-`.github/merge-guard.toml` instead of module constants — plus the fixes the
+`.github/exactmerge.toml` instead of module constants — plus the fixes the
 shared engine needs (reviewer id, segment-aware globbing, root-level dependency
 manifests).
 
@@ -105,7 +105,7 @@ class Policy:
     allow_clean_refresh: bool = False
     allow_clean_refresh_shared_ordinary: bool = False
     advance_enabled: bool = False
-    advance_workflow: str = "merge-guard-advance.yml"
+    advance_workflow: str = "exactmerge-advance.yml"
     advance_include_sensitive: bool = False
     human_approval_below: str | None = None
 
@@ -148,8 +148,8 @@ def load_policy(data: Any) -> Policy:
         gate = review.get("gate_context", "review")
         ordinary = paths.get("ordinary", [])
         exemption = bool(paths.get("dependency_update_exemption", False))
-        review_workflow = review.get("review_workflow", "merge-guard-review.yml")
-        merge_workflow = review.get("merge_workflow", "merge-guard-merge.yml")
+        review_workflow = review.get("review_workflow", "exactmerge-review.yml")
+        merge_workflow = review.get("merge_workflow", "exactmerge-merge.yml")
         carry = review.get("carry_unchanged_diff", False)
         reviewed_head = review.get("require_reviewed_head", False)
         allow_clean_refresh = review.get("allow_clean_refresh", False)
@@ -157,7 +157,7 @@ def load_policy(data: Any) -> Policy:
             "allow_clean_refresh_shared_ordinary", False)
         advance = data.get("advance", {})
         advance_enabled = advance.get("enabled", False)
-        advance_workflow = advance.get("workflow", "merge-guard-advance.yml")
+        advance_workflow = advance.get("workflow", "exactmerge-advance.yml")
         advance_include_sensitive = advance.get("include_sensitive", False)
     except (KeyError, TypeError, AttributeError) as exc:
         raise Unusable(f"policy_missing_field: {exc}") from exc

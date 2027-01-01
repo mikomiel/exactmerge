@@ -13,10 +13,10 @@ from test_isolation import SUCCESS, THIRD, UNAVAILABLE, Several, run_review, ver
 from test_merge_report import adapter
 from test_runner import HEAD, OTHER, check, policy, pull, review
 
-from merge_guard import cli, github
-from merge_guard import engine as runner
-from merge_guard import policy as mg
-from merge_guard.forge import ApiError
+from exactmerge import cli, github
+from exactmerge import engine as runner
+from exactmerge import policy as mg
+from exactmerge.forge import ApiError
 
 RUN = subprocess.run
 HUMAN = {**review(commit=OTHER), "user": {"id": 99, "login": "maint", "type": "User"}}

@@ -7,13 +7,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from merge_guard import queue_holds as qh
-from merge_guard.operations import _OPERATIONS, CheckedOperations, OperationRefused
-from merge_guard.policy import Unusable
-from merge_guard.queue_evidence import EvidenceRules
-from merge_guard.queue_order import QueueRules, listing_facts
-from merge_guard.queue_prepare import prepare_row
-from merge_guard.queue_turn import RepositoryTurn, TurnRules
+from exactmerge import queue_holds as qh
+from exactmerge.operations import _OPERATIONS, CheckedOperations, OperationRefused
+from exactmerge.policy import Unusable
+from exactmerge.queue_evidence import EvidenceRules
+from exactmerge.queue_order import QueueRules, listing_facts
+from exactmerge.queue_prepare import prepare_row
+from exactmerge.queue_turn import RepositoryTurn, TurnRules
 
 A, B, C = "a" * 40, "b" * 40, "c" * 40
 STALE = "RENOVATE_CONSENT_STALE"

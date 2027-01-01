@@ -1,6 +1,6 @@
 # CI evidence of the merge executor
 
-`merge_guard/queue_evidence.py` reads one answer of the
+`exactmerge/queue_evidence.py` reads one answer of the
 [`inspect` operation](executor-operations.md) and says what a merge queue may do with the
 pull request. It is a library with one read-only command. No merge mode uses it yet, and
 the interface can still change. Nothing here permits a merge.
@@ -72,7 +72,7 @@ green or pending run when `ci_merge_profile` is the narrowed profile.
 ## The command
 
 ```sh
-python3 -m merge_guard.queue_evidence --inspected FILE [--marks-candidates]
+python3 -m exactmerge.queue_evidence --inspected FILE [--marks-candidates]
 ```
 
 `FILE` is the answer as JSON, at most 4 MiB, with `ok` of `true`; `-` is standard input.
@@ -82,6 +82,6 @@ The command prints one JSON object with the result of each function under its na
 `red_renovate`. The command writes nothing.
 
 The exit code is 0. On a refusal it is 2, the output is `{"error": CODE}` and standard
-error has `merge_guard_refused: CODE`. The code is `queue_inspection_unusable`
+error has `exactmerge_refused: CODE`. The code is `queue_inspection_unusable`
 ([reasons.md](reasons.md#merge-executor-operations)). A wrong argument also gives 2, with a
 usage message and no JSON.

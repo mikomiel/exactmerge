@@ -14,9 +14,9 @@ from test_isolation import SUCCESS, THIRD, UNAVAILABLE, Several, verdicts
 from test_merge_report import adapter
 from test_runner import HEAD, OTHER, policy, pull
 
-from merge_guard import cli, forgejo
-from merge_guard import engine as runner
-from merge_guard.forge import MergeLanded
+from exactmerge import cli, forgejo
+from exactmerge import engine as runner
+from exactmerge.forge import MergeLanded
 
 TIMEOUT = runner.ApiError("github_transport_unavailable", error_class="timeout")
 
@@ -172,8 +172,8 @@ def test_a_failed_status_write_names_its_cause():
 
 
 @pytest.mark.parametrize(("error", "second"), [
-    (runner.ApiError("x", 404), "merge_guard_detail: error_class=http_error http_status=404\n"),
-    (TIMEOUT, "merge_guard_detail: error_class=timeout\n"),
+    (runner.ApiError("x", 404), "exactmerge_detail: error_class=http_error http_status=404\n"),
+    (TIMEOUT, "exactmerge_detail: error_class=timeout\n"),
     (runner.ApiError("x"), ""), (runner.mg.Unusable("x"), "")])
 def test_a_refusal_keeps_its_line_and_the_detail_follows(monkeypatch, tmp_path, capsys, error, second):
     def failed(*_):
@@ -183,7 +183,7 @@ def test_a_refusal_keeps_its_line_and_the_detail_follows(monkeypatch, tmp_path, 
     monkeypatch.setattr(cli, "run_review", failed)
     assert cli.main(["status", "--forge", "github"]) == cli.EXIT_OPERATIONAL
     out, err = capsys.readouterr()
-    assert err == (f"merge_guard_refused: {error}\n{second}"
+    assert err == (f"exactmerge_refused: {error}\n{second}"
                    + (next_line(str(error)) if error is TIMEOUT else ""))
     assert json.loads(out) == {"mode": "status", "apply": False, "result": None, "error": str(error),
                                **texts(str(error)), **getattr(error, "detail", {})}

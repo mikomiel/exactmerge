@@ -9,21 +9,21 @@ from types import SimpleNamespace
 
 import pytest
 
-from merge_guard import queue_active as qa
-from merge_guard import queue_batch as qb
-from merge_guard import queue_select as qs
-from merge_guard import queue_turns as qt
-from merge_guard.operations import _OPERATIONS, CheckedOperations
-from merge_guard.queue_evidence import EvidenceRules
-from merge_guard.queue_guard import PassYield
-from merge_guard.queue_order import (
+from exactmerge import queue_active as qa
+from exactmerge import queue_batch as qb
+from exactmerge import queue_select as qs
+from exactmerge import queue_turns as qt
+from exactmerge.operations import _OPERATIONS, CheckedOperations
+from exactmerge.queue_evidence import EvidenceRules
+from exactmerge.queue_guard import PassYield
+from exactmerge.queue_order import (
     PRIORITY_HIGH,
     PRIORITY_NORMAL,
     QueueRules,
     listing_facts,
 )
-from merge_guard.queue_prepare import prepare_row
-from merge_guard.queue_turn import RepositoryTurn, TurnRules
+from exactmerge.queue_prepare import prepare_row
+from exactmerge.queue_turn import RepositoryTurn, TurnRules
 
 BASE, HEAD, ALT = "a" * 40, "b" * 40, "c" * 40
 READY = {"ok": True, "pr_state": "open", "head_sha": HEAD, "base_sha": BASE, "ci_state": "green",

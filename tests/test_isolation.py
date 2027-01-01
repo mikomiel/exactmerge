@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from test_runner import HEAD, OTHER, Fake, check, policy, pull, review
 
-from merge_guard import engine as runner
+from exactmerge import engine as runner
 
 THIRD, FOURTH = "f" * 40, "9" * 40
 SUCCESS = ("success", "approved_at_head")

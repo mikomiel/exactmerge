@@ -1,13 +1,13 @@
 # Contributing
 
-AI agents write much of merge-guard. Your work is welcome, with or without AI tools,
+AI agents write much of ExactMerge. Your work is welcome, with or without AI tools,
 when you understand the change and have run the checks. Please follow the
 [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Ask or report
 
 - A bug, an idea or a question:
-  [open an issue](https://github.com/mikomiel/merge-guard/issues/new/choose).
+  [open an issue](https://github.com/mikomiel/exactmerge/issues/new/choose).
 - A vulnerability: [report it privately](SECURITY.md), never in a public issue.
 
 This repository is public. Use synthetic names such as `octo-org/example-app`. Do not
@@ -16,7 +16,7 @@ paste host names, private addresses, ticket numbers, customer names or credentia
 ## Pick a task
 
 Look for the label
-[good first issue](https://github.com/mikomiel/merge-guard/labels/good%20first%20issue).
+[good first issue](https://github.com/mikomiel/exactmerge/labels/good%20first%20issue).
 You can also choose another open issue, but not one with the label `after-import`: it
 waits for code that is not in this repository yet. **Comment on it before you start**, so
 that two people do not do the same work. Open an issue before you change behaviour. A bug
@@ -32,9 +32,9 @@ untested; try WSL. Debian and Ubuntu can need the package `python3-venv`.
 Fork the repository on GitHub. Then replace `YOUR-NAME` with your GitHub login:
 
 ```sh
-git clone https://github.com/YOUR-NAME/merge-guard
-cd merge-guard
-git remote add upstream https://github.com/mikomiel/merge-guard
+git clone https://github.com/YOUR-NAME/exactmerge
+cd exactmerge
+git remote add upstream https://github.com/mikomiel/exactmerge
 git fetch upstream --tags
 git switch --no-track -c my-change upstream/main
 python3 -m venv .venv
@@ -45,7 +45,7 @@ python -m pip install -r requirements-dev.txt
 ## Run the checks
 
 Commit your change first: the manifest check reads the last commit. If you changed a file
-in `merge_guard/`, `scripts/assurance.py`, `scripts/merge_guard.py` or
+in `exactmerge/`, `scripts/assurance.py`, `scripts/exactmerge.py` or
 `scripts/reference-rules.toml`, [refresh the manifest](#the-release-manifest) before you
 run the checks. Without that, the manifest check and one test fail.
 
@@ -74,7 +74,7 @@ python3 scripts/release_manifest.py write
 git commit -m "chore: refresh the release manifest" release-manifest.json
 ```
 
-Do this again after each later change to those files. A new file in `merge_guard/`
+Do this again after each later change to those files. A new file in `exactmerge/`
 needs a new entry: ask in the issue first.
 
 Another pull request can land first and change the same lines. If GitHub then shows a
@@ -101,7 +101,7 @@ git push -u origin my-change
 ```
 
 Then open your fork on GitHub, choose **Compare & pull request**, and check that the base
-is `mikomiel/merge-guard`, branch `main`.
+is `mikomiel/exactmerge`, branch `main`.
 
 ## A good pull request
 

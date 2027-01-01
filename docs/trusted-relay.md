@@ -2,7 +2,7 @@
 
 The shipped workflows separate pull request events from status writes.
 GitHub blocked `pull_request_target` in this public repository before any job
-started ([issue #87](https://github.com/mikomiel/merge-guard/issues/87)).
+started ([issue #87](https://github.com/mikomiel/exactmerge/issues/87)).
 You can keep that restriction in place.
 
 1. `review-relay.yml` runs on `pull_request` events for the base branch
@@ -12,7 +12,7 @@ You can keep that restriction in place.
    message. For an edited pull request its job runs only when the base branch changed.
    GitHub still completes the run of another edit, without a runner, and that
    completion wakes the publisher too.
-2. Completion of the relay or CI wakes `merge-guard-review.yml` via
+2. Completion of the relay or CI wakes `exactmerge-review.yml` via
    `workflow_run`. The publisher checks out only the protected default branch.
    It reads live reviews, refs and checks from the forge. It does not use a
    payload, artifact or checkout from the triggering run. A schedule repeats
@@ -46,15 +46,15 @@ status. The merger checks live open state, refs, approval and checks again.
   the merge of this pull request. A base branch that changes after it is reported after
   the merge. An explicit request also checks the tip of the base branch and the
   mergeability in that last read.
-- **Queue mode runs when the gate publishes.** `merge-guard-merge.yml` is
-  triggered by `workflow_run` on `merge-guard review`, and by nothing else
+- **Queue mode runs when the gate publishes.** `exactmerge-merge.yml` is
+  triggered by `workflow_run` on `exactmerge review`, and by nothing else
   except the hourly schedule (`17 * * * *`). Its `merge` job skips any
   `workflow_run` whose `github.event.workflow_run.event` is `schedule`, so one
   event-driven completed gate run yields one merge attempt. It does not filter
   on the review run's conclusion, so an event-driven review run that exits 1
   after publishing verdicts for other pull requests still triggers a merge
   attempt. When a scheduled review run repairs a missed event, the merge waits
-  until the next hourly scheduled run of `merge-guard-merge.yml`. The review
+  until the next hourly scheduled run of `exactmerge-merge.yml`. The review
   workflow is itself triggered by CI and by the review relay (plus an hourly
   fallback schedule at `7 * * * *`), so a finished CI run and a review that
   arrives after CI both still reach a merge. Listing CI as a second trigger
@@ -63,8 +63,8 @@ status. The merger checks live open state, refs, approval and checks again.
   pull request blocked until the next scheduled run, which GitHub can start many
   hours late. That is how advisory-radar#37 happened.
 
-- **Advance runs after the merge workflow.** The optional `merge-guard-advance.yml` is
-  triggered by `workflow_run` on `merge-guard merge` and by an hourly schedule
+- **Advance runs after the merge workflow.** The optional `exactmerge-advance.yml` is
+  triggered by `workflow_run` on `exactmerge merge` and by an hourly schedule
   (`37 * * * *`). It cannot rely on `push`: a merge with the workflow token starts no
   `push` run. The chain is CI, review, merge, advance. That is the longest chain that
   GitHub runs: in [its example](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run)

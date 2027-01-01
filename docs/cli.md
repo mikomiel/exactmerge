@@ -1,4 +1,4 @@
-# merge-guard: the consumer contract
+# ExactMerge: the consumer contract
 
 This document is the frozen contract between the action and the repositories
 that consume it. `tests/test_contract.py` pins the parts that can be checked
@@ -19,12 +19,12 @@ command-line flag:
 | Input | Required | Default | Meaning |
 | --- | --- | --- | --- |
 | `mode` | yes | — | `review` publishes the gate status; `merge` lands one eligible pull request; `advance` updates one behind pull request. `status`, `batch`, `explain` and `doctor` are CLI-only (see below) |
-| `policy` | no | `.github/merge-guard.toml` | Path to the consumer policy file, relative to the repository root |
+| `policy` | no | `.github/exactmerge.toml` | Path to the consumer policy file, relative to the repository root |
 | `token` | no | the workflow token | Token used by `gh` |
 
-The action runs `python3 "$GITHUB_ACTION_PATH/scripts/merge_guard.py" <mode>
---apply --forge github --policy <policy>`. `scripts/merge_guard.py` is an entry
-point, not the engine; the engine is the `merge_guard` package. The action is
+The action runs `python3 "$GITHUB_ACTION_PATH/scripts/exactmerge.py" <mode>
+--apply --forge github --policy <policy>`. `scripts/exactmerge.py` is an entry
+point, not the engine; the engine is the `exactmerge` package. The action is
 the GitHub surface, so it names the forge itself: a policy file without `forge`
 works through the action, and a policy file that names `forgejo` is refused
 with `policy_forge_conflict`. See [The forge](#the-forge).
@@ -32,9 +32,9 @@ with `policy_forge_conflict`. See [The forge](#the-forge).
 ## The command line
 
 ```
-python3 scripts/merge_guard.py <mode> [--policy PATH] [--forge FORGE] [--apply] [--json] [--version]
-python3 scripts/merge_guard.py explain --pr N [--text] [--policy PATH] [--forge FORGE]
-python3 scripts/merge_guard.py doctor [--text] [--policy PATH] [--forge github]
+python3 scripts/exactmerge.py <mode> [--policy PATH] [--forge FORGE] [--apply] [--json] [--version]
+python3 scripts/exactmerge.py explain --pr N [--text] [--policy PATH] [--forge FORGE]
+python3 scripts/exactmerge.py doctor [--text] [--policy PATH] [--forge github]
 ```
 
 - `status` — read-only, **CLI only**. It computes the review verdict and writes
@@ -97,7 +97,7 @@ exits 1 or 2, prints its line on stderr, and prints the object with `error` and 
 {"mode": "<mode>", "apply": false, "result": null, "error": "github_api_failed", "cause": "<text>", "next_action": "<text>", "error_class": "http_error", "http_status": 403}
 ```
 
-- `error` holds the text of the refusal line without `merge_guard_refused: `, and a failed
+- `error` holds the text of the refusal line without `exactmerge_refused: `, and a failed
   request adds its [detail](#detail-of-a-failed-request).
 - `cause` and `next_action` are the texts of [the reason table](reasons.md) for that code.
   Both are `null` when the table has no row for it or cannot be read.
@@ -136,15 +136,15 @@ Wrong command-line arguments print the usage on stderr and no object, exit 2.
 - `apply` is the flag of the command line. A completed `status`, `batch`, `explain` or
   `doctor` run always reports `false`. Their refusal of `--apply` reports `true`.
 
-Refusals go to stderr. The first line is `merge_guard_refused: <code>` for an
+Refusals go to stderr. The first line is `exactmerge_refused: <code>` for an
 unusable input or a failed operation, and `write_refused_outside_trusted_workflow`
 for a write attempted outside the trusted context. A write to Forgejo is the
-unusable input `merge_guard_refused: forgejo_write_unsupported`: no context
+unusable input `exactmerge_refused: forgejo_write_unsupported`: no context
 makes it, so it is not the trusted-context refusal.
 
 A failed request adds [a second line](#detail-of-a-failed-request), and so does a policy
-file that cannot be read, is not UTF-8 or is not TOML: `merge_guard_detail: policy=<path>`.
-The last line is `merge_guard_next: <next action>`, when the reason table has one.
+file that cannot be read, is not UTF-8 or is not TOML: `exactmerge_detail: policy=<path>`.
+The last line is `exactmerge_next: <next action>`, when the reason table has one.
 
 [Reason codes](reasons.md) lists every refusal code with its cause and the next
 action.
@@ -304,7 +304,7 @@ A run in which no merge is known to have landed exits 1 with the first error.
 A code such as `github_api_failed` stays the same for every cause. These fields add
 the cause to the decision of a pull request, and to a failed `merge` run next to
 `error`. Every refusal of a failed request also prints them on stderr, in a second
-line: `merge_guard_detail: error_class=http_error http_status=403`. They never hold
+line: `exactmerge_detail: error_class=http_error http_status=403`. They never hold
 text from the forge.
 
 | Field | Meaning |
@@ -389,12 +389,12 @@ writes a character that is not printable as an escape, for example `\n`.
 
 `doctor` compares your policy file with the settings of the repository on GitHub, and
 names each difference that stops the gate or weakens it, as far as the checks below read
-it. In a clone of merge-guard, run
-`python3 scripts/merge_guard.py doctor --forge github --policy <path to your policy>`:
+it. In a clone of ExactMerge, run
+`python3 scripts/exactmerge.py doctor --forge github --policy <path to your policy>`:
 
 ```json
 {"ok": false, "problems": 1, "not_checked": 1,
- "last_success_at": {"merge-guard-review.yml": "2026-01-31T12:00:00Z", "merge-guard-merge.yml": null},
+ "last_success_at": {"exactmerge-review.yml": "2026-01-31T12:00:00Z", "exactmerge-merge.yml": null},
  "checks": [
   {"check": "reviewer", "state": "ok"},
   {"check": "required_checks", "state": "problem", "code": "setup_check_not_required",
@@ -504,7 +504,7 @@ would remain after a base update. These reasons keep a ready one out:
 policy, on the default branch, with `GITHUB_REF`, `GITHUB_REF_PROTECTED`,
 `GITHUB_REPOSITORY`, `GITHUB_EVENT_NAME` and `GITHUB_WORKFLOW_REF` agreeing.
 When a write is refused with `write_refused_outside_trusted_workflow`,
-`merge_guard_detail: check=<label>` (and `"check": "<label>"` in JSON output) names the
+`exactmerge_detail: check=<label>` (and `"check": "<label>"` in JSON output) names the
 first check that failed (`not_github_actions`, `repository_mismatch`, `event_not_allowed`,
 `ref_mismatch`, `ref_not_protected`, or `workflow_ref_mismatch`).
 See `docs/trusted-relay.md` for how the workflow is reached and
@@ -512,14 +512,14 @@ See `docs/trusted-relay.md` for how the workflow is reached and
 
 The trusted context is a GitHub Actions context. With a run whose forge is
 `forgejo`, the command line refuses `review --apply` and `merge --apply` with
-`merge_guard_refused: forgejo_write_unsupported`, exit 2, in every context: a
+`exactmerge_refused: forgejo_write_unsupported`, exit 2, in every context: a
 Forgejo write needs a trust argument of its own, and this release does not
 define one. Running from another context does not change this refusal. Code
 that builds the Forgejo adapter with `apply=True` itself owns that argument.
 
 ## Policy schema
 
-`.github/merge-guard.toml` has exactly these fields. A field the schema does
+`.github/exactmerge.toml` has exactly these fields. A field the schema does
 not list is an unusable input, exit 2 (`policy_unknown_field: <path>`), not a
 warning: a typo would otherwise silently change which rule runs.
 
@@ -535,10 +535,10 @@ warning: a typo would otherwise silently change which rule runs.
 | | `require_app_approval` | Boolean, off by default. When enabled only the configured GitHub App bot may approve. Verified maintainers retain their veto. See [App approval](#app-approval). |
 | | `required_checks` | Check contexts that must be green on the exact head |
 | | `gate_context` | Status context this gate publishes, `review` by default |
-| | `review_workflow` | Workflow file allowed to publish, `merge-guard-review.yml` by default |
-| | `merge_workflow` | Workflow file allowed to merge, `merge-guard-merge.yml` by default |
+| | `review_workflow` | Workflow file allowed to publish, `exactmerge-review.yml` by default |
+| | `merge_workflow` | Workflow file allowed to merge, `exactmerge-merge.yml` by default |
 | | `request_sender_id` | Omit for queue mode. A positive integer selects [explicit requests](trusted-relay.md#explicit-requests) instead: the numeric user ID of a dedicated GitHub App bot, not the App or installation ID |
-| | `carry_unchanged_diff` | **Deprecated.** Boolean, `false` by default. The old rule behind it is removed, so `true` has no effect in this release: a new head needs a new approval. An older release reads an absent key as `true`, so keep an explicit `false`. A later release removes the key ([#48](https://github.com/mikomiel/merge-guard/issues/48)) |
+| | `carry_unchanged_diff` | **Deprecated.** Boolean, `false` by default. The old rule behind it is removed, so `true` has no effect in this release: a new head needs a new approval. An older release reads an absent key as `true`, so keep an explicit `false`. A later release removes the key ([#48](https://github.com/mikomiel/exactmerge/issues/48)) |
 | | `require_reviewed_head` | Off by default. When enabled each counted approval needs an unedited body ending in `Reviewed-Head: <head>`. Refuses `carry_unchanged_diff = true`. See [The reviewed head](#the-reviewed-head). |
 | | `allow_clean_refresh` | Off by default. When enabled on GitHub with `require_reviewed_head = true`, allows an earlier unedited approval from the configured reviewer to count when git proves the new head only merges the base branch. See [Clean refresh](#clean-refresh). |
 | | `allow_clean_refresh_shared_ordinary` | Off by default. Requires `allow_clean_refresh = true`. Also allows non-conflicting base edits to shared ordinary files when isolated `merge-tree` matches every merge commit tree. See [Clean refresh](#clean-refresh). |
@@ -546,7 +546,7 @@ warning: a typo would otherwise silently change which rule runs.
 | `[paths]` | `ordinary` | Allowlist of paths an authorised merge may touch; anything else is human-only |
 | | `dependency_update_exemption` | Whether a dependency update is ordinary, off by default |
 | `[advance]` | `enabled` | Off by default. On GitHub, enables serial base-branch auto-advance; refused on Forgejo. See [Serial auto-advance](#serial-auto-advance). |
-| | `workflow` | Bare `.yml`/`.yaml` workflow file name under `.github/workflows/`, `merge-guard-advance.yml` by default. See [Serial auto-advance](#serial-auto-advance). |
+| | `workflow` | Bare `.yml`/`.yaml` workflow file name under `.github/workflows/`, `exactmerge-advance.yml` by default. See [Serial auto-advance](#serial-auto-advance). |
 | | `include_sensitive` | Off by default. Requires `enabled = true`. Also advances pull requests touching sensitive paths. See [Serial auto-advance](#serial-auto-advance). |
 
 An `ordinary` entry has one of these forms:
@@ -711,7 +711,7 @@ The codes of this rule:
 
 `docs/troubleshooting.md` says what to do for each code.
 
-`merge_guard.policy.require_forge` refuses Forgejo once the forge is known, and
+`exactmerge.policy.require_forge` refuses Forgejo once the forge is known, and
 the policy file may leave the forge to `--forge`. The command line therefore
 refuses it before any request.
 
@@ -789,7 +789,7 @@ whose GraphQL body starts with
 `commit_id`), or with `review-guard` in place of `github-review` in both lines, and ends with `Reviewed-Head: <reviewed head>`. Only then does the
 GitHub adapter fetch `base` and `head` (`+base:refs/refresh/base` and
 `+head:refs/refresh/head`) into a temporary blobless bare repository and run
-`merge_guard.git_proof.is_clean_refresh`. Any error, missing token, timeout, or
+`exactmerge.git_proof.is_clean_refresh`. Any error, missing token, timeout, or
 failed proof fails closed and keeps the original pending reason.
 
 The git of this fetch, and of the [fork scan](reusable-workflows.md#fork-scan), keeps only
@@ -847,7 +847,7 @@ subsequent read. All fields are optional when the section is omitted:
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `enabled` | `false` | Boolean opt-in; refused on Forgejo via `policy_advance_forge_unsupported` |
-| `workflow` | `"merge-guard-advance.yml"` | Bare `.yml`/`.yaml` file name starting with an alphanumeric character and containing no `/`, `\`, whitespace, or `..` |
+| `workflow` | `"exactmerge-advance.yml"` | Bare `.yml`/`.yaml` file name starting with an alphanumeric character and containing no `/`, `\`, whitespace, or `..` |
 | `include_sensitive` | `false` | Boolean opt-in requiring `enabled = true` |
 
 | Code | Where | Meaning |
@@ -906,7 +906,7 @@ names it as `forge` in `[repository]`, and the command line names it with
 | `github` or `forgejo` | the other forge | Refused: `policy_forge_conflict`, exit 2 |
 
 A `forge` value other than `github` or `forgejo` is refused with
-`policy_forge_invalid`, exit 2. In the library, `merge_guard.policy.require_forge`
+`policy_forge_invalid`, exit 2. In the library, `exactmerge.policy.require_forge`
 applies the same rule: it returns the policy with its forge named, or it
 refuses with these codes. Each adapter refuses a policy that names the other
 forge with `policy_forge_conflict`. The Forgejo adapter also refuses a policy

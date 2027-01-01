@@ -334,7 +334,7 @@ def _results(inspected: Mapping[str, Any], rules: EvidenceRules) -> dict[str, An
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python3 -m merge_guard.queue_evidence",
+    parser = argparse.ArgumentParser(prog="python3 -m exactmerge.queue_evidence",
                                      description="Show what an inspect answer allows. Writes nothing.")
     parser.add_argument("--inspected", required=True, metavar="FILE", help="'-' is standard input")
     parser.add_argument("--marks-candidates", action="store_true",
@@ -345,7 +345,7 @@ def main(argv: list[str] | None = None) -> int:
     except (AnswerUnusable, TypeError):  # TypeError: a value of a wrong type
         code = "queue_inspection_unusable"
         print(json.dumps({"error": code}))
-        print(f"merge_guard_refused: {code}", file=sys.stderr)
+        print(f"exactmerge_refused: {code}", file=sys.stderr)
         return 2
     print(json.dumps(result, sort_keys=True))
     return 0

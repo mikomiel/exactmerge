@@ -1,6 +1,6 @@
 # Direction
 
-This page records where merge-guard is going and what it deliberately does not
+This page records where ExactMerge is going and what it deliberately does not
 do. It gives no dates. The contract that exists today is [cli.md](cli.md); nothing
 here changes it.
 
@@ -9,7 +9,7 @@ here changes it.
 - **Now**: wire the imported queue modules into a merge mode.
 - **Next**: a later release removes the key `carry_unchanged_diff`.
 - **Later**: whether to merge a batch of pull requests in one step is not decided
-  ([#102](https://github.com/mikomiel/merge-guard/issues/102)).
+  ([#102](https://github.com/mikomiel/exactmerge/issues/102)).
 - **Not planned**: a hosted service, a merge train, an agent-initiated merge operation,
   a third-party HTTP client in the gate, and a registry release before the command-line
   contract settles.
@@ -31,7 +31,7 @@ here changes it.
   ([cli.md](cli.md#clean-refresh)). Every refusal has a stable code. A person merges a
   change to a sensitive path.
 - **Merge executor and queue**: the import is complete
-  ([#99](https://github.com/mikomiel/merge-guard/issues/99)). `git_proof.is_clean_refresh`
+  ([#99](https://github.com/mikomiel/exactmerge/issues/99)). `git_proof.is_clean_refresh`
   is used by the GitHub gate when `allow_clean_refresh` is enabled, and
   [queue_rehearsal](queue-rehearsal.md) exercises the [operations](executor-operations.md)
   interface and multi-repository passes (`queue_pass`). No merge mode uses the queue yet.
@@ -49,7 +49,7 @@ here changes it.
   repository: [cli.md](cli.md#the-merge-commit).
 - **Two forges**: one engine behind a forge port, with a GitHub adapter and a
   Forgejo adapter
-  ([#34](https://github.com/mikomiel/merge-guard/issues/34)). The command line
+  ([#34](https://github.com/mikomiel/exactmerge/issues/34)). The command line
   reads Forgejo and does not write to it: [cli.md](cli.md#forgejo).
 
 ## Planned
@@ -58,15 +58,15 @@ here changes it.
   removes it. By default an approval counts only for its own head; on GitHub, opt-in
   `[review] allow_clean_refresh` handles git-proven base-branch merges
   ([cli.md](cli.md#clean-refresh))
-  ([#48](https://github.com/mikomiel/merge-guard/issues/48)).
+  ([#48](https://github.com/mikomiel/exactmerge/issues/48)).
 - **The merge executor**: the import is complete
-  ([#99](https://github.com/mikomiel/merge-guard/issues/99)); wiring the queue into a
+  ([#99](https://github.com/mikomiel/exactmerge/issues/99)); wiring the queue into a
   merge mode remains. The rules for [CI evidence](ci-evidence.md), the
   [proofs from the commits](git-proof.md) and the
   [interface to the gate that does the work](executor-operations.md) are here. Only the
   rehearsal uses the interface, with recorded answers; `git_proof.is_clean_refresh` is
   used by the GitHub gate when `allow_clean_refresh` is enabled, while
-  `git_proof.run_base_proof` and `merge_guard/evidence.py` are not called by a command
+  `git_proof.run_base_proof` and `exactmerge/evidence.py` are not called by a command
   yet. Also here is [the format of the queue state](queue-state.md),
   with its lock, its write and one command that shows it or unparks a pull request.
   [The order of the queue](queue-order.md), [its reading of the CI evidence](queue-evidence.md) and
@@ -84,13 +84,13 @@ here changes it.
   approval answer of GitLab names no commit.
 - **Landing a batch**: whether a later mode merges several pull requests in one step
   is not decided. A trial comes first, and only when the preview shows that batches
-  save enough ([#102](https://github.com/mikomiel/merge-guard/issues/102)).
+  save enough ([#102](https://github.com/mikomiel/exactmerge/issues/102)).
 
 ## Target layers
 
 These are the target layers. The engine reads the forge only through the port
-in `merge_guard/forge.py`, and `merge_guard/github.py` and
-`merge_guard/forgejo.py` are its adapters (#34).
+in `exactmerge/forge.py`, and `exactmerge/github.py` and
+`exactmerge/forgejo.py` are its adapters (#34).
 
 | Layer | Owns | Credential |
 |---|---|---|
@@ -119,7 +119,7 @@ repository or a future service is unavailable.
 
 **Decision (2026-11-15): the engine stays Python with the standard library.**
 A bounded spike compared Python and Go before the merge executor is authored
-here ([#35](https://github.com/mikomiel/merge-guard/issues/35)). The threshold
+here ([#35](https://github.com/mikomiel/exactmerge/issues/35)). The threshold
 was fixed before any run, and Go had to meet all of it to be adopted.
 
 Method:

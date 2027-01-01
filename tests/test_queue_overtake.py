@@ -22,17 +22,17 @@ from test_queue_coalesce import (
     refused,
 )
 
-from merge_guard.operations import _OPERATIONS, CheckedOperations
-from merge_guard.policy import Unusable
-from merge_guard.queue_active import _still_active, active_row
-from merge_guard.queue_batch import batch_row
-from merge_guard.queue_coalesce import overtake_row
-from merge_guard.queue_evidence import EvidenceRules
-from merge_guard.queue_order import QueueRules, listing_facts
-from merge_guard.queue_rehearsal import STEPS
-from merge_guard.queue_select import elect_row
-from merge_guard.queue_state import QueueStateError, validate
-from merge_guard.queue_turn import RepositoryTurn, TurnRules
+from exactmerge.operations import _OPERATIONS, CheckedOperations
+from exactmerge.policy import Unusable
+from exactmerge.queue_active import _still_active, active_row
+from exactmerge.queue_batch import batch_row
+from exactmerge.queue_coalesce import overtake_row
+from exactmerge.queue_evidence import EvidenceRules
+from exactmerge.queue_order import QueueRules, listing_facts
+from exactmerge.queue_rehearsal import STEPS
+from exactmerge.queue_select import elect_row
+from exactmerge.queue_state import QueueStateError, validate
+from exactmerge.queue_turn import RepositoryTurn, TurnRules
 
 NOW, LATE = 10000, 10000 - 3600
 READY = SHOWN | FULL

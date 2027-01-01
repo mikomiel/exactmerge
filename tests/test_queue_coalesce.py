@@ -9,15 +9,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from merge_guard.operations import _OPERATIONS, CheckedOperations, OperationRefused
-from merge_guard.policy import Unusable
-from merge_guard.queue_batch import batch_row
-from merge_guard.queue_coalesce import _SHARED_FAULTS
-from merge_guard.queue_evidence import EvidenceRules
-from merge_guard.queue_order import QueueRules, listing_facts
-from merge_guard.queue_select import elect_row
-from merge_guard.queue_state import QueueStateError, validate
-from merge_guard.queue_turn import STOP_CODES, RepositoryTurn, TurnRules
+from exactmerge.operations import _OPERATIONS, CheckedOperations, OperationRefused
+from exactmerge.policy import Unusable
+from exactmerge.queue_batch import batch_row
+from exactmerge.queue_coalesce import _SHARED_FAULTS
+from exactmerge.queue_evidence import EvidenceRules
+from exactmerge.queue_order import QueueRules, listing_facts
+from exactmerge.queue_select import elect_row
+from exactmerge.queue_state import QueueStateError, validate
+from exactmerge.queue_turn import STOP_CODES, RepositoryTurn, TurnRules
 
 HEAD, BASE, OTHER, BRANCH = "a" * 40, "b" * 40, "c" * 40, "mq/main/staging-1"
 READY = {"ok": True, "pr_state": "open", "head_sha": HEAD, "base_sha": BASE, "review_state": "approved", "ci_state": "green",
@@ -374,7 +374,7 @@ def test_linger_clears_on_transitions(opts):
 
 
 def test_open_clears_linger_since():
-    from merge_guard.queue_coalesce import _open
+    from exactmerge.queue_coalesce import _open
 
     turn = turn_of(linger=60, row={"linger_since": 90}, reads={3: UNREADY}).turn
     turn.batch_decision, row, saved = {"ready": [1, 2], "left_out": {}}, {"active": ACTIVE, "parked": {}, "linger_since": 90}, []

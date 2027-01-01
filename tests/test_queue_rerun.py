@@ -6,12 +6,12 @@ import logging
 
 import pytest
 
-from merge_guard.operations import CheckedOperations, OperationRefused
-from merge_guard.queue_order import QueueRules, listing_facts
-from merge_guard.queue_rehearsal import RecordedGate
-from merge_guard.queue_rerun import rerun_base_row
-from merge_guard.queue_state import QueueStateError, encoded_state
-from merge_guard.queue_turn import RepositoryTurn
+from exactmerge.operations import CheckedOperations, OperationRefused
+from exactmerge.queue_order import QueueRules, listing_facts
+from exactmerge.queue_rehearsal import RecordedGate
+from exactmerge.queue_rerun import rerun_base_row
+from exactmerge.queue_state import QueueStateError, encoded_state
+from exactmerge.queue_turn import RepositoryTurn
 
 HEAD, OLD = "a" * 40, "c" * 40
 NOT_RED = {"ok": False, "code": "RERUN_NOT_RED", "settled": True}
@@ -62,7 +62,7 @@ def test_a_new_head_removes_the_old_entry():
 
 
 def test_a_repeated_limit_keeps_the_entry_of_the_head_and_is_a_debug_line(caplog):
-    caplog.set_level(logging.DEBUG, "merge_guard")
+    caplog.set_level(logging.DEBUG, "exactmerge")
     row = {"active": None, "parked": {}, "main_rerun_checked": [HEAD, "RERUN_LIMIT_REACHED"]}
     assert step({"ok": False, "code": "RERUN_LIMIT_REACHED"}, dict(row)) == (row, 1, 0)
     assert [record.levelname for record in caplog.records] == ["DEBUG"]
@@ -89,7 +89,7 @@ def test_damaged_state_and_an_earlier_stop_end_the_turn():
     ([], "WARNING", "not asked: Unusable"),
 ])
 def test_each_answer_is_logged(caplog, answer, level, text):
-    caplog.set_level(logging.DEBUG, "merge_guard")
+    caplog.set_level(logging.DEBUG, "exactmerge")
     step(answer)
     [record] = caplog.records
     assert record.levelname == level and text in record.getMessage()
@@ -100,7 +100,7 @@ def test_an_absent_member_is_not_offered_and_silent(caplog):
     gate.rerun_lost_main = None
     checked = CheckedOperations(gate)
     assert checked.rerun_lost_main("example") == {"ok": False, "code": "OPERATION_NOT_OFFERED"}
-    caplog.set_level(logging.DEBUG, "merge_guard")
+    caplog.set_level(logging.DEBUG, "exactmerge")
     row = {"active": None, "parked": {}, "main_rerun_checked": [OLD, "RERUN_NOT_RED"]}
     rerun_base_row(RepositoryTurn("example", checked, lambda: 5), row,
                    listing_facts({"main_head_sha": HEAD}, [], QueueRules("owner")), [], open_prs=(), save=pytest.fail)

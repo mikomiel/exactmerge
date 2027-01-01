@@ -430,7 +430,7 @@ def test_the_cli_refuses_a_rule_file_nested_too_deep(tmp_path):
     )
     assert done.returncode == 2
     assert done.stdout == ""
-    assert done.stderr == f"merge_guard_refused: rules_not_toml: {path}: nesting too deep\n"
+    assert done.stderr == f"exactmerge_refused: rules_not_toml: {path}: nesting too deep\n"
 
 
 def test_an_integer_over_the_digit_limit_is_refused_as_not_toml(tmp_path):
@@ -451,7 +451,7 @@ def test_the_cli_refuses_a_rule_file_with_an_integer_over_the_digit_limit(tmp_pa
     done = _run_script(tmp_path, "README.md\n", "--rules", str(path))
     assert done.returncode == 2
     assert done.stdout == ""
-    assert done.stderr.startswith(f"merge_guard_refused: rules_not_toml: {path}: ")
+    assert done.stderr.startswith(f"exactmerge_refused: rules_not_toml: {path}: ")
     assert len(done.stderr.splitlines()) == 1, done.stderr
     assert "Traceback" not in done.stderr
 
@@ -613,7 +613,7 @@ def test_a_copy_of_the_module_has_no_layout_of_its_own(tmp_path):
     )
     assert done.returncode == 2
     assert done.stdout == ""
-    assert done.stderr == f"merge_guard_refused: {_required_message()}\n"
+    assert done.stderr == f"exactmerge_refused: {_required_message()}\n"
 
 
 #: A fresh interpreter's program for a copy of the module in the directory ``sys.argv[1]``:
@@ -706,7 +706,7 @@ def test_a_broken_reference_file_is_the_stable_refusal_not_a_traceback(
     )
     assert done.returncode == 2
     assert done.stdout == ""
-    refusal = "merge_guard_refused: " + _refusal_pattern(pattern, reference) + "\n"
+    refusal = "exactmerge_refused: " + _refusal_pattern(pattern, reference) + "\n"
     assert re.fullmatch(refusal, done.stderr), done.stderr
     assert "Traceback" not in done.stderr
 
@@ -729,7 +729,7 @@ def test_a_broken_file_beside_the_module_is_never_read(tmp_path, label, how, pat
         capture_output=True, text=True, check=False,
     )
     if argv == ():
-        expected = (2, "", f"merge_guard_refused: {_required_message()}\n")
+        expected = (2, "", f"exactmerge_refused: {_required_message()}\n")
     elif argv == ("--bogus",):
         expected = (2, "", "usage: assurance.py --rules FILE < changed-paths\n")
     else:
@@ -778,7 +778,7 @@ def test_the_file_beside_the_module_is_not_the_policy_until_it_is_passed(tmp_pat
     refused = run()
     assert refused.returncode == 2
     assert refused.stdout == ""
-    assert refused.stderr == f"merge_guard_refused: {_required_message()}\n"
+    assert refused.stderr == f"exactmerge_refused: {_required_message()}\n"
     passed = run("--rules", str(beside))
     assert passed.returncode == 0, passed.stderr
     assert passed.stdout == "AUTH\tsrc/auth/login.py\n"
@@ -943,21 +943,21 @@ def test_the_entry_point_refuses_an_unusable_file_and_prints_no_rows(capsys, tmp
     status, rows, errors = _main(capsys, ["repos.yaml\n"], ["--rules", str(bad)])
     assert status == 2
     assert rows == []
-    assert errors == ["merge_guard_refused: rules_class_invalid: rule[0].class"]
+    assert errors == ["exactmerge_refused: rules_class_invalid: rule[0].class"]
 
 
 def test_the_entry_point_refuses_a_missing_file(capsys, tmp_path):
     missing = tmp_path / "absent.toml"
     status, rows, errors = _main(capsys, ["repos.yaml\n"], ["--rules", str(missing)])
     assert (status, rows) == (2, [])
-    assert len(errors) == 1 and errors[0].startswith("merge_guard_refused: rules_unreadable: ")
+    assert len(errors) == 1 and errors[0].startswith("exactmerge_refused: rules_unreadable: ")
 
 
 def test_the_entry_point_refuses_a_path_with_a_nul(capsys):
     path = "rules\0.toml"
     status, rows, errors = _main(capsys, ["a.txt\n"], ["--rules", path])
     assert (status, rows) == (2, [])
-    assert errors == [f"merge_guard_refused: rules_unreadable: {path!a}: ValueError"]
+    assert errors == [f"exactmerge_refused: rules_unreadable: {path!a}: ValueError"]
 
 
 def test_empty_input_checks_a_file_without_classifying_anything(capsys, tmp_path):
@@ -967,7 +967,7 @@ def test_empty_input_checks_a_file_without_classifying_anything(capsys, tmp_path
     bad.write_text("[doc_only]\n[model_definition]\n", encoding="utf-8")
     status, rows, errors = _main(capsys, [], ["--rules", str(bad)])
     assert (status, rows) == (2, [])
-    assert errors == ["merge_guard_refused: rules_missing_section: rule"]
+    assert errors == ["exactmerge_refused: rules_missing_section: rule"]
 
 
 @pytest.mark.parametrize(
@@ -1046,7 +1046,7 @@ def test_the_script_never_falls_back_when_the_supplied_file_is_unusable(tmp_path
     done = _run_script(tmp_path, "repos.yaml\n", "--rules", str(tmp_path / "absent.toml"))
     assert done.returncode == 2
     assert done.stdout == ""
-    assert done.stderr.startswith("merge_guard_refused: rules_unreadable: ")
+    assert done.stderr.startswith("exactmerge_refused: rules_unreadable: ")
 
 
 @pytest.mark.parametrize(
@@ -1060,7 +1060,7 @@ def test_the_script_refuses_an_id_that_would_inject_a_row(tmp_path, label, spell
     done = _run_script(tmp_path, "a.txt\n", "--rules", str(rules))
     assert done.returncode == 2
     assert done.stdout == ""
-    assert done.stderr == "merge_guard_refused: rules_rule_id_invalid: rule[0].id\n"
+    assert done.stderr == "exactmerge_refused: rules_rule_id_invalid: rule[0].id\n"
 
 
 @pytest.mark.parametrize(
@@ -1077,18 +1077,18 @@ def test_the_script_refuses_an_unknown_key_with_a_control_character_as_one_line(
     assert done.returncode == 2
     assert done.stdout == ""
     assert len(done.stderr.splitlines()) == 1, done.stderr
-    assert done.stderr == f"merge_guard_refused: rules_unknown_field: {key!a}\n"
+    assert done.stderr == f"exactmerge_refused: rules_unknown_field: {key!a}\n"
 
 
 def test_a_key_cannot_forge_a_refusal_line(tmp_path):
     # Three layers of escaping: this source, the TOML key, and the line that is printed.
-    forged = r"x\nmerge_guard_refused: rules_class_invalid: rule[0].class"
+    forged = r"x\nexactmerge_refused: rules_class_invalid: rule[0].class"
     done = _run_script(tmp_path, "a.txt\n", "--rules", str(_key_file(tmp_path, forged)))
     assert done.returncode == 2
     assert done.stdout == ""
     assert done.stderr == (
-        "merge_guard_refused: rules_unknown_field: "
-        + r"'x\nmerge_guard_refused: rules_class_invalid: rule[0].class'"
+        "exactmerge_refused: rules_unknown_field: "
+        + r"'x\nexactmerge_refused: rules_class_invalid: rule[0].class'"
         + "\n"
     )
 
@@ -1103,7 +1103,7 @@ def _parser_message(source: str) -> str:
 
 
 #: Text that reads as a second refusal, for a path to carry after a line break.
-FORGED_REFUSAL = "merge_guard_refused: rules_class_invalid: rule[0].class"
+FORGED_REFUSAL = "exactmerge_refused: rules_class_invalid: rule[0].class"
 
 #: Rule files the command line can name whose refusal echoes the path, as (label, the
 #: file's text or ``None`` for no file, the reason, what the refusal says after the path).
@@ -1135,7 +1135,7 @@ def test_a_path_cannot_forge_a_refusal_line(
     assert done.returncode == 2
     assert done.stdout == ""
     assert len(done.stderr.splitlines()) == 1, done.stderr
-    assert done.stderr == f"merge_guard_refused: {reason}: {str(path)!a}: {tail}\n"
+    assert done.stderr == f"exactmerge_refused: {reason}: {str(path)!a}: {tail}\n"
 
 
 # A call without a rule set.
@@ -1212,14 +1212,14 @@ def test_every_public_function_that_takes_rules_is_refused_above():
 def test_the_entry_point_without_rules_refuses_and_prints_no_rows(capsys):
     status, rows, errors = _main(capsys, ["repos.yaml\n", "src/auth/login.py\n"], [])
     assert (status, rows) == (2, [])
-    assert errors == [f"merge_guard_refused: {_required_message()}"]
+    assert errors == [f"exactmerge_refused: {_required_message()}"]
 
 
 def test_the_script_without_rules_refuses_and_prints_no_rows(tmp_path):
     done = _run_script(tmp_path, "repos.yaml\nREADME.md\n")
     assert done.returncode == 2
     assert done.stdout == ""
-    assert done.stderr == f"merge_guard_refused: {_required_message()}\n"
+    assert done.stderr == f"exactmerge_refused: {_required_message()}\n"
     assert "Traceback" not in done.stderr
 
 
@@ -1263,7 +1263,7 @@ def test_the_script_refuses_a_quoted_path_and_prints_no_rows(tmp_path, quoted):
                        str(assurance.REFERENCE_RULES_PATH))
     assert done.returncode == 2
     assert done.stdout == ""
-    assert done.stderr == f"merge_guard_refused: path_quoted: {quoted}\n"
+    assert done.stderr == f"exactmerge_refused: path_quoted: {quoted}\n"
 
 
 # The documentation.
@@ -1312,4 +1312,4 @@ def test_a_closed_input_keeps_the_refusal_for_missing_rules():
     done = subprocess.run(["sh", "-c", 'exec "$0" -I "$1" <&-', sys.executable, str(SCRIPT)],
                           capture_output=True, text=True, timeout=30, check=False)
     assert done.returncode == 2
-    assert done.stderr.startswith("merge_guard_refused: rules_required")
+    assert done.stderr.startswith("exactmerge_refused: rules_required")

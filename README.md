@@ -1,6 +1,6 @@
-# merge-guard
+# ExactMerge
 
-merge-guard is a gate that runs before a merge on GitHub. By default, it merges a pull
+ExactMerge is a gate that runs before a merge on GitHub. By default, it merges a pull
 request only when the approval and green CI are for its head, the latest commit of the
 pull request. On GitHub, opt-in `[review] allow_clean_refresh` (off by default, requires
 `require_reviewed_head = true` and `carry_unchanged_diff = false`, enabled on this
@@ -23,7 +23,7 @@ approves. Then the agent pushes one more commit, and CI is green again. The appr
 still on the page, but it is for the older commit. At the root of the repository:
 
 ```console
-$ python3 ../merge-guard/scripts/merge_guard.py explain --pr 42 --text
+$ python3 ../exactmerge/scripts/exactmerge.py explain --pr 42 --text
 Pull request 42 at 9b2e4d7a10c5: the gate would not merge it.
 
 1. current_head_approval_required
@@ -41,13 +41,13 @@ Pull request 42 at 9b2e4d7a10c5: the gate would not merge it.
 
 When the reviewer approves `9b2e4d7a10c5`, the gate can turn the `review` status green and
 merge (unless opt-in `allow_clean_refresh` already accepted an earlier git-proven
-base-branch merge). The `docs/` paths in the output are files of merge-guard.
+base-branch merge). The `docs/` paths in the output are files of ExactMerge.
 
 ## Try it in two minutes
 
 ```sh
-git clone https://github.com/mikomiel/merge-guard
-cd merge-guard
+git clone https://github.com/mikomiel/exactmerge
+cd exactmerge
 python3 scripts/demo.py
 ```
 
@@ -64,7 +64,7 @@ reviews and checks pass. A merge queue (public repositories of an organization, 
 ones on Enterprise Cloud) handles busy branches. Dismissal of stale approvals already
 covers the example above. If that is all you need, use GitHub alone.
 
-merge-guard works on top of branch protection and adds:
+ExactMerge works on top of branch protection and adds:
 
 - an allowlist of paths that may merge without a person. A code owner rule adds a reviewer
   for a path, but does not keep auto-merge away from it;
@@ -79,7 +79,7 @@ merge-guard works on top of branch protection and adds:
 
 Do not use it if:
 
-- you have no reviewer: merge-guard does not review, and the author never counts;
+- you have no reviewer: ExactMerge does not review, and the author never counts;
 - your repository is private and on no paid GitHub plan, so it has no branch protection;
 - you need to merge many pull requests quickly;
 - you want it to merge on another forge. The command line reads Forgejo but does not write
@@ -105,7 +105,7 @@ on a push to your base branch,
 
 ## Status and limits
 
-merge-guard is a 0.x project with one maintainer, who uses it on their own repositories.
+ExactMerge is a 0.x project with one maintainer, who uses it on their own repositories.
 A new release can change the policy file, the command line or the output. A published
 refusal code keeps its meaning. Read [docs/pin-bump.md](docs/pin-bump.md) before you move
 to a new release.

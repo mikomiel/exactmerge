@@ -1,13 +1,13 @@
 # Why we won't do it
 
-This file records what merge-guard deliberately does not do.
+This file records what ExactMerge deliberately does not do.
 An agent proposes an entry and the maintainer decides.
 An entry is never rewritten: a new entry supersedes it.
 
 ## WONT-001: No hosted or multi-tenant service
 
 - **Status:** active, 2026-11-14
-- **Decision:** merge-guard offers no hosted, multi-tenant service and no installable
+- **Decision:** ExactMerge offers no hosted, multi-tenant service and no installable
   public App. One installation serves one owner's repositories.
 - **Why:** The maintainer does not want the right to merge in other people's
   repositories.
@@ -39,5 +39,5 @@ An entry is never rewritten: a new entry supersedes it.
 - **Why:** Automation must not approve changes that weaken its own control.
 - **Rejected:** not recorded
 - **Evidence:** [maintaining](../maintaining.md),
-  [policy](../../.github/merge-guard.toml), [AGENTS.md](../../AGENTS.md)
+  [policy](../../.github/exactmerge.toml), [AGENTS.md](../../AGENTS.md)
 - **Revisit when:** not recorded

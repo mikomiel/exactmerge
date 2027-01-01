@@ -300,7 +300,7 @@ def load_rules(path: str | os.PathLike[str]) -> Rules:
 def _refuse(reason: RulesUnusable | PathQuoted) -> int:
     """Print the stable refusal line for a rule set or a path; return 2."""
 
-    print(f"merge_guard_refused: {reason}", file=sys.stderr)
+    print(f"exactmerge_refused: {reason}", file=sys.stderr)
     return 2
 
 

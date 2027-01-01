@@ -13,9 +13,9 @@ from test_merge_report import Merging, merged_pull, not_merged
 from test_reviewed_head_engine import Edits, record, strict
 from test_runner import HEAD, MERGE, OTHER, TITLE, policy, pull
 
-from merge_guard import cli, forgejo
-from merge_guard import engine as runner
-from merge_guard import policy as mg
+from exactmerge import cli, forgejo
+from exactmerge import engine as runner
+from exactmerge import policy as mg
 
 UNSET = object()
 

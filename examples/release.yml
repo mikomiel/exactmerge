@@ -2,7 +2,7 @@
 # `python` and `pypi` for a package, `go` for Go programs, `image` for a service.
 # `verify` and `finalize` stay. When you remove a job, remove it from every `needs`
 # too, and remove `pypi-project` together with `pypi`. With `image` alone, set
-# `files: "false"`. Replace the placeholder values: the 40-hex SHA of a merge-guard
+# `files: "false"`. Replace the placeholder values: the 40-hex SHA of an ExactMerge
 # release, `owner` and `my-tool`.
 # docs/release-actions.md has the setup and the recovery.
 name: release
@@ -29,7 +29,7 @@ jobs:
       version: ${{ steps.verify.outputs.version }}
     steps:
       - id: verify
-        uses: mikomiel/merge-guard/actions/release-verify@0000000000000000000000000000000000000000
+        uses: mikomiel/exactmerge/actions/release-verify@0000000000000000000000000000000000000000
 
   python:
     needs: verify
@@ -38,7 +38,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: mikomiel/merge-guard/actions/release-python@0000000000000000000000000000000000000000
+      - uses: mikomiel/exactmerge/actions/release-python@0000000000000000000000000000000000000000
         with:
           command: my-tool --help
 
@@ -59,8 +59,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - uses: mikomiel/merge-guard/actions/go-check@0000000000000000000000000000000000000000
-      - uses: mikomiel/merge-guard/actions/release-go@0000000000000000000000000000000000000000
+      - uses: mikomiel/exactmerge/actions/go-check@0000000000000000000000000000000000000000
+      - uses: mikomiel/exactmerge/actions/release-go@0000000000000000000000000000000000000000
         with:
           version: ${{ needs.verify.outputs.version }}
           packages: ./cmd/my-tool
@@ -84,7 +84,7 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: mikomiel/merge-guard/actions/release-image@0000000000000000000000000000000000000000
+      - uses: mikomiel/exactmerge/actions/release-image@0000000000000000000000000000000000000000
         with:
           image: ghcr.io/owner/my-tool
 
@@ -117,6 +117,6 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: mikomiel/merge-guard/actions/release-finalize@0000000000000000000000000000000000000000
+      - uses: mikomiel/exactmerge/actions/release-finalize@0000000000000000000000000000000000000000
         with:
           pypi-project: my-tool

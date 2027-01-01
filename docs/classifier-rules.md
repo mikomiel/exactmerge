@@ -9,7 +9,7 @@ TOML rule file that the classifier validates before it uses it, so a repository
 changes its policy by supplying a file, not by editing code.
 
 A rule set is required. The classifier has none of its own, so a call that
-supplies none is refused: the script prints `merge_guard_refused: rules_required:
+supplies none is refused: the script prints `exactmerge_refused: rules_required:
 ...` and exits 2, and the functions raise `RulesRequired`. See
 [Supplying a rule file](#supplying-a-rule-file).
 
@@ -62,7 +62,7 @@ git -c core.quotePath=false diff --no-renames --name-only BASE...HEAD
 `C1` area still matches. With `core.quotePath` at its default, Git prints a path
 that holds a character outside ASCII in quoted form, such as
 `"caf\303\251.py"`. No rule would match that text, so the classifier refuses a
-path that starts with `"`: the script prints `merge_guard_refused: path_quoted:
+path that starts with `"`: the script prints `exactmerge_refused: path_quoted:
 ...`, prints no rows for any path and exits 2, and the functions raise
 `PathQuoted`, a subclass of `ValueError`.
 
@@ -91,7 +91,7 @@ skipped. The script reads paths and writes rows as UTF-8 in every locale. A byte
 that is not UTF-8 stays as it is: such a path is classified like any other, and
 its row holds the same bytes.
 
-A file that cannot be used prints `merge_guard_refused: <reason>` on stderr,
+A file that cannot be used prints `exactmerge_refused: <reason>` on stderr,
 prints no rows and exits 2, like the other refusals of this project
 ([docs/cli.md](cli.md)). Empty output therefore means "no path matched" only
 when the exit status is 0. To check a file without classifying anything, run it
@@ -103,7 +103,7 @@ this now, where it used to get rows classified against a built-in layout:
 
 ```
 $ printf 'Dockerfile\n' | python3 -I scripts/assurance.py
-merge_guard_refused: rules_required: a rule set is required; pass --rules FILE, or rules=load_rules(path) in process; the example layout is REFERENCE_RULES_PATH
+exactmerge_refused: rules_required: a rule set is required; pass --rules FILE, or rules=load_rules(path) in process; the example layout is REFERENCE_RULES_PATH
 $ echo $?
 2
 ```
@@ -363,7 +363,7 @@ A file that cannot be used prints no rows:
 
 ```
 $ printf 'Dockerfile\n' | python3 -I scripts/assurance.py --rules missing.toml
-merge_guard_refused: rules_unreadable: missing.toml: FileNotFoundError
+exactmerge_refused: rules_unreadable: missing.toml: FileNotFoundError
 $ echo $?
 2
 ```

@@ -1,6 +1,6 @@
 # Reason codes
 
-Every code with which merge-guard says no, its cause and your next action. Search
+Every code with which ExactMerge says no, its cause and your next action. Search
 this page for the code. A test fails when the source has a code that no row names.
 [The output](cli.md#output) describes the JSON of a run and its fields, for
 example `merge_error` and `merge_unproven`.
@@ -12,11 +12,11 @@ The `AUTOMERGE_` codes of the queue state are in [queue-state.md](queue-state.md
 | --- | --- |
 | Status | The description of the `review` status, and `result.heads` of a `status` or `review` run |
 | Decision | `reason` of a pull request in the output of a `merge`, `batch` or `advance` run, and each blocker of `explain`, which gives in `state` the word after `pull_not_ready: ` or after the code of a check. A review verdict other than success is also the reason there |
-| Refusal | `merge_guard_refused: <code>` on stderr, and `error` in the JSON output. Exit 1 is a failed operation, exit 2 is an unusable input |
+| Refusal | `exactmerge_refused: <code>` on stderr, and `error` in the JSON output. Exit 1 is a failed operation, exit 2 is an unusable input |
 
-A refusal of a failed request has a second line, `merge_guard_detail:`, with the
+A refusal of a failed request has a second line, `exactmerge_detail:`, with the
 [detail of the failure](cli.md#detail-of-a-failed-request). The last line,
-`merge_guard_next:`, is the next action from this page.
+`exactmerge_next:`, is the next action from this page.
 
 Text after `: ` is a detail, for example the name of a check. In the tables,
 `github_` and `forgejo_` name the forge of the run.
@@ -146,7 +146,7 @@ cannot be read or is not TOML gives the error text in place of the codes
 
 | Code | Cause | Next action |
 | --- | --- | --- |
-| `write_refused_outside_trusted_workflow` | `--apply` ran outside the trusted context. It has no `merge_guard_refused:` prefix | Run without `--apply`, or from the workflow that the policy names, on the protected base branch. See [writes](cli.md#writes-are-trusted-context-only) |
+| `write_refused_outside_trusted_workflow` | `--apply` ran outside the trusted context. It has no `exactmerge_refused:` prefix | Run without `--apply`, or from the workflow that the policy names, on the protected base branch. See [writes](cli.md#writes-are-trusted-context-only) |
 | `status_is_read_only` | `status` got `--apply` | Remove `--apply`. To write statuses, use `review --apply` |
 | `batch_is_read_only` | `batch` got `--apply` | Remove `--apply`. To merge, use `merge --apply` |
 | `explain_is_read_only` | `explain` got `--apply` | Remove `--apply`. To merge, use `merge --apply` |
@@ -154,9 +154,9 @@ cannot be read or is not TOML gives the error text in place of the codes
 | `doctor_forge_unsupported` | `doctor` ran for a forge that is not GitHub | Use it with a GitHub policy only |
 | `forgejo_write_unsupported` | A write to Forgejo | Remove `--apply` |
 | `policy_file_unreadable` | The policy file cannot be opened: it does not exist, is no file, or its permissions do not allow it | Correct the path after `--policy`, or add the file |
-| `policy_not_toml` | The policy file is not valid TOML. The error text names the line | Correct that line. Compare the file with `examples/merge-guard.toml` |
+| `policy_not_toml` | The policy file is not valid TOML. The error text names the line | Correct that line. Compare the file with `examples/exactmerge.toml` |
 | `policy_not_utf8` | The policy file is not UTF-8 | Save it as UTF-8 |
-| `policy_not_a_table`, `policy_missing_field` | The file is not a table, or a required field is absent | Compare it with `examples/merge-guard.toml` |
+| `policy_not_a_table`, `policy_missing_field` | The file is not a table, or a required field is absent | Compare it with `examples/exactmerge.toml` |
 | `policy_unknown_field` | The release you pin does not know a field | Remove it, or pin a release that has it |
 | `policy_repository_invalid` | `name` is not `OWNER/REPO` | Correct `name` |
 | `policy_identity_invalid` | A branch, login, type, status context or workflow name is empty or not a string | Correct the field |
@@ -173,7 +173,7 @@ cannot be read or is not TOML gives the error text in place of the codes
 | `policy_human_approval_requires_reviewed_head` | `human_approval_below` is set without `require_reviewed_head = true` | Set `require_reviewed_head = true` (with `carry_unchanged_diff = false`) |
 | `policy_human_approval_forge_unsupported` | `human_approval_below` is set for Forgejo | Remove it from that policy |
 | `policy_advance_enabled_invalid`, `policy_advance_include_sensitive_invalid` | An `[advance]` switch is not `true` or `false` | Write a TOML boolean |
-| `policy_advance_workflow_invalid` | `advance.workflow` is not a bare `.yml`/`.yaml` file name without `..` | Use a file name like `merge-guard-advance.yml` |
+| `policy_advance_workflow_invalid` | `advance.workflow` is not a bare `.yml`/`.yaml` file name without `..` | Use a file name like `exactmerge-advance.yml` |
 | `policy_advance_requires_enabled` | `advance.include_sensitive` is on without `advance.enabled = true` | Set `enabled = true` in `[advance]` |
 | `policy_advance_forge_unsupported` | `advance.enabled` is on for Forgejo | Turn it off for that policy |
 | `policy_merge_method_invalid` | `merge_method` is not `"squash"` or `"merge"` | Correct the value, or remove the key |
@@ -195,7 +195,7 @@ cannot be read or is not TOML gives the error text in place of the codes
 
 | Code | Cause | Next action |
 | --- | --- | --- |
-| `setup_workflow_name_invalid` | `review_workflow` or `merge_workflow` is not a bare workflow file name directly in `.github/workflows/`. A valid name ends with `.yml` or `.yaml`, is not `.yml` or `.yaml` alone, and contains no `/`, `\`, whitespace, or control character | Set `review_workflow` and `merge_workflow` to the file name only, for example `merge-guard-review.yml`, without `.github/workflows/` |
+| `setup_workflow_name_invalid` | `review_workflow` or `merge_workflow` is not a bare workflow file name directly in `.github/workflows/`. A valid name ends with `.yml` or `.yaml`, is not `.yml` or `.yaml` alone, and contains no `/`, `\`, whitespace, or control character | Set `review_workflow` and `merge_workflow` to the file name only, for example `exactmerge-review.yml`, without `.github/workflows/` |
 | `setup_gate_context_required` | `gate_context` is listed inside `required_checks`. The gate publishes `gate_context` as a commit status, while `required_checks` matches CI check runs, so a pull request fails with `required_check_run_missing` unless a separate CI job uses that same name | Remove `gate_context` from `required_checks`. Keep it required in branch protection: `doctor` checks both `required_checks` and `gate_context` there |
 | `setup_ordinary_path_unmatchable` | These entries in `ordinary` have leading or trailing whitespace, contain `\` or a null byte, or have an empty, `.`, or `..` path segment before any trailing `/**`. Normalised forge paths never contain `\`, a null byte, or empty, `.`, or `..` segments, and leading or trailing whitespace is usually a policy mistake | Rewrite each entry in `names` as a repository-relative path without leading `./` or `/`, trailing `/`, `//`, `.`, `..`, `\`, null bytes, or surrounding whitespace |
 | `setup_advance_without_clean_refresh` | `[advance].enabled` is `true` while `[review].allow_clean_refresh` is `false`. Each base-branch update invalidates the prior head's approval until a new review arrives, so an updated pull request does not hold subsequent advance runs | Set `allow_clean_refresh = true` (with `require_reviewed_head = true` and `carry_unchanged_diff = false`), or turn off `[advance].enabled` |
@@ -227,7 +227,7 @@ cannot be read or is not TOML gives the error text in place of the codes
 
 ## Classifier
 
-`scripts/assurance.py` prints these as `merge_guard_refused:` and exits 2. The
+`scripts/assurance.py` prints these as `exactmerge_refused:` and exits 2. The
 [refusal reasons](classifier-rules.md#refusal-reasons) give each condition in full.
 
 | Code | Cause | Next action |
@@ -240,7 +240,7 @@ cannot be read or is not TOML gives the error text in place of the codes
 
 ## Batch plan
 
-The functions in `merge_guard/batch.py` give these codes. The read-only command
+The functions in `exactmerge/batch.py` give these codes. The read-only command
 [`batch`](cli.md#the-batch-preview) returns only those marked "Command": `plan` gives
 each pull request that is not in the batch one reason. "Function" means that only a
 caller of the functions sees the code: as a reason of `plan`, or as an error. The
@@ -264,7 +264,7 @@ command finds a shared head and a cut-off file list earlier and reports them as
 
 ## Merge executor operations
 
-The wrapper in `merge_guard/operations.py` gives the `operations_` codes as an error to its
+The wrapper in `exactmerge/operations.py` gives the `operations_` codes as an error to its
 caller. Only the [rehearsal](queue-rehearsal.md) uses the wrapper, with recorded answers, and
 it shows such an error as a failed read or write. See [the operations](executor-operations.md).
 The command of [the queue order](queue-order.md) gives `queue_listing_unusable`, and the

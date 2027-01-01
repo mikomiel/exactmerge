@@ -24,7 +24,7 @@ from urllib.parse import unquote
 # The workflow runs this file with `-I`, which leaves the checkout out of the import path.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from merge_guard.git_proof import TRANSPORT_GIT_VARIABLES
+from exactmerge.git_proof import TRANSPORT_GIT_VARIABLES
 
 CONTEXT = "fork scan"
 MAX_TARGETS = 5

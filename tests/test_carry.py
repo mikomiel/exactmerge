@@ -4,8 +4,8 @@ import pytest
 from forge_replay import CASES, load, replay
 from test_runner import BASE, COMMITTED_AT, HEAD, Fake, pull, review
 
-from merge_guard import engine as runner
-from merge_guard import policy as mg
+from exactmerge import engine as runner
+from exactmerge import policy as mg
 
 OLD = "c" * 40
 SETTINGS = [{"carry_unchanged_diff": True}, {"carry_unchanged_diff": False}, {}]

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from merge_guard import queue_land, queue_turn
+from exactmerge import queue_land, queue_turn
 
 
 @pytest.fixture(autouse=True)

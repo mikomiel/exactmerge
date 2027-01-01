@@ -1,6 +1,6 @@
 # The active pull request of the merge executor
 
-`merge_guard/queue_active.py` follows the active pull request of a repository. It is a library,
+`exactmerge/queue_active.py` follows the active pull request of a repository. It is a library,
 and the [rehearsal](queue-rehearsal.md) runs it after the [election](queue-election.md). No merge
 mode uses it yet, and the interface can still change. The step can [refresh](#the-refresh) the
 branch, [mark](#the-mark) or [merge](#the-merge) the pull request, and ask the gate to

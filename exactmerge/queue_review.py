@@ -102,7 +102,7 @@ def review_target(rules: EvidenceRules, row: Mapping[str, Any], facts: ListingFa
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python3 -m merge_guard.queue_review",
+    parser = argparse.ArgumentParser(prog="python3 -m exactmerge.queue_review",
                                      description="Show who can get a review before its turn. Writes nothing.")
     parser.add_argument("--state", required=True, type=Path, metavar="PATH")
     parser.add_argument("--repository", required=True, action="append", metavar="NAME")
@@ -137,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
         else:  # as in queue_state: the system refused the read, or the JSON is too deep
             code = "AUTOMERGE_STATE_FILE_UNSAFE" if isinstance(exc, OSError) else "AUTOMERGE_STATE_INVALID"
         print(json.dumps({"error": code}))
-        print(f"merge_guard_refused: {code}", file=sys.stderr)
+        print(f"exactmerge_refused: {code}", file=sys.stderr)
         return 2
     print(json.dumps({"from": args.source, "order": order, "withheld": withheld, "pr": args.pr,
                       "base": base, "reason": reason}, sort_keys=True))

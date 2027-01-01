@@ -8,7 +8,7 @@ import os
 
 import pytest
 
-from merge_guard import queue_state as qs
+from exactmerge import queue_state as qs
 
 A, B, C, DIGEST = "a" * 40, "b" * 40, "c" * 40, "d" * 64
 posix = pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
@@ -216,7 +216,7 @@ def test_an_unsafe_or_unreadable_file_is_refused(tmp_path, capsys, spoil, code):
     path = state_file(tmp_path, json.dumps(FULL))
     spoil(path)
     code = f"AUTOMERGE_STATE_{code}"
-    assert show(path, capsys) == (2, {"error": code}, f"merge_guard_refused: {code}\n")
+    assert show(path, capsys) == (2, {"error": code}, f"exactmerge_refused: {code}\n")
 
 
 @posix

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from merge_guard import cli, engine, reasons
+from exactmerge import cli, engine, reasons
 
 POLICY = """
 [repository]
@@ -34,12 +34,12 @@ def texts(code: str) -> dict[str, str | None]:
 
 def next_line(code: str) -> str:
     """The last line of a refusal with this code on stderr."""
-    return f"merge_guard_next: {texts(code)['next_action']}\n"
+    return f"exactmerge_next: {texts(code)['next_action']}\n"
 
 
 @pytest.fixture()
 def policy_file(tmp_path: Path) -> Path:
-    path = tmp_path / "merge-guard.toml"
+    path = tmp_path / "exactmerge.toml"
     path.write_text(POLICY, encoding="utf-8")
     return path
 
@@ -94,7 +94,7 @@ def test_apply_outside_a_trusted_context_is_refused(monkeypatch, policy_file, ca
     assert code == cli.EXIT_UNUSABLE
     out, err = capsys.readouterr()
     assert err == ("write_refused_outside_trusted_workflow\n"
-                   + "merge_guard_detail: check=repository_mismatch\n"
+                   + "exactmerge_detail: check=repository_mismatch\n"
                    + next_line("write_refused_outside_trusted_workflow"))
     assert json.loads(out) == {"mode": "review", "apply": True, "result": None,
                                "error": "write_refused_outside_trusted_workflow",
@@ -110,7 +110,7 @@ def test_an_operational_failure_exits_1(monkeypatch, policy_file, capsys):
     monkeypatch.setattr(cli, "run_review", broken)
     code = cli.main(["status", "--policy", str(policy_file)])
     assert code == cli.EXIT_OPERATIONAL
-    assert "merge_guard_refused: api_unavailable" in capsys.readouterr().err
+    assert "exactmerge_refused: api_unavailable" in capsys.readouterr().err
 
 
 def test_an_unknown_policy_field_is_refused(tmp_path, capsys):
@@ -137,10 +137,10 @@ def test_each_unusable_input_is_an_object_and_a_line(monkeypatch, tmp_path, caps
     error = error.format(path=path)
     lookup = {None: "policy_file_unreadable"}.get(content, error.partition(":")[0])
     about = {"policy": str(path)} if content in (None, b"\xff") else {}
-    detail = f"merge_guard_detail: policy={path}\n" if about else ""
+    detail = f"exactmerge_detail: policy={path}\n" if about else ""
     assert cli.main(["merge", "--policy", str(path), *flags]) == cli.EXIT_UNUSABLE
     out, err = capsys.readouterr()
-    assert err == f"merge_guard_refused: {error}\n{detail}{next_line(lookup)}"
+    assert err == f"exactmerge_refused: {error}\n{detail}{next_line(lookup)}"
     assert json.loads(out) == {"mode": "merge", "apply": bool(flags), "result": None, "error": error,
                                **texts(lookup), **about}
 
@@ -153,8 +153,8 @@ def test_a_toml_error_names_the_file_and_the_next_action(tmp_path, capsys):
     refusal = json.loads(out)
     assert refusal["error"].startswith("Expected ']'") and refusal["policy"] == str(path)
     assert "not valid TOML" in refusal["cause"] and "Correct that line" in refusal["next_action"]
-    assert err == (f"merge_guard_refused: {refusal['error']}\nmerge_guard_detail: policy={path}\n"
-                   f"merge_guard_next: {refusal['next_action']}\n")
+    assert err == (f"exactmerge_refused: {refusal['error']}\nexactmerge_detail: policy={path}\n"
+                   f"exactmerge_next: {refusal['next_action']}\n")
 
 
 def test_a_refusal_without_the_table_keeps_its_line_and_has_no_next_action(
@@ -162,7 +162,7 @@ def test_a_refusal_without_the_table_keeps_its_line_and_has_no_next_action(
     monkeypatch.setattr(reasons, "DOCUMENT", tmp_path / "missing.md")
     assert cli.main(["status", "--apply", "--policy", str(policy_file)]) == cli.EXIT_UNUSABLE
     out, err = capsys.readouterr()
-    assert err == "merge_guard_refused: status_is_read_only\n"
+    assert err == "exactmerge_refused: status_is_read_only\n"
     assert json.loads(out) == {"mode": "status", "apply": True, "result": None,
                                "error": "status_is_read_only", "cause": None, "next_action": None}
 
@@ -173,7 +173,7 @@ def test_apply_outside_trusted_context_reports_check_detail(monkeypatch, policy_
     out, err = capsys.readouterr()
     assert code == cli.EXIT_UNUSABLE
     assert err.startswith("write_refused_outside_trusted_workflow\n")
-    assert "merge_guard_detail: check=not_github_actions\n" in err
+    assert "exactmerge_detail: check=not_github_actions\n" in err
     payload = json.loads(out)
     assert payload["error"] == "write_refused_outside_trusted_workflow"
     assert payload["check"] == "not_github_actions"
@@ -185,7 +185,7 @@ def test_wrong_arguments_print_the_usage_and_no_object(capsys, argv):
         cli.main(argv)
     out, err = capsys.readouterr()
     assert (raised.value.code, out) == (cli.EXIT_UNUSABLE, "")
-    assert err.startswith("usage: merge-guard ")
+    assert err.startswith("usage: exactmerge ")
 
 
 def test_json_flag_changes_nothing(monkeypatch, policy_file, capsys):
@@ -201,16 +201,16 @@ def test_version_exits_zero(capsys):
     with pytest.raises(SystemExit) as raised:
         cli.main(["--version"])
     assert raised.value.code == 0
-    assert capsys.readouterr().out.startswith("merge-guard ")
+    assert capsys.readouterr().out.startswith("exactmerge ")
 
 
 def test_the_action_entry_point_still_runs():
     root = Path(__file__).resolve().parents[1]
     done = subprocess.run(
-        [sys.executable, str(root / "scripts" / "merge_guard.py"), "--version"],
+        [sys.executable, str(root / "scripts" / "exactmerge.py"), "--version"],
         capture_output=True, text=True, cwd=root, check=False)
     assert done.returncode == 0, done.stderr
-    assert done.stdout.startswith("merge-guard ")
+    assert done.stdout.startswith("exactmerge ")
 
 
 def test_an_unreadable_policy_encoding_is_refused(tmp_path, capsys):
@@ -233,7 +233,7 @@ def test_entrypoint_exits_2_with_clear_message_before_python_3_13():
     import subprocess
     import sys
 
-    script = Path(__file__).resolve().parents[1] / "scripts" / "merge_guard.py"
+    script = Path(__file__).resolve().parents[1] / "scripts" / "exactmerge.py"
     code = (
         "import runpy, sys; "
         "sys.version_info = (3, 12, 0, 'final', 0); "

@@ -8,14 +8,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from merge_guard import queue_coalesce
-from merge_guard.operations import _OPERATIONS, CheckedOperations, OperationRefused
-from merge_guard.queue_batch import batch_row
-from merge_guard.queue_order import QueueRules, listing_facts
-from merge_guard.queue_prepare import prepare_row
-from merge_guard.queue_select import elect_row
-from merge_guard.queue_state import QueueStateError, validate
-from merge_guard.queue_turn import STOP_CODES, RepositoryTurn, TurnRules
+from exactmerge import queue_coalesce
+from exactmerge.operations import _OPERATIONS, CheckedOperations, OperationRefused
+from exactmerge.queue_batch import batch_row
+from exactmerge.queue_order import QueueRules, listing_facts
+from exactmerge.queue_prepare import prepare_row
+from exactmerge.queue_select import elect_row
+from exactmerge.queue_state import QueueStateError, validate
+from exactmerge.queue_turn import STOP_CODES, RepositoryTurn, TurnRules
 
 HEAD, BASE, OLD = "a" * 40, "b" * 40, "c" * 40
 READY = {"ok": True, "pr_state": "open", "head_sha": HEAD, "base_sha": BASE, "queue_hold": False, "renovate_hold": None,

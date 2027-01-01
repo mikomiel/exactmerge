@@ -10,16 +10,16 @@ from types import SimpleNamespace
 
 import pytest
 
-from merge_guard import queue_batch, queue_coalesce
-from merge_guard.operations import _OPERATIONS, CheckedOperations, OperationRefused
-from merge_guard.policy import Unusable
-from merge_guard.queue_active import active_row
-from merge_guard.queue_batch import _RETRYABLE, batch_row
-from merge_guard.queue_order import QueueRules, listing_facts
-from merge_guard.queue_prepare import prepare_row
-from merge_guard.queue_select import elect_row
-from merge_guard.queue_state import QueueStateError, stall_since, validate
-from merge_guard.queue_turn import RepositoryTurn, TurnRules
+from exactmerge import queue_batch, queue_coalesce
+from exactmerge.operations import _OPERATIONS, CheckedOperations, OperationRefused
+from exactmerge.policy import Unusable
+from exactmerge.queue_active import active_row
+from exactmerge.queue_batch import _RETRYABLE, batch_row
+from exactmerge.queue_order import QueueRules, listing_facts
+from exactmerge.queue_prepare import prepare_row
+from exactmerge.queue_select import elect_row
+from exactmerge.queue_state import QueueStateError, stall_since, validate
+from exactmerge.queue_turn import RepositoryTurn, TurnRules
 
 BASE, HEAD, OTHER, BRANCH = "a" * 40, "b" * 40, "c" * 40, "mq/main/staging-1"
 BATCH = {"pr": 9, "branch": BRANCH, "base": BASE, "head": HEAD, "tree": OTHER, "run": [7, 1], "wait_since": 1, "rerun_used": False,

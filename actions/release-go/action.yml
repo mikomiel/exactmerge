@@ -40,5 +40,5 @@ runs:
         GO_TARGETS: ${{ inputs.targets }}
         GO_OUTPUT: ${{ inputs.output }}
         GO_VERSION_VARIABLE: ${{ inputs.version-variable }}
-        MERGE_GUARD_PYTHON: ${{ steps.python.outputs.python-path }}
-      run: '"$MERGE_GUARD_PYTHON" -I "$GITHUB_ACTION_PATH/release_go.py"'
+        EXACTMERGE_PYTHON: ${{ steps.python.outputs.python-path }}
+      run: '"$EXACTMERGE_PYTHON" -I "$GITHUB_ACTION_PATH/release_go.py"'

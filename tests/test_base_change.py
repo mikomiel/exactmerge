@@ -8,8 +8,8 @@ from test_isolation import SUCCESS, THIRD, UNAVAILABLE, Several, verdicts
 from test_reviewed_head_engine import Edits, record, strict
 from test_runner import BASE, COMMITTED_AT, HEAD, OTHER, Fake, policy, pull, review
 
-from merge_guard import engine as runner
-from merge_guard import policy as mg
+from exactmerge import engine as runner
+from exactmerge import policy as mg
 
 OLD = "c" * 40
 #: Around the submission of ``review()``, 07:30:30Z. The third one is 07:30:29Z.

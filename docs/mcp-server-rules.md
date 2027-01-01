@@ -1,10 +1,10 @@
 # Rules for our MCP servers
 
 This page records four rules for the MCP servers of our products. The maintainer approved
-them, and merge-guard holds their one text for all products. Each product keeps its own
+them, and ExactMerge holds their one text for all products. Each product keeps its own
 field names.
 
-The page adds no check to merge-guard and changes no behaviour. A reviewer applies the
+The page adds no check to ExactMerge and changes no behaviour. A reviewer applies the
 rules when a change touches an MCP server.
 
 ## Failed writes

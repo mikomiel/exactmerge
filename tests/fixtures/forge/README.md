@@ -63,7 +63,7 @@ built with `run.apply`:
 - `result` is the value that the call returns, serialised as the command line
   serialises the `result` of its JSON output.
 - `refusal` is the code of the refusal that the call raises. The command line
-  prints that code after `merge_guard_refused:`.
+  prints that code after `exactmerge_refused:`.
 
 A replay enters the engine below the command line's own input checks. A case
 therefore does not pass through the trusted-context check (`docs/cli.md`,

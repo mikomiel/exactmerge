@@ -65,7 +65,7 @@ def _refusal_line() -> str:
     """What the command line prints when no rule set is passed: the reason the function raises."""
     with pytest.raises(assurance.RulesRequired) as caught:
         assurance.classify_change(frozenset(), [])
-    return f"merge_guard_refused: {caught.value}\n"
+    return f"exactmerge_refused: {caught.value}\n"
 
 
 def _rows(paths, reference) -> str:

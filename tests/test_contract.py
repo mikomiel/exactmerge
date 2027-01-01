@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from merge_guard import cli, policy
+from exactmerge import cli, policy
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -17,22 +17,22 @@ def test_action_inputs_are_pinned():
     action = yaml.safe_load((ROOT / "action.yml").read_text(encoding="utf-8"))
     assert set(action["inputs"]) == {"mode", "policy", "token"}
     assert action["inputs"]["mode"]["required"] is True
-    assert action["inputs"]["policy"]["default"] == ".github/merge-guard.toml"
+    assert action["inputs"]["policy"]["default"] == ".github/exactmerge.toml"
     # Outputs derived from the envelope: consumers may gate follow-ups on them.
     assert set(action["outputs"]) == {"merged", "update_requested"}
     assert action["outputs"]["merged"]["value"] == "${{ steps.envelope.outputs.merged }}"
     assert action["outputs"]["update_requested"]["value"] == "${{ steps.envelope.outputs.update_requested }}"
     step = next(
-        item for item in action["runs"]["steps"] if "scripts/merge_guard.py" in item.get("run", "")
+        item for item in action["runs"]["steps"] if "scripts/exactmerge.py" in item.get("run", "")
     )
     run = step["run"]
-    assert "$GITHUB_ACTION_PATH/scripts/merge_guard.py" in run
+    assert "$GITHUB_ACTION_PATH/scripts/exactmerge.py" in run
     assert "--apply" in run
     # Inputs travel through the environment: an expression spliced into the shell source is code injection.
-    assert step["env"]["MERGE_GUARD_MODE"] == "${{ inputs.mode }}"
-    assert step["env"]["MERGE_GUARD_POLICY"] == "${{ inputs.policy }}"
-    assert '"$MERGE_GUARD_MODE"' in run
-    assert '--policy "$MERGE_GUARD_POLICY"' in run
+    assert step["env"]["EXACTMERGE_MODE"] == "${{ inputs.mode }}"
+    assert step["env"]["EXACTMERGE_POLICY"] == "${{ inputs.policy }}"
+    assert '"$EXACTMERGE_MODE"' in run
+    assert '--policy "$EXACTMERGE_POLICY"' in run
     assert "${{" not in run
 
 
@@ -57,7 +57,7 @@ def test_the_policy_schema_is_frozen():
 
 def test_the_example_uses_exactly_the_frozen_schema():
     example = tomllib.loads(
-        (ROOT / "examples" / "merge-guard.toml").read_text(encoding="utf-8"))
+        (ROOT / "examples" / "exactmerge.toml").read_text(encoding="utf-8"))
     # The optional sender changes the trigger, so the queue example omits it.
     assert "request_sender_id" not in example["review"]
     example["review"]["request_sender_id"] = 1
@@ -69,7 +69,7 @@ def test_the_example_uses_exactly_the_frozen_schema():
 
 def test_this_repository_policy_uses_only_known_fields():
     data = tomllib.loads(
-        (ROOT / ".github" / "merge-guard.toml").read_text(encoding="utf-8"))
+        (ROOT / ".github" / "exactmerge.toml").read_text(encoding="utf-8"))
     assert policy.unknown_fields(data) == []
 
 
@@ -124,7 +124,7 @@ REVIEWED_HEAD_CODES = {
 def test_every_reviewed_head_code_is_emitted_by_the_source():
     """The pinned list is real: a code that no module can emit would pass vacuously below."""
     source = "".join(path.read_text(encoding="utf-8")
-                     for path in (ROOT / "merge_guard").glob("*.py"))
+                     for path in (ROOT / "exactmerge").glob("*.py"))
     for code in REVIEWED_HEAD_CODES:
         assert f'"{code}"' in source, code
 
@@ -156,7 +156,7 @@ CLEAN_REFRESH_CODES = {
 
 def test_every_clean_refresh_code_is_emitted_by_the_source():
     source = "".join(path.read_text(encoding="utf-8")
-                     for path in (ROOT / "merge_guard").glob("*.py"))
+                     for path in (ROOT / "exactmerge").glob("*.py"))
     for code in CLEAN_REFRESH_CODES:
         assert f'"{code}"' in source, code
 
@@ -205,7 +205,7 @@ ADVANCE_POLICY_CODES = {
 
 def test_every_advance_policy_code_is_emitted_by_the_source():
     source = "".join(path.read_text(encoding="utf-8")
-                     for path in (ROOT / "merge_guard").glob("*.py"))
+                     for path in (ROOT / "exactmerge").glob("*.py"))
     for code in ADVANCE_POLICY_CODES:
         assert f'"{code}"' in source, code
 
@@ -236,7 +236,7 @@ ADVANCE_DECISION_CODES = (
 
 def test_advance_decision_codes_match_source_and_documents():
     source = "".join(path.read_text(encoding="utf-8")
-                     for path in (ROOT / "merge_guard").glob("*.py"))
+                     for path in (ROOT / "exactmerge").glob("*.py"))
     cli_text = (ROOT / "docs" / "cli.md").read_text(encoding="utf-8")
     reasons_text = (ROOT / "docs" / "reasons.md").read_text(encoding="utf-8")
     for code in ADVANCE_DECISION_CODES:
@@ -254,7 +254,7 @@ def test_advance_policy_validation():
     }
     defaulted = policy.load_policy(base)
     assert (defaulted.advance_enabled, defaulted.advance_workflow,
-            defaulted.advance_include_sensitive) == (False, "merge-guard-advance.yml", False)
+            defaulted.advance_include_sensitive) == (False, "exactmerge-advance.yml", False)
     configured = policy.load_policy({**base, "advance": {
         "enabled": True, "workflow": "custom-advance.yaml", "include_sensitive": True}})
     assert (configured.advance_enabled, configured.advance_workflow,
@@ -294,18 +294,18 @@ def test_the_action_captures_the_envelope_and_reports_it_through_github_output()
     steps = {step.get("id"): step for step in action["runs"]["steps"] if step.get("id")}
     assert set(steps) == {"guard", "envelope"}
     guard, report = steps["guard"], steps["envelope"]
-    envelope = "${{ runner.temp }}/merge-guard-envelope.json"
-    assert guard["env"]["MERGE_GUARD_ENVELOPE"] == envelope
+    envelope = "${{ runner.temp }}/exactmerge-envelope.json"
+    assert guard["env"]["EXACTMERGE_ENVELOPE"] == envelope
     assert report["if"] == "always() && steps.guard.outcome != 'skipped'"
-    assert report["env"]["MERGE_GUARD_ENVELOPE"] == envelope
+    assert report["env"]["EXACTMERGE_ENVELOPE"] == envelope
     assert "set -o pipefail" in guard["run"]
-    assert '| tee "$MERGE_GUARD_ENVELOPE"' in guard["run"]
-    assert '"$MERGE_GUARD_ENVELOPE"' in report["run"]
+    assert '| tee "$EXACTMERGE_ENVELOPE"' in guard["run"]
+    assert '"$EXACTMERGE_ENVELOPE"' in report["run"]
     assert '"$GITHUB_OUTPUT"' in report["run"]
     # Path and argument order: a swap here would still pass the substring checks.
     assert (
-        'python3 "$GITHUB_ACTION_PATH/scripts/merge_guard_envelope.py" '
-        '"$MERGE_GUARD_ENVELOPE" "$GITHUB_OUTPUT"'
+        'python3 "$GITHUB_ACTION_PATH/scripts/exactmerge_envelope.py" '
+        '"$EXACTMERGE_ENVELOPE" "$GITHUB_OUTPUT"'
     ) in report["run"]
     # Nothing templated reaches shell source.
     assert "${" + "{" not in guard["run"]
@@ -319,7 +319,7 @@ def test_the_action_writes_the_job_summary_and_the_step_cannot_change_the_result
     # Also after a failed run, but never with the file of an earlier use of the action.
     assert step["if"] == "always() && steps.guard.outcome != 'skipped'"
     assert step["continue-on-error"] is True
-    assert step["env"] == {"MERGE_GUARD_ENVELOPE": "${{ runner.temp }}/merge-guard-envelope.json"}
+    assert step["env"] == {"EXACTMERGE_ENVELOPE": "${{ runner.temp }}/exactmerge-envelope.json"}
     assert step["run"].strip() == (
-        'python3 "$GITHUB_ACTION_PATH/scripts/merge_guard_envelope.py" '
-        '--summary "$MERGE_GUARD_ENVELOPE" "$GITHUB_STEP_SUMMARY"')
+        'python3 "$GITHUB_ACTION_PATH/scripts/exactmerge_envelope.py" '
+        '--summary "$EXACTMERGE_ENVELOPE" "$GITHUB_STEP_SUMMARY"')

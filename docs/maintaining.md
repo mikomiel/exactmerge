@@ -1,4 +1,4 @@
-# Maintaining merge-guard
+# Maintaining ExactMerge
 
 This page has the maintainer and release detail for this repository. If you want to send
 a change, start with [CONTRIBUTING.md](../CONTRIBUTING.md).
@@ -34,11 +34,11 @@ file, never in the tree.
 | --- | --- |
 | `checks` | The public-content scan passed, the release manifest matches the tree, and the lint and test suite passed on Python 3.14. |
 | `python 3.13`, `python 3.15` | The test suite passed on this Python version. |
-| `review` | `merge-guard review` published an approval for this exact head. |
+| `review` | `exactmerge review` published an approval for this exact head. |
 | `dependency-review` | The change does not add a dependency with a known vulnerability. |
 
 These contexts are enforced twice: GitHub branch protection requires them on the pull
-request, and this repository's gate re-reads the subset in `.github/merge-guard.toml`
+request, and this repository's gate re-reads the subset in `.github/exactmerge.toml`
 (each one except `review`) before its own merge. Both must agree with this
 table; a missing or skipped check is a refusal, not a pass.
 
@@ -52,11 +52,11 @@ green on that same head. A new commit needs a new CI run, and it needs a new rev
 unless a proven clean base-branch merge qualifies for clean refresh below. The branch
 must be up to date with `main`.
 
-This repository runs the gate on itself. `merge-guard review` publishes a `review`
-status for each head, and `merge-guard merge` lands one eligible pull request per run
+This repository runs the gate on itself. `exactmerge review` publishes a `review`
+status for each head, and `exactmerge merge` lands one eligible pull request per run
 after re-reading the head, the required checks and the approval at that exact head. The
-reviewer identity is the one named in `.github/merge-guard.toml`; a login rename does
-not substitute for it. Because `.github/merge-guard.toml` sets
+reviewer identity is the one named in `.github/exactmerge.toml`; a login rename does
+not substitute for it. Because `.github/exactmerge.toml` sets
 `allow_clean_refresh = true`, an earlier unedited `Reviewed-Head` approval from that
 reviewer can be reused only when git proves the new head only merges `main`
 ([`approved_clean_refresh`](cli.md#clean-refresh)); fresh green checks on the new head
@@ -67,11 +67,11 @@ change.
 
 An allowlist in that file decides which paths may land through the gate: `README.md`,
 `CHANGELOG.md`, `docs/*.md` and `docs/design/**` (not `docs/decisions/`, where a person
-decides), the explicit ordinary `merge_guard/*.py` modules (excluding
+decides), the explicit ordinary `exactmerge/*.py` modules (excluding
 the self-gate core; note that closure modules still fail the human-only
 `release-manifest.json` check when modified until manifest policy changes), the
 explicit ordinary unit tests under `tests/`, `tests/forge_replay.py` and
-`tests/fixtures/**`. Everything else stays outside it: `merge_guard/__init__.py`,
+`tests/fixtures/**`. Everything else stays outside it: `exactmerge/__init__.py`,
 `policy.py`, `dispatch.py`, `git_proof.py`, guard/policy/workflow/release/isolation
 tests (including shared test helpers imported by them), `tests/conftest.py`,
 `scripts/`, `actions/`, `examples/`, `.github/`, `action.yml`,
@@ -98,7 +98,7 @@ Releases use [release-please](https://github.com/googleapis/release-please) so t
 version, the changelog and the tag cannot disagree. A merged release-relevant
 conventional commit (`feat`, `fix` or `perf`) on `main` makes release-please open or
 update one release pull request: it bumps `pyproject.toml` and
-`merge_guard/__init__.py`, writes `CHANGELOG.md` and records the version in
+`exactmerge/__init__.py`, writes `CHANGELOG.md` and records the version in
 `.release-please-manifest.json`. That update is observed after both a maintainer merge
 and a merge by the repository's own automation. A `docs`, `chore` or `test` commit does
 not by itself open a release pull request.
@@ -123,7 +123,7 @@ access token too.
 ### The release pull request
 
 The release pull request always changes a path outside the ordinary allowlist, so the
-gate never merges it: the maintainer merges it. It bumps `merge_guard/__init__.py`,
+gate never merges it: the maintainer merges it. It bumps `exactmerge/__init__.py`,
 which is in the closure, so the same workflow regenerates `release-manifest.json` on the
 release branch after release-please has written it
 (`.github/workflows/release-please.yml`, [pin-bump.md](pin-bump.md)).

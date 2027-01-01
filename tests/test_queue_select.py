@@ -7,14 +7,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from merge_guard.operations import _OPERATIONS, CheckedOperations, OperationRefused
-from merge_guard.queue_active import active_row
-from merge_guard.queue_evidence import EvidenceRules
-from merge_guard.queue_order import QueueRules, listing_facts
-from merge_guard.queue_prepare import prepare_row
-from merge_guard.queue_select import elect_row, select_candidate
-from merge_guard.queue_state import QueueStateError, validate
-from merge_guard.queue_turn import RepositoryTurn, TurnRules
+from exactmerge.operations import _OPERATIONS, CheckedOperations, OperationRefused
+from exactmerge.queue_active import active_row
+from exactmerge.queue_evidence import EvidenceRules
+from exactmerge.queue_order import QueueRules, listing_facts
+from exactmerge.queue_prepare import prepare_row
+from exactmerge.queue_select import elect_row, select_candidate
+from exactmerge.queue_state import QueueStateError, validate
+from exactmerge.queue_turn import RepositoryTurn, TurnRules
 
 A, B = "a" * 40, "b" * 40
 #: An answer that wins every election at once.

@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from merge_guard import cli, engine
-from merge_guard import policy as mg
-from merge_guard.forge import ApiError
+from exactmerge import cli, engine
+from exactmerge import policy as mg
+from exactmerge.forge import ApiError
 
 OLD_BASE, LIVE_TIP, T0, T1 = "0" * 40, "1" * 40, "2026-11-11T07:29:06Z", "2026-11-11T07:30:30Z"
 _sha = lambda n: f"{n:040x}"
@@ -120,7 +120,7 @@ def test_shared_head_behind_refresh_toctou_refusal_and_cli(tmp_path: Path, monke
     with pytest.raises(engine.MergeRunFailed, match="^github_api_failed$"):
         engine.run_advance(api4, _pol(), True)
     for k, v in (("GITHUB_ACTIONS", "true"), ("GITHUB_REPOSITORY", "o/r"), ("GITHUB_REF", "refs/heads/main"),
-                 ("GITHUB_REF_PROTECTED", "true"), ("GITHUB_WORKFLOW_REF", "o/r/.github/workflows/merge-guard-advance.yml@refs/heads/main")):
+                 ("GITHUB_REF_PROTECTED", "true"), ("GITHUB_WORKFLOW_REF", "o/r/.github/workflows/exactmerge-advance.yml@refs/heads/main")):
         monkeypatch.setenv(k, v)
     for ev in ("push", "workflow_run", "schedule"):
         monkeypatch.setenv("GITHUB_EVENT_NAME", ev)

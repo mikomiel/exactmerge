@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from merge_guard import policy as mg
-from merge_guard.forge import ApiError
-from merge_guard.github import GitHub
+from exactmerge import policy as mg
+from exactmerge.forge import ApiError
+from exactmerge.github import GitHub
 
 HEAD = "a" * 40
 CI, OTHER = 701, 702

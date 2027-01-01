@@ -1,6 +1,6 @@
 # Why we do it
 
-This file records the choices that merge-guard keeps.
+This file records the choices that ExactMerge keeps.
 An agent proposes an entry and the maintainer decides.
 An entry is never rewritten: a new entry supersedes it.
 

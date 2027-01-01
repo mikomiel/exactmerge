@@ -41,7 +41,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tools="$RUNNER_TEMP/merge-guard-tools"
+          tools="$RUNNER_TEMP/exactmerge-tools"
           mkdir -p "$tools"
           curl --fail --location --silent --show-error --max-time 60 \
             --max-filesize 33554432 \

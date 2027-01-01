@@ -1,6 +1,6 @@
 """The merge workflow runs once per gate publication, not once per prerequisite.
 
-`checks` beside `merge-guard review` in the same `workflow_run` list evaluated
+`checks` beside `exactmerge review` in the same `workflow_run` list evaluated
 every head twice: the CI-triggered run always finished before the gate had
 published, so it could not see a review that arrived after CI (issue #23). The
 review workflow is itself triggered by CI and by the review relay, so the single
@@ -17,7 +17,8 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from merge_guard import engine
+from exactmerge import engine
+from exactmerge import policy as mg
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -52,9 +53,9 @@ def _workflow(name: str) -> Path:
 
 
 def test_the_merge_workflow_has_one_prerequisite_trigger():
-    triggers = _triggers(_workflow(".github/workflows/merge-guard-merge.yml"))
+    triggers = _triggers(_workflow(".github/workflows/exactmerge-merge.yml"))
     assert triggers["workflow_run"] == {
-        "workflows": ["merge-guard review"],
+        "workflows": ["exactmerge review"],
         "types": ["completed"],
     }
     assert triggers["schedule"] == [{"cron": "17 * * * *"}]
@@ -64,7 +65,7 @@ def test_the_example_teaches_the_same_single_trigger():
     document = _load(_workflow("examples/merge.yml"))
     triggers = _triggers(_workflow("examples/merge.yml"))
     assert triggers["workflow_run"] == {
-        "workflows": ["merge-guard review"],
+        "workflows": ["exactmerge review"],
         "types": ["completed"],
     }
     assert triggers["schedule"] == [{"cron": "17 * * * *"}]
@@ -111,7 +112,7 @@ def test_review_relay_is_zero_permission_and_covers_all_transitions(path):
 @pytest.mark.parametrize(
     "path, ci_workflow, cron",
     [
-        (".github/workflows/merge-guard-review.yml", "checks", "*/5 * * * *"),
+        (".github/workflows/exactmerge-review.yml", "checks", "*/5 * * * *"),
         ("examples/review.yml", "CI", "7 * * * *"),
     ],
 )
@@ -141,8 +142,16 @@ def test_review_workflow_uses_trusted_workflow_run_and_default_branch_checkout(
         "ref": "${{ github.event.repository.default_branch }}",
         "persist-credentials": False,
     }
-    assert guard["uses"].startswith("mikomiel/merge-guard@")
-    assert guard["with"] == {"mode": "review", "token": "${{ github.token }}"}
+    inputs = {"mode": "review", "token": "${{ github.token }}"}
+    if path.startswith(".github/"):
+        # The product pins a release under its live repository name, which reads an
+        # older default policy path, so it names the policy.
+        live = tomllib.loads(_workflow(".github/exactmerge.toml").read_text(encoding="utf-8"))["repository"]["name"]
+        inputs["policy"] = ".github/exactmerge.toml"
+    else:
+        live = "mikomiel/exactmerge"
+    assert guard["uses"].startswith(f"{live}@")
+    assert guard["with"] == inputs
     assert "EVENT_HEAD" not in _workflow(path).read_text(encoding="utf-8")
 
 
@@ -159,7 +168,7 @@ def test_the_advance_example_runs_after_the_merge_workflow_with_the_app_token():
     job = document["jobs"]["advance"]
     assert set(document["jobs"]) == {"advance"} and "permissions" not in job
     # The key stays in an environment that only the base branch can use.
-    assert job["environment"] == {"name": "merge-guard-advance", "deployment": False}
+    assert job["environment"] == {"name": "exactmerge-advance", "deployment": False}
     checkout, token, guard = job["steps"]
     assert checkout["with"]["persist-credentials"] is False
     assert {key: value for key, value in token["with"].items() if key.startswith("permission-")} == {
@@ -177,15 +186,15 @@ def test_the_advance_example_runs_after_the_merge_workflow_with_the_app_token():
 
 def test_the_product_runs_the_advance_example_from_its_default_branch():
     """Only the gate step differs: the product runs its own tree, as its merge does."""
-    own = _load(_workflow(".github/workflows/merge-guard-advance.yml"))
+    own = _load(_workflow(".github/workflows/exactmerge-advance.yml"))
     example = _load(_workflow("examples/advance.yml"))
     assert own["jobs"]["advance"]["steps"][-1].pop("uses") == "./"
-    assert example["jobs"]["advance"]["steps"][-1].pop("uses").startswith("mikomiel/merge-guard@")
+    assert example["jobs"]["advance"]["steps"][-1].pop("uses").startswith("mikomiel/exactmerge@")
     assert own == example
 
 
 def test_the_engine_accepts_every_trigger_of_the_advance_example(monkeypatch):
-    policy = tomllib.loads(_workflow("examples/merge-guard.toml").read_text(encoding="utf-8"))
+    policy = tomllib.loads(_workflow("examples/exactmerge.toml").read_text(encoding="utf-8"))
     name, branch = policy["repository"]["name"], policy["repository"]["base_branch"]
     workflow = policy["advance"]["workflow"]
     settings = SimpleNamespace(repository=name, base_branch=branch, advance_workflow=workflow)
@@ -200,3 +209,44 @@ def test_the_engine_accepts_every_trigger_of_the_advance_example(monkeypatch):
     for event in _triggers(_workflow("examples/advance.yml")):
         monkeypatch.setenv("GITHUB_EVENT_NAME", event)
         assert engine.trusted_context_problem(settings, "advance") is None
+
+
+@pytest.mark.parametrize("directory", [".github/workflows", "examples"])
+def test_every_watched_gate_name_is_the_name_of_a_workflow(directory):
+    """A watched name that no workflow has stops the gate and raises no error."""
+    paths = sorted((ROOT / directory).glob("*.yml"))
+    documents = [_load(path) for path in paths]
+    names = {document.get("name") for document in documents}
+    watched = {
+        name
+        for path in paths
+        for name in _triggers(path).get("workflow_run", {}).get("workflows", [])
+        if name.startswith("exactmerge")
+    }
+    assert watched == {"exactmerge review", "exactmerge merge"}
+    assert watched <= names
+
+
+def test_the_live_policy_names_existing_workflows_and_keeps_the_core_human_only():
+    text = (ROOT / ".github/exactmerge.toml").read_text(encoding="utf-8")
+    policy = mg.load_policy(tomllib.loads(text))
+    workflows = {
+        "exactmerge review": policy.review_workflow,
+        "exactmerge merge": policy.merge_workflow,
+        "exactmerge advance": policy.advance_workflow,
+    }
+    for name, file in workflows.items():
+        assert _load(ROOT / ".github/workflows" / file)["name"] == name
+    core = [
+        ".github/exactmerge.toml",
+        "exactmerge/__init__.py",
+        "exactmerge/dispatch.py",
+        "exactmerge/git_proof.py",
+        "exactmerge/policy.py",
+        "scripts/exactmerge.py",
+        "scripts/exactmerge_envelope.py",
+        *(f".github/workflows/{file}" for file in workflows.values()),
+    ]
+    for path in core:
+        assert (ROOT / path).is_file(), path
+        assert not mg.ordinary(path, policy), path
