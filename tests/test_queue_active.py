@@ -220,6 +220,23 @@ def test_what_waits_for_a_review(monkeypatch, read, outcome):
         assert (one.active["retained"], one.active["ci_missing"], one.active["wait_since"], one.results) == (["X", 9], [A, 1], 1, [])
 
 
+@pytest.mark.parametrize(("read", "outcome", "reason"), [
+    # Narrowed run accepted, approved on an older base, unmarked: must mark instead of waiting_review.
+    ({**NARROW, "blocking_reason": NARROW_ONLY, "ci_state": "unavailable", "merge_candidate": False,
+      "latest_delegated_review_state": "APPROVED"}, "marked", "PR_CANDIDATE_MARKED"),
+    # Negative controls: unreviewed, already marked, or narrowed-only merge profile still wait for review.
+    ({**NARROW, "blocking_reason": NARROW_ONLY, "ci_state": "unavailable", "merge_candidate": False}, "review", None),
+    ({**NARROW, "blocking_reason": NARROW_ONLY, "ci_state": "unavailable", "merge_candidate": True,
+      "latest_delegated_review_state": "APPROVED"}, "review", None),
+    ({**NARROW, "blocking_reason": NARROW_ONLY, "ci_state": "pending", "merge_candidate": False,
+      "ci_merge_profile": "checks/c2", "latest_delegated_review_state": "APPROVED"}, "review", None),
+])
+def test_profile_insufficient_with_older_base_approval_marks_candidate(read, outcome, reason):
+    one = follow(read)
+    assert (one.outcome, one.reasons) == (outcome, [reason] if reason else [])
+    assert one.calls.count((1, True)) == (outcome == "marked")
+
+
 @pytest.mark.parametrize(("code", "active", "age", "outcome"), [
     (None, {}, 3599, "waits"), (None, {}, 3600, "ci_stalled"),
     ("CI_RUN_MISSING", {"started": False}, 1199, "waits"), ("CI_RUN_MISSING", {"started": False}, 1200, "ci_stalled"),

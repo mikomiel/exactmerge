@@ -60,8 +60,8 @@
       "bytes": 51703
     },
     "exactmerge/queue_active.py": {
-      "sha256": "55abe2994c0c5bbd0d5acc3bbe5ae7686575bc5f112a090bf655c785b9f600d6",
-      "bytes": 27336
+      "sha256": "c3dfdcd8a9502f2facc20702f8014b9e4dd0124b5ba868dd176fe535aaabc5e5",
+      "bytes": 27523
     },
     "exactmerge/queue_batch.py": {
       "sha256": "7717b896b6803e41773123dba88558218b35bc3c8893b010f45bbf3a9577f618",
