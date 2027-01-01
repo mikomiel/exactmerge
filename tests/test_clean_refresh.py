@@ -603,8 +603,11 @@ def test_github_prove_clean_refresh_guards_and_hardened_fetch(monkeypatch):
     monkeypatch.setenv("GH_TOKEN", "bad\ntoken")
     assert adapter.prove_clean_refresh("a" * 40, "b" * 40, "c" * 40, "d" * 40) is False
 
+    monkeypatch.setenv("GH_TOKEN", "bad-token\n\n")
+    assert adapter.prove_clean_refresh("a" * 40, "b" * 40, "c" * 40, "d" * 40) is False
+
     secret = "example-test-credential-value"
-    monkeypatch.setenv("GH_TOKEN", secret)
+    monkeypatch.setenv("GH_TOKEN", secret + "\r\n")  # one trailing line end is removed
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/tmp/untrusted")
 
     def capture(cmd, **kwargs):

@@ -23,7 +23,14 @@ from urllib.parse import quote
 
 from . import git_proof
 from . import policy as mg
-from .forge import ApiError, MergeLanded, record_call, status_class, template_path
+from .forge import (
+    ApiError,
+    MergeLanded,
+    record_call,
+    status_class,
+    strip_line_end,
+    template_path,
+)
 
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 MAX_SHARED_ORDINARY_SECONDS = 30.0
@@ -264,6 +271,8 @@ class GitHub:
             if completed.returncode != 0:
                 return None
             token = completed.stdout.rstrip("\r\n")
+        else:
+            token = strip_line_end(token)
         if not token or any(ch in token for ch in ("\r", "\n", "\0")):
             return None
         return token

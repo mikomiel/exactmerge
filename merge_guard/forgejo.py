@@ -35,6 +35,7 @@ import http.client
 import json
 import os
 import re
+import stat
 import time
 import unicodedata
 import urllib.error
@@ -43,11 +44,19 @@ import urllib.request
 from typing import Any
 
 from . import policy as mg
-from .forge import ApiError, MergeLanded, record_call, status_class, template_path
+from .forge import (
+    ApiError,
+    MergeLanded,
+    record_call,
+    status_class,
+    strip_line_end,
+    template_path,
+)
 
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 MAX_PAGES = 10
 TIMEOUT_SECONDS = 30
+MAX_TOKEN_FILE_BYTES = 4096
 STATUS_STATES = frozenset({"pending", "success", "error", "failure", "warning", "skipped"})
 #: The states of a Forgejo Actions job (models/actions/status.go). A job in one
 #: of these four states has finished, with this check-run conclusion.
@@ -182,6 +191,44 @@ def api_root(base_url: Any) -> str:
     return base_url.rstrip("/") + "/api/v1"
 
 
+def _token_file(path: str) -> bytes:
+    """The content of the token file: a regular file, also through a symbolic link.
+
+    The checks read the opened file, so the path cannot change between a check
+    and the read. A FIFO does not block the open.
+    """
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+        try:
+            if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                raise mg.Unusable("forgejo_token_file_unreadable")
+            with open(descriptor, "rb", closefd=False) as file:
+                content = file.read(MAX_TOKEN_FILE_BYTES + 1)
+        finally:
+            os.close(descriptor)
+    except OSError:
+        raise mg.Unusable("forgejo_token_file_unreadable") from None
+    if len(content) > MAX_TOKEN_FILE_BYTES:
+        raise mg.Unusable("forgejo_token_file_unreadable")
+    return content
+
+
+def _environment_token() -> str:
+    """The token of ``FORGEJO_TOKEN``, or of the file ``FORGEJO_TOKEN_FILE`` names."""
+    token = os.environ.get("FORGEJO_TOKEN", "")
+    path = os.environ.get("FORGEJO_TOKEN_FILE", "")
+    if token and path:
+        raise mg.Unusable("forgejo_token_conflict")
+    try:
+        if path:
+            token = _token_file(path).decode("utf-8")
+        else:
+            token.encode("utf-8")  # a byte that is not UTF-8 is a lone surrogate here
+    except UnicodeError:
+        raise mg.Unusable("forgejo_token_missing") from None
+    return strip_line_end(token)
+
+
 class Forgejo:
     name = "forgejo"
 
@@ -213,9 +260,8 @@ class Forgejo:
 
     @classmethod
     def from_environment(cls, policy: mg.Policy, apply: bool = False) -> Forgejo:
-        """The adapter for ``FORGEJO_URL`` with the token in ``FORGEJO_TOKEN``."""
-        return cls(policy, os.environ.get("FORGEJO_URL", ""),
-                   os.environ.get("FORGEJO_TOKEN", ""), apply)
+        """The adapter for ``FORGEJO_URL`` with the token of :func:`_environment_token`."""
+        return cls(policy, os.environ.get("FORGEJO_URL", ""), _environment_token(), apply)
 
     # Transport ---------------------------------------------------------------
 
