@@ -90,22 +90,24 @@ The gate decides as before. The commit status `review`, the reason codes, the
 `Reviewed-Head:` line, the schema ids such as `release-manifest.v1` and the `ADVANCE_APP_*`
 names do not change. Your branch protection needs no change for them.
 
-**Move while both repository names work.** From the first ExactMerge release until the old
-name is removed, `mikomiel/exactmerge` and `mikomiel/merge-guard` have the same commits and
-tags. So the new pins resolve, and the old gate can still judge your pull request. Later,
-an old pin fails with `repository not found` and no run publishes `review`. Then first
-[switch the gate off](#switch-the-gate-off), merge the change, and require `review` again.
+**Old pins stop when the repository gets its new name.** Links, clones and a checkout of
+`mikomiel/merge-guard` still work, but every `uses: mikomiel/merge-guard...` line fails with
+`repository not found`. The old gate then does not run: it publishes no `review` and merges
+nothing. Your release and scan jobs with such a line fail too.
 
 Do the steps in this order:
 
-1. **Check that the new release exists.** This must print the commit of your new pin:
-   `gh api repos/mikomiel/exactmerge/commits/<new tag> --jq .sha`.
+1. **Check the name and the commit.** `gh api repos/mikomiel/merge-guard --jq .full_name`
+   prints `mikomiel/exactmerge` after the rename. Before that, wait with the new pins.
+   `gh api repos/mikomiel/exactmerge/commits/<new tag> --jq .sha` must print the commit of
+   your new pin.
 2. **Only if you use advance.** Create the environment `exactmerge-advance` next to the
    old one, as [setup](setup.md) does it: only your base branch may use it. Add the
    variable `ADVANCE_APP_CLIENT_ID` and the secret `ADVANCE_APP_PRIVATE_KEY`. GitHub
    does not show a stored secret, so you need the key file or a new key of the App.
 3. **In one pull request**, make every change of the table below that applies to you.
-   The old gate on your base branch still judges this pull request. A person merges it.
+   The old gate on your base branch cannot judge it. So a person reviews it,
+   [switches the gate off](#switch-the-gate-off), merges it and requires `review` again.
 4. [Open a test pull request](setup.md#5-open-a-test-pull-request). Check that `review`
    appears and that the merge workflow runs.
 5. Then delete the environment `merge-guard-advance`.
@@ -138,7 +140,8 @@ The request workflow from `examples/request.yml` keeps your file name. Change it
 To roll back, restore the old files, names and pins in one pull request. If you use advance
 and did step 5, create the old environment again first.
 
-The sections below are for earlier releases, which had the old name. Where they say
+The release sections below, from "From 0.26.0 to 0.26.2" to "Changes that need no
+action", are for earlier releases, which had the old name. Where they say
 `exactmerge`, `exactmerge_` or `EXACTMERGE_`, those releases use `merge-guard`,
 `merge_guard_` or `MERGE_GUARD_`.
 
@@ -763,7 +766,8 @@ merging" with at least one approval, and dismiss stale approvals.
 3. To remove the gate for good, delete these four files in one pull request:
    `exactmerge-merge.yml`, `exactmerge-review.yml` and `review-relay.yml` in
    `.github/workflows/`, and `.github/exactmerge.toml`. If your policy has other names in
-   `merge_workflow` or `review_workflow`, delete those files instead.
+   `merge_workflow` or `review_workflow`, delete those files instead. If you use advance,
+   delete `.github/workflows/exactmerge-advance.yml` too and uninstall its App.
 
 To switch the gate on again, first restore the files if you deleted them. Then enable the
 workflows with `gh workflow enable`, require `review` from GitHub Actions again
@@ -1030,7 +1034,7 @@ of `.github/exactmerge.toml`. A bump is one edit of that line: the
 `tests/test_policy.py`, which names the release that the review workflow must run.
 
 Until this repository has its new name on GitHub, that line has the old name, and
-`exactmerge doctor` reports `setup_pin_not_found` for it. This concerns no consumer:
+`python3 scripts/exactmerge.py doctor` reports `setup_pin_not_found` for it. This concerns no consumer:
 `doctor` accepts only the new name on purpose.
 
 The merge workflow runs the checked-out tree (`uses: ./`) and carries no pin.
