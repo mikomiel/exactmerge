@@ -64,7 +64,7 @@ The first row that fits wins.
 | a failure | A result record with the code. From 3600 seconds after the start of the CI wait: `INSPECT_STALLED`, parked as `evidence_unavailable`. A stop code never parks |
 | `draft`, `closed` or `merged` | It leaves the queue |
 | `adds_nothing` `true` | Parked as `already_in_base` |
-| CI that is ready for a review, and no approval. Not for `PR_REVIEW_CHANGES_REQUESTED`, `PR_NOT_MERGEABLE` or a `claim_error` of the [four claim codes](queue-parks.md#early-release) | It waits, with no result record. When [`review_attempt`](executor-operations.md#what-each-operation-does) says `operator`, it is parked as `review_execution_failed` |
+| CI that is ready for a review, and no exact-base approval. Not for `PR_REVIEW_CHANGES_REQUESTED`, `PR_NOT_MERGEABLE`, a `claim_error` of the [four claim codes](queue-parks.md#early-release), a stop code, or an older-base delegated approval while a candidate mark is due | It waits, with no result record. When [`review_attempt`](executor-operations.md#what-each-operation-does) says `operator`, it is parked as `review_execution_failed`. With an older-base delegated approval and a mark due, it continues to the mark instead of waiting |
 | `queue_hold` or a `renovate_hold` | Parked for the hold. `renovate_major` and `renovate_premerge` withdraw the consent |
 | another head than the one of the [consent](queue-holds.md#consent) | `RENOVATE_CONSENT_STALE`, parked with the reason of the consent |
 | from Renovate with no consent, and `major` or `premerge` in `label_history` | Parked as `renovate_consent_missing`. An absent or damaged history has the same effect |

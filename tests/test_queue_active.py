@@ -269,6 +269,20 @@ def test_marked_candidate_with_older_base_approval_progresses_to_review_and_merg
     assert (pass3.outcome, pass3.merges) == ("merged", [MERGE])
 
 
+@pytest.mark.parametrize(("code", "stops"), [
+    ("INTERNAL_ERROR", ()),
+    ("REVIEW_SUPERVISOR_UNAVAILABLE", ()),
+    ("CUSTOM_STOP", ("CUSTOM_STOP",)),
+])
+def test_stop_code_never_marks_with_older_base_approval(code, stops):
+    read = {**READY, **UNREVIEWED, "merge_candidate": False,
+            "latest_delegated_review_state": "APPROVED", "blocking_reason": code}
+    one = follow(read, stops=stops)
+    assert (one.outcome, one.reasons) == ("stops", [code])
+    assert not any(isinstance(call, tuple) and call == (1, True) for call in one.calls)
+    assert queue_active.review_missing(read, EvidenceRules(True), stop_codes=stops or ("INTERNAL_ERROR", "REVIEW_SUPERVISOR_UNAVAILABLE")) is True
+
+
 @pytest.mark.parametrize(("code", "active", "age", "outcome"), [
     (None, {}, 3599, "waits"), (None, {}, 3600, "ci_stalled"),
     ("CI_RUN_MISSING", {"started": False}, 1199, "waits"), ("CI_RUN_MISSING", {"started": False}, 1200, "ci_stalled"),
