@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.28.0](https://github.com/mikomiel/exactmerge/compare/v0.27.0...v0.28.0) (2027-01-01)
+
+
+### Features
+
+* **policy:** accept vethead clean-refresh review markers ([#427](https://github.com/mikomiel/exactmerge/issues/427)) ([6484184](https://github.com/mikomiel/exactmerge/commit/64841844b29552fb51e6f9c0d6a74fbc66341bec)), refs [#426](https://github.com/mikomiel/exactmerge/issues/426)
+
+
+### Bug Fixes
+
+* mark narrowed candidate approved on an older base ([#425](https://github.com/mikomiel/exactmerge/issues/425)) ([e3fde82](https://github.com/mikomiel/exactmerge/commit/e3fde825160569795ff904f483bb0682e24f74b9))
+
 ## [0.27.0](https://github.com/mikomiel/merge-guard/compare/v0.26.4...v0.27.0) (2027-01-01)
 
 
