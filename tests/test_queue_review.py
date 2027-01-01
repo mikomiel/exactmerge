@@ -88,6 +88,7 @@ def test_the_base(changes, expected):
     *[({"label_history": history}, "consent_missing") for history in (["major"], None, [7])],
     ({"claim_error": "PR_CLAIM_MISSING"}, "claim_error:PR_CLAIM_MISSING"),
     ({"review_state": "approved", **COMMENTS}, "approved"), ({"latest_delegated_review_state": "APPROVED"}, "approved"),
+    ({**STALE, "ci_run_conclusion": "success", "latest_delegated_review_state": "APPROVED"}, "approved"),
     ({**REJECTED, **COMMENTS, "mergeable": False}, "not_mergeable"),
     (REJECTED, "changes_requested"), ({**REJECTED, **COMMENTS, **PENDING}, "changes_requested"),
     ({**REJECTED, **COMMENTS, **NARROW, **REJECTED, "ci_state": "red", "ci_run_conclusion": "failure"}, "changes_requested"),

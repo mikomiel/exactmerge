@@ -81,8 +81,12 @@ def review_target(rules: EvidenceRules, row: Mapping[str, Any], facts: ListingFa
         return None, "consent_missing"
     if (error := inspected.get("claim_error")) in CLAIM_ERROR_CODES:
         return None, f"claim_error:{error}"
-    if approved(inspected):
+    if inspected.get("review_state") == "approved":
         return None, "approved"
+    if approved(inspected):
+        admission = admit_evidence(inspected, rules)
+        if admission.refresh or admission.mark_due:
+            return None, "approved"
     if inspected.get("mergeable") is False:
         return None, "not_mergeable"
     blocker, green = inspected.get("blocking_reason"), inspected.get("ci_state") == "green"
