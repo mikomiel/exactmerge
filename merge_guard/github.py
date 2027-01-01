@@ -337,7 +337,8 @@ class GitHub:
             inherited = {
                 key: value
                 for key, value in os.environ.items()
-                if not key.startswith("GIT_") and key not in ("GH_TOKEN", "GITHUB_TOKEN")
+                if (not key.startswith("GIT_") or key in git_proof.TRANSPORT_GIT_VARIABLES)
+                and key not in ("GH_TOKEN", "GITHUB_TOKEN")
             }
             init_env = {
                 **inherited,

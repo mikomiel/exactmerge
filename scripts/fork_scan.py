@@ -14,11 +14,17 @@ import math
 import os
 import re
 import subprocess
+import sys
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
+
+# The workflow runs this file with `-I`, which leaves the checkout out of the import path.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from merge_guard.git_proof import TRANSPORT_GIT_VARIABLES
 
 CONTEXT = "fork scan"
 MAX_TARGETS = 5
@@ -51,7 +57,10 @@ def show(text: str) -> None:
 
 
 def git(repo: Path, *args: str) -> bytes:
-    """Run Git without the configuration of the machine, the user or the environment."""
+    """Run Git without the configuration of the machine, the user or the environment.
+
+    The exception is TRANSPORT_GIT_VARIABLES of the caller.
+    """
     done = subprocess.run(["git", "-C", str(repo), *args], env=git_env(), check=False,
                           capture_output=True)
     if done.returncode:
@@ -60,7 +69,8 @@ def git(repo: Path, *args: str) -> bytes:
 
 
 def git_env() -> dict[str, str]:
-    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env = {key: value for key, value in os.environ.items()
+           if not key.startswith("GIT_") or key in TRANSPORT_GIT_VARIABLES}
     return env | {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
                   "GIT_ATTR_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0"}
 
