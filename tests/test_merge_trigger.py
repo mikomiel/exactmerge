@@ -53,12 +53,20 @@ def _workflow(name: str) -> Path:
 
 
 def test_the_merge_workflow_has_one_prerequisite_trigger():
-    triggers = _triggers(_workflow(".github/workflows/exactmerge-merge.yml"))
-    assert triggers["workflow_run"] == {
-        "workflows": ["exactmerge review"],
-        "types": ["completed"],
+    document = _load(_workflow(".github/workflows/exactmerge.yml"))
+    triggers = _triggers(_workflow(".github/workflows/exactmerge.yml"))
+    assert triggers == {
+        "workflow_run": {
+            "workflows": ["checks", "review relay"],
+            "types": ["completed"],
+        },
+        "schedule": [{"cron": "7 * * * *"}],
     }
-    assert triggers["schedule"] == [{"cron": "17 * * * *"}]
+    assert document["permissions"] == {}
+    assert document["jobs"]["merge"]["needs"] == "gate"
+    assert document["jobs"]["merge"]["if"] == "needs.gate.result == 'success'"
+    assert document["jobs"]["advance"]["needs"] == "merge"
+    assert document["jobs"]["advance"]["if"] == "needs.merge.result == 'success'"
 
 
 def test_the_example_teaches_the_same_single_trigger():
@@ -87,16 +95,19 @@ def test_no_workflow_uses_pull_request_target():
 
 
 @pytest.mark.parametrize(
-    "path",
-    [".github/workflows/review-relay.yml", "examples/review-relay.yml"],
+    "path, types",
+    [
+        (".github/workflows/review-relay.yml", ["ready_for_review", "converted_to_draft", "closed", "edited"]),
+        ("examples/review-relay.yml", RELAY_PULL_REQUEST_TYPES),
+    ],
 )
-def test_review_relay_is_zero_permission_and_covers_all_transitions(path):
+def test_review_relay_is_zero_permission_and_covers_all_transitions(path, types):
     document = _load(_workflow(path))
     assert document["name"] == "review relay"
     assert document["permissions"] == {}
     triggers = _triggers(_workflow(path))
     assert triggers == {
-        "pull_request": {"branches": ["main"], "types": RELAY_PULL_REQUEST_TYPES},
+        "pull_request": {"branches": ["main"], "types": types},
         "pull_request_review": {"types": RELAY_REVIEW_TYPES},
     }
     assert document["jobs"] == {"relay": {
@@ -110,14 +121,14 @@ def test_review_relay_is_zero_permission_and_covers_all_transitions(path):
 
 
 @pytest.mark.parametrize(
-    "path, ci_workflow, cron",
+    "path, ci_workflow, cron, combined",
     [
-        (".github/workflows/exactmerge-review.yml", "checks", "*/5 * * * *"),
-        ("examples/review.yml", "CI", "7 * * * *"),
+        (".github/workflows/exactmerge.yml", "checks", "7 * * * *", True),
+        ("examples/review.yml", "CI", "7 * * * *", False),
     ],
 )
 def test_review_workflow_uses_trusted_workflow_run_and_default_branch_checkout(
-    path, ci_workflow, cron
+    path, ci_workflow, cron, combined
 ):
     document = _load(_workflow(path))
     triggers = _triggers(_workflow(path))
@@ -127,15 +138,22 @@ def test_review_workflow_uses_trusted_workflow_run_and_default_branch_checkout(
     }
     assert set(triggers) == {"workflow_run", "schedule"}
     assert triggers["schedule"] == [{"cron": cron}]
-    assert document["permissions"] == {
+    expected_perms = {
         "contents": "read",
         "pull-requests": "read",
         "checks": "read",
         "statuses": "write",
     }
     job = document["jobs"]["gate"]
-    assert set(document["jobs"]) == {"gate"}
-    assert "if" not in job and "permissions" not in job
+    if combined:
+        assert document["permissions"] == {}
+        assert job["permissions"] == expected_perms
+        assert set(document["jobs"]) == {"gate", "merge", "release", "advance"}
+    else:
+        assert document["permissions"] == expected_perms
+        assert set(document["jobs"]) == {"gate"}
+        assert "permissions" not in job
+    assert "if" not in job
     checkout, guard = job["steps"]
     assert checkout["uses"].startswith("actions/checkout@")
     assert checkout["with"] == {
@@ -178,11 +196,16 @@ def test_the_advance_example_runs_after_the_merge_workflow_with_the_app_token():
 
 
 def test_the_product_runs_the_advance_example_from_its_default_branch():
-    """Only the gate step differs: the product runs its own tree, as its merge does."""
-    own = _load(_workflow(".github/workflows/exactmerge-advance.yml"))
-    example = _load(_workflow("examples/advance.yml"))
-    assert own["jobs"]["advance"]["steps"][-1].pop("uses") == "./"
-    assert example["jobs"]["advance"]["steps"][-1].pop("uses").startswith("mikomiel/exactmerge@")
+    """Only the gate step, job chaining, and permissions block differ from the example."""
+    own = _load(_workflow(".github/workflows/exactmerge.yml"))["jobs"]["advance"]
+    example_doc = _load(_workflow("examples/advance.yml"))
+    example = example_doc["jobs"]["advance"]
+    assert own.pop("needs") == "merge"
+    assert own.pop("if") == "needs.merge.result == 'success'"
+    assert own.pop("permissions") == example_doc["permissions"]
+    example.pop("if")
+    assert own["steps"][-1].pop("uses") == "./"
+    assert example["steps"][-1].pop("uses").startswith("mikomiel/exactmerge@")
     assert own == example
 
 
@@ -204,8 +227,14 @@ def test_the_engine_accepts_every_trigger_of_the_advance_example(monkeypatch):
         assert engine.trusted_context_problem(settings, "advance") is None
 
 
-@pytest.mark.parametrize("directory", [".github/workflows", "examples"])
-def test_every_watched_gate_name_is_the_name_of_a_workflow(directory):
+@pytest.mark.parametrize(
+    "directory, expected",
+    [
+        (".github/workflows", set()),
+        ("examples", {"exactmerge review", "exactmerge merge"}),
+    ],
+)
+def test_every_watched_gate_name_is_the_name_of_a_workflow(directory, expected):
     """A watched name that no workflow has stops the gate and raises no error."""
     paths = sorted((ROOT / directory).glob("*.yml"))
     documents = [_load(path) for path in paths]
@@ -216,20 +245,16 @@ def test_every_watched_gate_name_is_the_name_of_a_workflow(directory):
         for name in _triggers(path).get("workflow_run", {}).get("workflows", [])
         if name.startswith("exactmerge")
     }
-    assert watched == {"exactmerge review", "exactmerge merge"}
+    assert watched == expected
     assert watched <= names
 
 
 def test_the_live_policy_names_existing_workflows_and_keeps_the_core_human_only():
     text = (ROOT / ".github/exactmerge.toml").read_text(encoding="utf-8")
     policy = mg.load_policy(tomllib.loads(text))
-    workflows = {
-        "exactmerge review": policy.review_workflow,
-        "exactmerge merge": policy.merge_workflow,
-        "exactmerge advance": policy.advance_workflow,
-    }
-    for name, file in workflows.items():
-        assert _load(ROOT / ".github/workflows" / file)["name"] == name
+    workflows = {policy.review_workflow, policy.merge_workflow, policy.advance_workflow}
+    assert workflows == {"exactmerge.yml"}
+    assert _load(ROOT / ".github/workflows/exactmerge.yml")["name"] == "exactmerge"
     core = [
         ".github/exactmerge.toml",
         "exactmerge/__init__.py",
@@ -238,7 +263,7 @@ def test_the_live_policy_names_existing_workflows_and_keeps_the_core_human_only(
         "exactmerge/policy.py",
         "scripts/exactmerge.py",
         "scripts/exactmerge_envelope.py",
-        *(f".github/workflows/{file}" for file in workflows.values()),
+        *(f".github/workflows/{file}" for file in workflows),
     ]
     for path in core:
         assert (ROOT / path).is_file(), path

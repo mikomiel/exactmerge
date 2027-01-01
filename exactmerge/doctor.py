@@ -41,9 +41,9 @@ class _Setup:
     def __init__(self, api: GitHub, policy: mg.Policy) -> None:
         self.api, self.policy = api, policy
         self.path = f"branches/{quote(policy.base_branch, safe='')}"
-        workflows = [policy.review_workflow, policy.merge_workflow]
-        if policy.advance_enabled and policy.advance_workflow not in workflows:
-            workflows.append(policy.advance_workflow)
+        workflows = dict.fromkeys((policy.review_workflow, policy.merge_workflow))
+        if policy.advance_enabled:
+            workflows[policy.advance_workflow] = None
         self.workflows = tuple(workflows)
         self.needed = dict.fromkeys((*policy.required_checks, policy.gate_context))
         #: The ``workflows`` check fills this from the runs that it reads.

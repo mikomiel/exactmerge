@@ -16,8 +16,8 @@ reviewer_login = "ecomwizards-gandalf[bot]"
 reviewer_type = "Bot"
 required_checks = ["checks", "python 3.13", "python 3.15", "dependency-review"]
 gate_context = "review"
-review_workflow = "exactmerge-review.yml"
-merge_workflow = "exactmerge-merge.yml"
+review_workflow = "exactmerge.yml"
+merge_workflow = "exactmerge.yml"
 # Every approval binds to the commit it was given for. An identical patch on a
 # new head inherits nothing. So a base update needs a fresh approval here, unless
 # git proves a clean refresh (allow_clean_refresh below). Keep the explicit false:
@@ -140,6 +140,7 @@ dependency_update_exemption = false
 # After each merge run, update one approved pull request that is behind `main`. To
 # stop it, a person merges `false` for both keys.
 enabled = true
+workflow = "exactmerge.yml"
 # Most changes here touch `release-manifest.json` or another path that only a person
 # merges. Without this key they would never be updated.
 include_sensitive = true

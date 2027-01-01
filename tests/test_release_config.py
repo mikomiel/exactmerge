@@ -107,7 +107,7 @@ def test_the_merge_workflow_calls_the_release_workflow_only_when_it_merged():
     merge job now reports whether it landed a pull request, and the release
     workflow is called from that result.
     """
-    merge = _yaml(ROOT / ".github" / "workflows" / "exactmerge-merge.yml")
+    merge = _yaml(ROOT / ".github" / "workflows" / "exactmerge.yml")
     job = merge["jobs"]["merge"]
     assert job["outputs"] == {"merged": "${{ steps.gate.outputs.merged }}"}
     gate = next(step for step in job["steps"] if step.get("id") == "gate")
@@ -120,7 +120,7 @@ def test_the_merge_workflow_calls_the_release_workflow_only_when_it_merged():
     assert release["permissions"] == {"contents": "write", "pull-requests": "write"}
     # The called workflow must not share the caller's group: with
     # cancel-in-progress that cancels the workflow that called it.
-    assert merge["concurrency"]["group"] == "exactmerge-merge"
+    assert merge["concurrency"]["group"] == "exactmerge"
     called = _workflow()["concurrency"]
     assert called["group"] == "release-please"
     assert called["group"] != merge["concurrency"]["group"]
@@ -129,7 +129,7 @@ def test_the_merge_workflow_calls_the_release_workflow_only_when_it_merged():
 
 def test_the_product_dogfoods_the_default_branch_and_consumers_pin_a_release():
     """The released tag has no `merged` output yet, so the product runs its own tree."""
-    real = _yaml(ROOT / ".github" / "workflows" / "exactmerge-merge.yml")
+    real = _yaml(ROOT / ".github" / "workflows" / "exactmerge.yml")
     real_gate = next(step for step in real["jobs"]["merge"]["steps"] if step.get("id") == "gate")
     assert real_gate["uses"] == "./"
     example = _yaml(ROOT / "examples" / "merge.yml")
@@ -239,10 +239,10 @@ def test_a_second_pin_under_either_workflow_suffix_is_found(tmp_path):
 
 
 def test_the_repository_pins_its_own_release_in_one_place_and_the_tag_names_it():
-    """The review workflow holds the only real pin, and its comment tag resolves to it."""
+    """The combined workflow holds the only real pin, and its comment tag resolves to it."""
     workflows = ROOT / ".github" / "workflows"
     pins = _own_pins(workflows)
-    assert [name for name, _ in pins] == ["exactmerge-review.yml"], pins
+    assert [name for name, _ in pins] == ["exactmerge.yml"], pins
     policy = tomllib.loads((ROOT / ".github" / "exactmerge.toml").read_text(encoding="utf-8"))
     live = policy["repository"]["name"]
     assert pins[0][1].startswith(f"{live}@"), pins

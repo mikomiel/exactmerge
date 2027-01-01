@@ -879,3 +879,24 @@ def test_doctor_checks_advance_workflow_pin_and_clean_refresh(doctor, found):
     disabled_result = json.loads(out)["result"]
     assert (code, err, disabled_result["ok"]) == (cli.EXIT_OK, "", True)
     assert set(disabled_result["last_success_at"]) == {REVIEW, MERGE}
+
+
+def test_doctor_deduplicates_a_single_combined_workflow(doctor):
+    single = "exactmerge.yml"
+    policy = _policy_with(review_lines=[
+        f'review_workflow = "{single}"',
+        f'merge_workflow = "{single}"',
+        "carry_unchanged_diff = false",
+        "require_reviewed_head = true",
+        "allow_clean_refresh = true",
+    ]) + f'\n[advance]\nenabled = true\nworkflow = "{single}"\n'
+    changes = {
+        f"{FILES}?ref=main": [{"name": single}],
+        f"{FILES}/{single}?ref=main": PINNED,
+        f"{FLOWS}/{single}": {"state": "active"},
+        f"{FLOWS}/{single}/runs?per_page=100": runs(("schedule", "success")),
+    }
+    code, out, err = doctor(changes, policy=policy)
+    result = json.loads(out)["result"]
+    assert (code, err, result["ok"]) == (cli.EXIT_OK, "", True)
+    assert result["last_success_at"] == {single: AT[0]}
