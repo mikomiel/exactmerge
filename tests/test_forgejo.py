@@ -182,12 +182,17 @@ def test_the_token_of_the_environment_or_of_its_file(monkeypatch, tmp_path, dead
     (lambda p: token_file(p, b""), "forgejo_token_missing"),
     (lambda p: token_file(p, b"fake-token\n\n"), "forgejo_token_missing"),
     (lambda p: token_file(p, b"fake-token\r"), "forgejo_token_missing"),
+    (lambda p: token_file(p, b"fake-token\x00"), "forgejo_token_missing"),
+    (lambda p: token_file(p, b"fake-token\x07"), "forgejo_token_missing"),
     (lambda p: {"FORGEJO_TOKEN": "fake-token\n\n"}, "forgejo_token_missing"),
+    (lambda p: {"FORGEJO_TOKEN": "fake-token\x07"}, "forgejo_token_missing"),
+    (lambda p: {"FORGEJO_TOKEN": "fake-token\x7f"}, "forgejo_token_missing"),
     (lambda p: {"FORGEJO_TOKEN": "fake-token\udcff"}, "forgejo_token_missing"),
     (lambda p: {"FORGEJO_TOKEN": "fake-token", **token_file(p, b"fake-token")},
      "forgejo_token_conflict"),
 ], ids=["fifo", "directory", "missing", "too-long", "not-utf-8", "empty", "two-lf", "cr",
-        "variable-two-lf", "variable-not-utf-8", "both"])
+        "nul", "control", "variable-two-lf", "variable-control", "variable-del",
+        "variable-not-utf-8", "both"])
 def test_an_unusable_token_of_the_environment_is_refused(monkeypatch, tmp_path, deadline,
                                                          environment, code):
     monkeypatch.delenv("FORGEJO_TOKEN", raising=False)
