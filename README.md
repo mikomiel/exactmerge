@@ -1,49 +1,34 @@
 # ExactMerge
 
-ExactMerge is a gate that runs before a merge on GitHub. By default, it merges a pull
-request only when the approval and green CI are for its head, the latest commit of the
-pull request. On GitHub, opt-in `[review] allow_clean_refresh` (off by default, requires
-`require_reviewed_head = true` and `carry_unchanged_diff = false`, enabled on this
-repository) also accepts an earlier unedited approval from the configured reviewer when
-git proves the new head only merges the base branch
-([clean refresh](docs/cli.md#clean-refresh)). It is for repositories where AI agents or
-people open many pull requests.
+[![checks](https://github.com/mikomiel/exactmerge/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/mikomiel/exactmerge/actions/workflows/checks.yml)
+[![latest release](https://img.shields.io/github/v/release/mikomiel/exactmerge)](https://github.com/mikomiel/exactmerge/releases/latest)
 
-The branch must also be up to date and be in your repository, not in a fork, and every
-changed path must be on your allowlist. One exception is opt-in and off by default:
-`dependency_update_exemption` also admits a change of root dependency manifests alone. A
-person merges the rest. The gate publishes a commit status with the name `review` for each
-head, and branch protection requires it. Missing evidence is a refusal, and each refusal
-has a stable code.
+**By default, ExactMerge merges a GitHub pull request without a person only when the approval and
+the green CI are for its latest commit and every changed file is on your allowlist.** The allowlist
+is the list of file paths that you say may merge this way.
 
-## An example
+It is for repositories where AI agents or people open many pull requests. What does not pass waits,
+with a reason code. ExactMerge does not review code. You bring the reviewer: a person, or a GitHub
+App that submits approving reviews. A review bot that only comments is not enough.
 
-An agent opens pull request 42 in `octo-org/example-app`. CI is green and the reviewer
-approves. Then the agent pushes one more commit, and CI is green again. The approval is
-still on the page, but it is for the older commit. At the root of the repository:
+## What you see on a pull request
 
-```console
-$ python3 ../exactmerge/scripts/exactmerge.py explain --pr 42 --text
-Pull request 42 at 9b2e4d7a10c5: the gate would not merge it.
+ExactMerge (the gate) adds a commit status named `review` to each pull request. The summary of
+each merge run in GitHub Actions gives the reason.
 
-1. current_head_approval_required
-   Cause: No counted approval is at this head. An approval of an earlier head does not count
-   Next: Request a review of this head from the configured reviewer. See troubleshooting (docs/troubleshooting.md#the-gate-says-pending-and-the-review-looks-approved)
+| What you see on the pull request | What it means | Who acts next |
+| --- | --- | --- |
+| `review` is `pending`: `current_head_approval_required` | No approval at the latest commit yet | The reviewer approves the latest commit |
+| After a new commit, `review` is `pending` again: `current_head_approval_required` | The approval is for an older commit | The reviewer reviews the new commit |
+| `review` is `failure`: `changes_requested` | A reviewer or maintainer asks for changes | The author fixes it. The same person approves, or the review is dismissed |
+| `review` is green, the pull request stays open, the merge run says `sensitive_paths` | A changed path is not on the allowlist | A person reviews and merges |
+| A pull request from a fork has a green `review`, and the merge run says `pull_request_from_fork` | The gate never merges a fork | A person reviews and merges |
+| `review` is green: `approved_at_head`, the merge run says `eligible` | Approval, checks and paths passed | Nobody. A merge run merges it, at most one pull request in each run |
 
-2. review_status_not_success
-   Cause: The head has no successful gate status
-   Next: Run the review workflow and read its verdict
+## Try it without installing anything
 
-3. mergeability_not_clean (blocked)
-   Cause: The forge does not report the pull request as cleanly mergeable: a conflict, a branch behind its base, branch protection, or no answer yet
-   Next: Resolve conflicts, update the branch or satisfy the protection rule. If the forge had no answer yet, run again. The decision names the state: see a pull request that is not clean (docs/cli.md#a-pull-request-that-is-not-clean)
-```
-
-When the reviewer approves `9b2e4d7a10c5`, the gate can turn the `review` status green and
-merge (unless opt-in `allow_clean_refresh` already accepted an earlier git-proven
-base-branch merge). The `docs/` paths in the output are files of ExactMerge.
-
-## Try it in two minutes
+**The demo** runs the real gate on made-up GitHub answers. It needs Python 3.13 or newer, and no
+account or token:
 
 ```sh
 git clone https://github.com/mikomiel/exactmerge
@@ -51,87 +36,115 @@ cd exactmerge
 python3 scripts/demo.py
 ```
 
-The demo runs the real gate on made-up GitHub answers. It needs Python 3.13 or newer, and
-no account, network access or token after the clone.
+Two of its five cases:
+
+```text
+1. A commit was pushed after the approval, so the approval is for an older commit.
+   Gate: review status is pending - current_head_approval_required
+   Cause: No counted approval is at this head. An approval of an earlier head does not
+     count
+   Next: Request a review of this head from the configured reviewer. See troubleshooting
+     (docs/troubleshooting.md#the-gate-says-pending-and-the-review-looks-approved)
+
+4. Approved, but the pull request changes a script, outside the allowed paths.
+   Gate: would NOT merge - sensitive_paths
+   Cause: A changed path, old or new, is not in `[paths].ordinary`, and the opt-in
+     `dependency_update_exemption` does not cover the change
+   Next: A person reviews and merges. This is the rule, not a fault
+```
+
+The "head" is the latest commit of a pull request. With an older Python and
+[uv](https://docs.astral.sh/uv/), run `uv run --no-project --python 3.13 scripts/demo.py`.
+
+**Your own pull request.** `explain` only reads. It needs Python 3.13 or newer and `gh`, logged in
+with an account that can write to your repository: the gate asks GitHub for the permission of each
+person who approved or requested changes.
+
+```sh
+cp examples/exactmerge.toml ../trial.toml
+# In ../trial.toml, fill in the repository name, base_branch, the reviewer id and login,
+# the reviewer type, the required checks and the paths.
+python3 scripts/exactmerge.py explain --pr NUMBER --policy ../trial.toml --text
+```
+
+Expect `review_status_not_success` while the gate is not installed.
+[Fill the policy](docs/setup.md#2-fill-the-policy) shows how to find the values.
 
 ## Do you need it?
 
-Maybe not. With branch protection or rulesets, GitHub can require approving reviews and
-status checks, require a review from the code owner of a changed file, dismiss stale
-approvals when the diff changes, require approval of the most recent push and require an
-up-to-date branch. Auto-merge then merges when the required
-reviews and checks pass. A merge queue (public repositories of an organization, or private
-ones on Enterprise Cloud) handles busy branches. Dismissal of stale approvals already
-covers the example above. If that is all you need, use GitHub alone.
+Maybe not. ExactMerge works on top of branch protection and does not replace it.
 
-ExactMerge works on top of branch protection and adds:
+| You want | Use |
+| --- | --- |
+| Required reviews and checks, code owners, and no stale approval after a push | GitHub branch protection or rulesets, with auto-merge |
+| Many merges a day into a busy branch | A GitHub merge queue, where GitHub offers it |
+| A list of paths that may merge without a person, with all other paths kept for a person | ExactMerge |
+| A stable code and a next step for each refusal, as JSON for an agent | ExactMerge |
 
-- an allowlist of paths that may merge without a person. A code owner rule adds a reviewer
-  for a path, but does not keep auto-merge away from it;
-- one named reviewer for every path, which can be a GitHub App. Code owners are users or
-  teams;
-- a stable code and a next step for each refusal, as JSON that an agent can act on;
-- one decision about one exact commit: approval (or, with opt-in `allow_clean_refresh`,
-  an earlier approval proven by git to differ only by base-branch merges), checks and
-  changed paths. A skipped or neutral required check is not a pass, although GitHub branch
-  protection accepts it;
-- at most one merge in each run.
+Do not use ExactMerge if:
 
-Do not use it if:
-
-- you have no reviewer: ExactMerge does not review, and the author never counts;
+- you have no reviewer. The author never counts, also when your agent uses your account;
 - your repository is private and on no paid GitHub plan, so it has no branch protection;
-- you need to merge many pull requests quickly;
-- you want it to merge on another forge. The command line reads Forgejo but does not write
-  to it ([more](docs/cli.md#forgejo)).
+- you need many merges quickly. One run merges at most one pull request, and its branch must be up
+  to date;
+- most of your pull requests come from forks, or you want merges on another forge. It reads
+  Forgejo but does not write to it ([more](docs/cli.md#forgejo)).
+
+## What it can do in your repository
+
+- It runs in your own GitHub Actions. There is no hosted service. The basic install needs no secret.
+- The review workflow can write commit statuses. The merge workflow can write contents, pull
+  requests and issues. Both check out your default branch, not the pull request.
+- Cost in Actions minutes grows with activity: CI runs and reviews start gate runs. Two hourly
+  schedules also start about 48 runs a day. In a private repository you can
+  [slow them down](docs/setup.md#3-pin-the-action).
+- [`advance`](docs/setup.md#optional-update-pull-requests-one-at-a-time), which updates pull
+  requests that are behind, is optional. It needs its own GitHub App and App key.
+- **A merge by the gate starts no `on: push` workflow.** If a deployment or a release runs on a
+  push to your base branch,
+  [call it from the merge workflow](docs/troubleshooting.md#a-workflow-did-not-run-after-a-merge).
+- Any workflow in your repository with `statuses: write` can also post a green `review` status. The
+  gate reads the approval and CI again before it merges, but a merge by hand relies on that status.
+- You can [switch it off](docs/setup.md#how-to-undo). This does not bring back the branch
+  protection that was there before the install.
 
 ## Install it
 
-You need admin rights and a reviewer. The [setup guide](docs/setup.md) has every command.
+You need admin rights and a reviewer. A full install needs four files: the policy and three
+workflows. The [setup guide](docs/setup.md) has every command.
 
-1. [Copy four files](docs/setup.md#1-copy-the-files) from the latest release into your
-   repository.
-2. [Fill the policy](docs/setup.md#2-fill-the-policy): the reviewer, the required checks
-   and the paths that may merge without a person.
-3. [Pin the action](docs/setup.md#3-pin-the-action) to the release commit, and name your
-   CI workflow and base branch.
+1. [Copy the four files](docs/setup.md#1-copy-the-files) from the latest release.
+2. [Fill the policy](docs/setup.md#2-fill-the-policy): the reviewer, the required checks and the
+   paths that may merge without a person.
+3. [Pin the action](docs/setup.md#3-pin-the-action) to the release commit, and name your CI
+   workflow and base branch.
 4. [Have a person merge the files, then protect the branch](docs/setup.md#4-merge-the-files-then-protect-the-branch).
    The command there replaces the current protection.
 5. [Open a test pull request](docs/setup.md#5-open-a-test-pull-request).
 
-**A merge by the gate starts no `on: push` workflow.** If a deployment or a release runs
-on a push to your base branch,
-[call it from the merge workflow](docs/troubleshooting.md#a-workflow-did-not-run-after-a-merge).
-
 ## Status and limits
 
-ExactMerge is a 0.x project with one maintainer, who uses it on their own repositories.
-A new release can change the policy file, the command line or the output. A published
-refusal code keeps its meaning. Read [docs/pin-bump.md](docs/pin-bump.md) before you move
-to a new release.
+ExactMerge is a 0.x project with one maintainer, who uses it on their own repositories. A new
+release can change the policy file, the command line or the output. A published refusal code keeps
+its meaning. Read [docs/pin-bump.md](docs/pin-bump.md) before you move to a new release.
 
-AI coding agents write most of the code and documents. An independent AI reviewer reviews
-each pull request at its exact commit (unless git proves a clean refresh, which is enabled
-on this repository via `[review] allow_clean_refresh`), and CI must be green. The maintainer
-sets the direction and decides on every release. Read the code before you give it write
-access to your repository.
+AI coding agents write most of the code and documents. A change needs green CI and an approval at
+its exact commit, or a clean refresh (below). The maintainer decides on every release. Read the code
+before you give it write access to your repository.
 
-## Links
+Two exceptions are off by default. [Clean refresh](docs/cli.md#clean-refresh) keeps an approval
+when git proves that the new commit only merges the base branch. This repository uses it.
+`dependency_update_exemption` also admits a change of root dependency manifests alone.
 
-- Use it: [setup](docs/setup.md), [command line and policy](docs/cli.md),
-  [update a pin or switch it off](docs/pin-bump.md), [examples](examples).
-- Something does not work: [troubleshooting](docs/troubleshooting.md),
-  [refusal codes](docs/reasons.md), [report a vulnerability](SECURITY.md).
-- Build on it: [the contract](docs/cli.md), [classifier rules](docs/classifier-rules.md),
-  [CI evidence](docs/ci-evidence.md), [commit proofs](docs/git-proof.md),
-  [merge executors](docs/executor-operations.md),
-  [reusable workflows](docs/reusable-workflows.md),
-  [release actions](docs/release-actions.md), with
-  [Go checks and builds](docs/release-actions.md#go-programs),
-  [rules for our MCP servers](docs/mcp-server-rules.md).
+## Help and links
+
+- [Open an issue](https://github.com/mikomiel/exactmerge/issues/new/choose) for a question or a
+  bug. Report a vulnerability [privately](SECURITY.md).
+- Something does not work: [troubleshooting](docs/troubleshooting.md) and every
+  [reason code](docs/reasons.md) with its next action.
+- Use it: [setup](docs/setup.md), [command line and policy](docs/cli.md), [examples](examples),
+  [all documents](docs/README.md).
 - Contribute: [CONTRIBUTING.md](CONTRIBUTING.md), [code of conduct](CODE_OF_CONDUCT.md),
-  [maintaining and releases](docs/maintaining.md), [direction](docs/direction.md).
-
-## Licence
+  [direction](docs/direction.md).
 
 Apache-2.0. See [LICENSE](LICENSE).
