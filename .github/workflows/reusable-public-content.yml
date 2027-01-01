@@ -207,9 +207,9 @@ jobs:
           so the rules themselves carry no private names.
 
           A private address matches unless a digit, or a digit and a dot, stands directly
-          before it. An estate absolute path matches unless an ASCII path character
-          (`[A-Za-z0-9._-]`) stands directly before its leading slash, or directly after
-          `ssh`, `scp`, `sftp`, `rsync` or `file` with `://` and a host. Container
+          before it. An estate absolute path does not match when an ASCII path character
+          (`[A-Za-z0-9._-]`) stands directly before its leading slash, except directly
+          after `ssh`, `scp`, `sftp`, `rsync` or `file` with `://` and a host. Container
           numbers and tokens start at a word boundary. All of these also match directly
           after a percent-encoded character. Estate paths, container numbers and tokens
           also match after `n`, `t` or `r` with a backslash, as source text writes a
