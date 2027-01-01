@@ -8,7 +8,7 @@
   ],
   "files": {
     "exactmerge/__init__.py": {
-      "sha256": "f8b0de3b2da2d1c4e9ade2a1cfe5c837e1eb25ffa80c95a29951737a0574496a",
+      "sha256": "7af44a56ae3077a81b37bae7e7112636d9fd0b4fab8427d54ae78c1005dfe6a2",
       "bytes": 497
     },
     "exactmerge/batch.py": {

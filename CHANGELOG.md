@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.28.1](https://github.com/mikomiel/exactmerge/compare/v0.28.0...v0.28.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **forgejo:** reject control characters in Forgejo tokens ([#431](https://github.com/mikomiel/exactmerge/issues/431)) ([b78fecd](https://github.com/mikomiel/exactmerge/commit/b78fecd10e45dbe96f6f8642274c3c1c5ed6bb24))
+
 ## [0.28.0](https://github.com/mikomiel/exactmerge/compare/v0.27.0...v0.28.0) (2027-01-01)
 
 
