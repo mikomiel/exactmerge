@@ -93,7 +93,8 @@ names do not change. Your branch protection needs no change for them.
 **Old pins stop when the repository gets its new name.** Links, clones and a checkout of
 `mikomiel/merge-guard` still work, but every `uses: mikomiel/merge-guard...` line fails with
 `repository not found`. The old gate then does not run: it publishes no `review` and merges
-nothing. Your release and scan jobs with such a line fail too.
+nothing. Your release and scan jobs with such a line fail too. A gate that runs from a copy
+of the package in your repository does not stop.
 
 Do the steps in this order:
 
@@ -106,8 +107,12 @@ Do the steps in this order:
    variable `ADVANCE_APP_CLIENT_ID` and the secret `ADVANCE_APP_PRIVATE_KEY`. GitHub
    does not show a stored secret, so you need the key file or a new key of the App.
 3. **In one pull request**, make every change of the table below that applies to you.
-   The old gate on your base branch cannot judge it. So a person reviews it,
-   [switches the gate off](#switch-the-gate-off), merges it and requires `review` again.
+   How it lands depends on how your gate runs:
+   - **From an action pin.** The old gate on your base branch cannot judge it. So a person
+     reviews it, [switches the gate off](#switch-the-gate-off), merges it and requires
+     `review` again.
+   - **From a copy in your repository.** The old gate still judges it, and a person merges
+     it. Keep `review` required.
 4. [Open a test pull request](setup.md#5-open-a-test-pull-request). Check that `review`
    appears and that the merge workflow runs.
 5. Then delete the environment `merge-guard-advance`.
@@ -137,8 +142,10 @@ Do the steps in this order:
 The request workflow from `examples/request.yml` keeps your file name. Change its
 `name:`, its concurrency group and its pin.
 
-To roll back, restore the old files, names and pins in one pull request. If you use advance
-and did step 5, create the old environment again first.
+To roll back, restore the old files and names in one pull request, but write each old pin as
+`mikomiel/exactmerge...@<old sha>`: the renamed repository still has every old commit, and the
+old name does not resolve in `uses:`. If you use advance and did step 5, create the old
+environment again first.
 
 The release sections below, from "From 0.26.0 to 0.26.2" to "Changes that need no
 action", are for earlier releases, which had the old name. Where they say
