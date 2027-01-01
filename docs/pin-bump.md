@@ -90,17 +90,25 @@ The gate decides as before. The commit status `review`, the reason codes, the
 `Reviewed-Head:` line, the schema ids such as `release-manifest.v1` and the `ADVANCE_APP_*`
 names do not change. Your branch protection needs no change for them.
 
+**Move while both repository names work.** From the first ExactMerge release until the old
+name is removed, `mikomiel/exactmerge` and `mikomiel/merge-guard` have the same commits and
+tags. So the new pins resolve, and the old gate can still judge your pull request. Later,
+an old pin fails with `repository not found` and no run publishes `review`. Then first
+[switch the gate off](#switch-the-gate-off), merge the change, and require `review` again.
+
 Do the steps in this order:
 
-1. **Only if you use advance.** Create the environment `exactmerge-advance` next to the
+1. **Check that the new release exists.** This must print the commit of your new pin:
+   `gh api repos/mikomiel/exactmerge/commits/<new tag> --jq .sha`.
+2. **Only if you use advance.** Create the environment `exactmerge-advance` next to the
    old one, as [setup](setup.md) does it: only your base branch may use it. Add the
    variable `ADVANCE_APP_CLIENT_ID` and the secret `ADVANCE_APP_PRIVATE_KEY`. GitHub
    does not show a stored secret, so you need the key file or a new key of the App.
-2. **In one pull request**, make every change of the table below that applies to you.
+3. **In one pull request**, make every change of the table below that applies to you.
    The old gate on your base branch still judges this pull request. A person merges it.
-3. [Open a test pull request](setup.md#5-open-a-test-pull-request). Check that `review`
+4. [Open a test pull request](setup.md#5-open-a-test-pull-request). Check that `review`
    appears and that the merge workflow runs.
-4. Then delete the environment `merge-guard-advance`.
+5. Then delete the environment `merge-guard-advance`.
 
 | What you have | Old | New |
 | --- | --- | --- |
@@ -128,7 +136,7 @@ The request workflow from `examples/request.yml` keeps your file name. Change it
 `name:`, its concurrency group and its pin.
 
 To roll back, restore the old files, names and pins in one pull request. If you use advance
-and did step 4, create the old environment again first.
+and did step 5, create the old environment again first.
 
 The sections below are for earlier releases, which had the old name. Where they say
 `exactmerge`, `exactmerge_` or `EXACTMERGE_`, those releases use `merge-guard`,
@@ -1020,6 +1028,10 @@ This repository runs its own gate, and the release is pinned in one line:
 of `.github/exactmerge.toml`. A bump is one edit of that line: the
 40-hex SHA and the tag in the trailing comment. Change the same SHA in
 `tests/test_policy.py`, which names the release that the review workflow must run.
+
+Until this repository has its new name on GitHub, that line has the old name, and
+`exactmerge doctor` reports `setup_pin_not_found` for it. This concerns no consumer:
+`doctor` accepts only the new name on purpose.
 
 The merge workflow runs the checked-out tree (`uses: ./`) and carries no pin.
 The files under `examples/` keep the all-zero placeholder by design: a consumer
