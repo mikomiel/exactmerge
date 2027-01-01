@@ -220,6 +220,69 @@ def test_what_waits_for_a_review(monkeypatch, read, outcome):
         assert (one.active["retained"], one.active["ci_missing"], one.active["wait_since"], one.results) == (["X", 9], [A, 1], 1, [])
 
 
+@pytest.mark.parametrize(("read", "outcome", "reason"), [
+    # Narrowed run accepted, approved on an older base, unmarked: must mark instead of waiting_review.
+    ({**NARROW, "blocking_reason": NARROW_ONLY, "ci_state": "unavailable", "merge_candidate": False,
+      "latest_delegated_review_state": "APPROVED"}, "marked", "PR_CANDIDATE_MARKED"),
+    # Negative controls: unreviewed, already marked, or narrowed-only merge profile still wait for review.
+    ({**NARROW, "blocking_reason": NARROW_ONLY, "ci_state": "unavailable", "merge_candidate": False}, "review", None),
+    ({**NARROW, "blocking_reason": NARROW_ONLY, "ci_state": "unavailable", "merge_candidate": True,
+      "latest_delegated_review_state": "APPROVED"}, "review", None),
+    ({**NARROW, "blocking_reason": NARROW_ONLY, "ci_state": "pending", "merge_candidate": False,
+      "ci_merge_profile": "checks/c2", "latest_delegated_review_state": "APPROVED"}, "review", None),
+])
+def test_profile_insufficient_with_older_base_approval_marks_candidate(read, outcome, reason):
+    one = follow(read)
+    assert (one.outcome, one.reasons) == (outcome, [reason] if reason else [])
+    assert one.calls.count((1, True)) == (outcome == "marked")
+
+
+def test_marked_candidate_with_older_base_approval_progresses_to_review_and_merge():
+    from exactmerge import queue_review as qr
+
+    rules = EvidenceRules(True)
+    facts = listing_facts({}, [1], QueueRules("owner"))
+    unmarked = {**READY, **NARROW, "blocking_reason": NARROW_ONLY, "ci_state": "unavailable",
+                "merge_candidate": False, "latest_delegated_review_state": "APPROVED"}
+    marked_green = {**READY, **UNREVIEWED, "merge_candidate": True,
+                    "latest_delegated_review_state": "APPROVED"}
+    approved_exact = {**READY, "merge_candidate": True}
+
+    def target(read):
+        return qr.review_target(rules, {"active": {"pr": 1}, "parked": {}}, facts, 1, read)
+
+    # Pass 1: active marks candidate; review skips while mark is due.
+    pass1 = follow(unmarked)
+    assert (pass1.outcome, pass1.reasons) == ("marked", ["PR_CANDIDATE_MARKED"])
+    assert target(unmarked) == (None, "approved")
+    # Pass 2: once marked and green on current base, active waits while review requests exact-base base B.
+    pass2 = follow(marked_green, active=pass1.stored["active"])
+    assert pass2.outcome == "review"
+    assert target(marked_green) == (B, None)
+    # Pass 2 edge: marked while still reading narrowed CI_PROFILE_INSUFFICIENT requests recorded base C.
+    marked_narrow = {**unmarked, "merge_candidate": True}
+    assert follow(marked_narrow, active=pass1.stored["active"]).outcome == "review"
+    assert target(marked_narrow) == (C, None)
+    # Pass 3: once exact-base approval lands, review skips and active merges.
+    assert target(approved_exact) == (None, "approved")
+    pass3 = follow(approved_exact, active=pass1.stored["active"], merge=MERGED)
+    assert (pass3.outcome, pass3.merges) == ("merged", [MERGE])
+
+
+@pytest.mark.parametrize(("code", "stops"), [
+    ("INTERNAL_ERROR", ()),
+    ("REVIEW_SUPERVISOR_UNAVAILABLE", ()),
+    ("CUSTOM_STOP", ("CUSTOM_STOP",)),
+])
+def test_stop_code_never_marks_with_older_base_approval(code, stops):
+    read = {**READY, **UNREVIEWED, "merge_candidate": False,
+            "latest_delegated_review_state": "APPROVED", "blocking_reason": code}
+    one = follow(read, stops=stops)
+    assert (one.outcome, one.reasons) == ("stops", [code])
+    assert not any(isinstance(call, tuple) and call == (1, True) for call in one.calls)
+    assert queue_active.review_missing(read, EvidenceRules(True), stop_codes=stops or ("INTERNAL_ERROR", "REVIEW_SUPERVISOR_UNAVAILABLE")) is True
+
+
 @pytest.mark.parametrize(("code", "active", "age", "outcome"), [
     (None, {}, 3599, "waits"), (None, {}, 3600, "ci_stalled"),
     ("CI_RUN_MISSING", {"started": False}, 1199, "waits"), ("CI_RUN_MISSING", {"started": False}, 1200, "ci_stalled"),

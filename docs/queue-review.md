@@ -35,7 +35,7 @@ object where a text is expected can raise `TypeError`. The first row that fits w
 | `consent_stale` | the recorded consent is for another head |
 | `consent_missing` | no consent is recorded, and `label_history` has a hold label or is damaged. An absent one does not stop a review. It stops the [active one](queue-active.md#the-verdict) from Renovate |
 | `claim_error:CODE` | the claim has one of the four [claim errors](queue-parks.md#early-release) |
-| `approved` | the head has an approval |
+| `approved` | the head has an exact-base approval, or an older-base delegated approval while a refresh or candidate mark is due |
 | `not_mergeable` | `mergeable` is `false` |
 | the base `agent_comment_review_base` | parked as `changes_requested`, with [comments due](#comments-due), and the `blocking_reason` is `PR_REVIEW_CHANGES_REQUESTED` or the head is still the parked one |
 | `parked` | the [early release](queue-parks.md#early-release) does not prove that the park is over |

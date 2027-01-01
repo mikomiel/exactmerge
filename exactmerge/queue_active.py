@@ -18,6 +18,7 @@ from .queue_evidence import (
     EvidenceAdmission,
     EvidenceRules,
     admit_evidence,
+    approved,
 )
 from .queue_holds import forget_consent, observe_hold
 from .queue_land import (
@@ -83,18 +84,27 @@ def consent_missing(inspected: Mapping[str, Any]) -> bool:
             or not RENOVATE_HOLD_LABELS.keys().isdisjoint(history))
 
 
-def _admit_ignoring_damaged_hold(inspected: Mapping[str, Any]) -> EvidenceAdmission:
+def _admit_ignoring_damaged_hold(
+    inspected: Mapping[str, Any], rules: EvidenceRules | None = None,
+) -> EvidenceAdmission:
     """Evaluate CI admission fields that ignore holds without crashing on a damaged ``renovate_hold``."""
     if isinstance(inspected.get("renovate_hold"), (list, dict)):
         inspected = {**inspected, "renovate_hold": None}
-    return admit_evidence(inspected)
+    return admit_evidence(inspected, rules)
 
 
-def review_missing(inspected: Mapping[str, Any]) -> bool:
+def review_missing(
+    inspected: Mapping[str, Any], rules: EvidenceRules | None = None,
+    *, stop_codes: Collection[str] = (),
+) -> bool:
     """Whether the pull request is ready for a review and has no approval on this base."""
-    adm = _admit_ignoring_damaged_hold(inspected)
+    adm = _admit_ignoring_damaged_hold(inspected, rules)
+    blocking = inspected.get("blocking_reason")
+    mark_exempt = (approved(inspected) and adm.mark_due
+                   and not (isinstance(blocking, str) and blocking in stop_codes))
     return ((adm.ci_accepted and not adm.refresh or adm.review_before_refresh)
-            and inspected.get("blocking_reason") not in {"PR_REVIEW_CHANGES_REQUESTED", "PR_NOT_MERGEABLE"}
+            and not mark_exempt
+            and blocking not in {"PR_REVIEW_CHANGES_REQUESTED", "PR_NOT_MERGEABLE"}
             and inspected.get("claim_error") not in CLAIM_ERROR_CODES
             and inspected.get("review_state") != "approved")
 
@@ -476,9 +486,12 @@ def active_row(turn: RepositoryTurn, row: dict[str, Any], facts: ListingFacts, n
             turn.preempted = True
             return False
     failed = refused = False
+    blocking = inspected.get("blocking_reason")
     if inspected.get("adds_nothing") is True:
         found = {"pr": pr, "outcome": "retained", "reason": "PR_ALREADY_IN_BASE"}, "already_in_base", False
-    elif review_missing(inspected):
+    elif isinstance(blocking, str) and blocking in turn.rules.stop_codes:
+        found = {"pr": pr, "outcome": "retained", "reason": blocking}, None, False
+    elif review_missing(inspected, turn.rules.evidence, stop_codes=turn.rules.stop_codes):
         exhausted = exhausted_review(turn, pr, inspected)
         if exhausted is None:
             turn.active_reason = "waiting_review"
