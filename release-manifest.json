@@ -8,7 +8,7 @@
   ],
   "files": {
     "exactmerge/__init__.py": {
-      "sha256": "f8b0de3b2da2d1c4e9ade2a1cfe5c837e1eb25ffa80c95a29951737a0574496a",
+      "sha256": "7af44a56ae3077a81b37bae7e7112636d9fd0b4fab8427d54ae78c1005dfe6a2",
       "bytes": 497
     },
     "exactmerge/batch.py": {
@@ -40,8 +40,8 @@
       "bytes": 11975
     },
     "exactmerge/forgejo.py": {
-      "sha256": "ee49ffd82cc9e4f1cae484fc8fe2da5576158c49381ec743c59e17329062c349",
-      "bytes": 36959
+      "sha256": "b61f4db3e90d6f231ca64e8864a142a2c8b390848f68cb17834b567173d768d0",
+      "bytes": 37019
     },
     "exactmerge/git_proof.py": {
       "sha256": "8d645112477c153b9249c683c6ba813efa770db656215722c33661447375e929",

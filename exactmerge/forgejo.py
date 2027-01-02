@@ -241,7 +241,9 @@ class Forgejo:
         if any(part in {".", ".."} for part in policy.repository.split("/")):
             raise mg.Unusable("policy_repository_invalid")
         root = api_root(base_url)
-        if not isinstance(token, str) or not token or any(char.isspace() for char in token):
+        if not isinstance(token, str) or not token or any(
+            char.isspace() or ord(char) < 32 or ord(char) == 127 for char in token
+        ):
             raise mg.Unusable("forgejo_token_missing")
         self.policy = policy
         self.apply = apply
