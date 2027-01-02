@@ -71,10 +71,13 @@ status. The merger checks live open state, refs, approval and checks again.
 
 ## Explicit requests
 
-Use [request.yml](../examples/request.yml) **instead of** the queue workflow.
-A maintainer must retire the old merger, stop pending runs and install this
-one at a new path, `.github/workflows/merge-request.yml`. Keep the review and
-relay workflows. Pin all gate actions to a commit supporting the new field;
+Use [request.yml](../examples/request.yml) **instead of** the `merge` job in
+`exactmerge.yml`. A maintainer must remove the `merge` job (and any downstream
+`release` or `advance` jobs) from `.github/workflows/exactmerge.yml`—keeping its
+`gate` job so the `review` status continues to publish—stop pending runs, and
+install [request.yml](../examples/request.yml) at a new path,
+`.github/workflows/merge-request.yml`. Keep `review-relay.yml`. Pin all gate
+actions to a commit supporting the new field;
 older versions reject it. Check out only the protected default branch commit,
 never pull request code. Set these fields in the existing policy:
 

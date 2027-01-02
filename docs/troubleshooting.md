@@ -198,7 +198,7 @@ for an event that this token causes.
 
 **What to do.** Give the workflow a `workflow_call` trigger, and call it from
 `exactmerge.yml` in a job with `needs: merge` and
-`if: needs.merge.outputs.merged == 'true'`. The commented `release` job in
+`if: "!cancelled() && needs.merge.outputs.merged == 'true'"`. The commented `release` job in
 [`examples/exactmerge.yml`](../examples/exactmerge.yml) has this form. One merge run lands at most
 one pull request, so the job runs once for each. If the workflow also keeps its
 `push` trigger, it still runs after a merge by a person.

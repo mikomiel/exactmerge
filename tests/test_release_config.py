@@ -114,7 +114,7 @@ def test_the_merge_workflow_calls_the_release_workflow_only_when_it_merged():
     assert gate["with"]["mode"] == "merge"
     release = merge["jobs"]["release"]
     assert release["needs"] == "merge"
-    assert release["if"] == "needs.merge.outputs.merged == 'true'"
+    assert release["if"] == "!cancelled() && needs.merge.outputs.merged == 'true'"
     assert release["uses"] == "./.github/workflows/release-please.yml"
     assert release["secrets"] == "inherit"
     assert release["permissions"] == {"contents": "write", "pull-requests": "write"}
@@ -151,7 +151,7 @@ def test_the_example_teaches_the_same_release_gate():
     enabled = yaml.safe_load(head + re.sub(r"(?m)^  # ", "  ", marker + section))
     release = enabled["jobs"]["release"]
     assert release["needs"] == "merge"
-    assert release["if"] == "needs.merge.outputs.merged == 'true'"
+    assert release["if"] == "!cancelled() && needs.merge.outputs.merged == 'true'"
     assert release["uses"] == "./.github/workflows/release-please.yml"
 
 

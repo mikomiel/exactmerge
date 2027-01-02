@@ -76,7 +76,7 @@ jobs:
   # .github/workflows/release-please.yml with a `workflow_call` trigger.
   # release:
   #   needs: merge
-  #   if: needs.merge.outputs.merged == 'true'
+  #   if: "!cancelled() && needs.merge.outputs.merged == 'true'"
   #   uses: ./.github/workflows/release-please.yml
   #   secrets: inherit
   #   permissions:

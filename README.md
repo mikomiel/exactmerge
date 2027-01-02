@@ -93,16 +93,17 @@ Do not use ExactMerge if:
 ## What it can do in your repository
 
 - It runs in your own GitHub Actions. There is no hosted service. The basic install needs no secret.
-- The review workflow can write commit statuses. The merge workflow can write contents, pull
-  requests and issues. Both check out your default branch, not the pull request.
-- Cost in Actions minutes grows with activity: CI runs and reviews start gate runs. Two hourly
-  schedules also start about 48 runs a day. In a private repository you can
-  [slow them down](docs/setup.md#3-pin-the-action).
+- `.github/workflows/exactmerge.yml` runs a `gate` job that can write commit statuses and a
+  `merge` job that can write contents, pull requests and issues. Both check out your default
+  branch, not the pull request.
+- Cost in Actions minutes grows with activity: CI runs and reviews start gate runs. One hourly
+  schedule also starts about 24 runs a day. In a private repository you can
+  [slow it down](docs/setup.md#3-pin-the-action).
 - [`advance`](docs/setup.md#optional-update-pull-requests-one-at-a-time), which updates pull
   requests that are behind, is optional. It needs its own GitHub App and App key.
 - **A merge by the gate starts no `on: push` workflow.** If a deployment or a release runs on a
   push to your base branch,
-  [call it from the merge workflow](docs/troubleshooting.md#a-workflow-did-not-run-after-a-merge).
+  [call it from `exactmerge.yml`](docs/troubleshooting.md#a-workflow-did-not-run-after-a-merge).
 - Any workflow in your repository with `statuses: write` can also post a green `review` status. The
   gate reads the approval and CI again before it merges, but a merge by hand relies on that status.
 - You can [switch it off](docs/setup.md#how-to-undo). This does not bring back the branch
@@ -110,10 +111,10 @@ Do not use ExactMerge if:
 
 ## Install it
 
-You need admin rights and a reviewer. A full install needs four files: the policy and three
-workflows. The [setup guide](docs/setup.md) has every command.
+You need admin rights and a reviewer. A full install needs three files: the policy and two
+workflows (`exactmerge.yml` and `review-relay.yml`). The [setup guide](docs/setup.md) has every command.
 
-1. [Copy the four files](docs/setup.md#1-copy-the-files) from the latest release.
+1. [Copy the three files](docs/setup.md#1-copy-the-files) from the latest release.
 2. [Fill the policy](docs/setup.md#2-fill-the-policy): the reviewer, the required checks and the
    paths that may merge without a person.
 3. [Pin the action](docs/setup.md#3-pin-the-action) to the release commit, and name your CI

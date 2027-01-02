@@ -245,8 +245,9 @@ file into the pull request, GitHub refuses it with 403
 ([what to do](troubleshooting.md#advance-does-not-update-a-pull-request)).
 
 To switch it off, set `enabled = false` and remove `include_sensitive`, because the gate
-refuses a policy that has only the second one on. Then delete the workflow and uninstall
-the App.
+refuses a policy that has only the second one on. Then remove or comment out the
+`advance` job in `.github/workflows/exactmerge.yml` (keep the workflow file itself,
+because it also runs `gate` and `merge`) and uninstall the App.
 
 ## How to undo
 

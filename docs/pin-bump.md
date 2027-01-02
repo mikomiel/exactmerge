@@ -762,19 +762,18 @@ merging" with at least one approval, and dismiss stale approvals.
    repository settings, Rules, Rulesets, and remove `review` from the required status
    checks. An organization ruleset is in the settings of the organization. If both a
    classic protection and a ruleset require it, change both.
-2. Stop the workflows, with the file names from your policy. If the merge workflow calls
+2. Stop the workflow, with the file name from your policy. If the merge job calls
    a release or a deployment, give that workflow another trigger first:
 
    ```sh
-   gh workflow disable exactmerge-merge.yml -R OWNER/REPO
-   gh workflow disable exactmerge-review.yml -R OWNER/REPO
+   gh workflow disable exactmerge.yml -R OWNER/REPO
    ```
 
-3. To remove the gate for good, delete these four files in one pull request:
-   `exactmerge-merge.yml`, `exactmerge-review.yml` and `review-relay.yml` in
-   `.github/workflows/`, and `.github/exactmerge.toml`. If your policy has other names in
-   `merge_workflow` or `review_workflow`, delete those files instead. If you use advance,
-   delete `.github/workflows/exactmerge-advance.yml` too and uninstall its App.
+3. To remove the gate for good, delete these three files in one pull request:
+   `exactmerge.yml` and `review-relay.yml` in `.github/workflows/`, and
+   `.github/exactmerge.toml`. On an older separate-workflow policy, disable and delete
+   the files named in `review_workflow`, `merge_workflow`, and `[advance].workflow`
+   instead. If you use advance, also uninstall its App.
 
 To switch the gate on again, first restore the files if you deleted them. Then enable the
 workflows with `gh workflow enable`, require `review` from GitHub Actions again
@@ -1034,13 +1033,13 @@ that ships it:
 ## Bumping this repository's own gate
 
 This repository runs its own gate, and the release is pinned in one line:
-`uses: <repository>@<sha>  # <tag>: <text>` in
-`.github/workflows/exactmerge-review.yml`, where `<repository>` is `[repository] name`
+`uses: <repository>@<sha>  # <tag>: <text>` in the `gate` job of
+`.github/workflows/exactmerge.yml`, where `<repository>` is `[repository] name`
 of `.github/exactmerge.toml`. A bump is one edit of that line: the
 40-hex SHA and the tag in the trailing comment. Change the same SHA in
-`tests/test_policy.py`, which names the release that the review workflow must run.
+`tests/test_policy.py`, which names the release that the `gate` job must run.
 
-The merge workflow runs the checked-out tree (`uses: ./`) and carries no pin.
+The `merge` and `advance` jobs run the checked-out tree (`uses: ./`) and carry no pin.
 The files under `examples/` keep the all-zero placeholder by design: a consumer
 replaces it with a real release ref.
 
