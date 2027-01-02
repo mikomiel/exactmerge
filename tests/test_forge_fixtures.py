@@ -72,3 +72,14 @@ def test_the_case_format_is_documented():
     text = (CASES / "README.md").read_text(encoding="utf-8")
     for word in ("exchanges", "expect", "refusal", "covers", "X-Total-Count", "synthetic"):
         assert word in text
+
+
+@pytest.mark.parametrize("path", case_files("github"), ids=lambda path: path.stem)
+def test_a_recorded_github_merge_case_answers_with_a_body(path):
+    case = load(path)
+    if case["kind"] == "malformed" or case["run"]["mode"] != "merge":
+        return
+    for exchange in case["exchanges"]:
+        request = exchange["request"]
+        if request["method"] == "GET" and request["path"].endswith("/pulls/7"):
+            assert "body" in exchange["response"]["body"]
