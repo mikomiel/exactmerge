@@ -46,14 +46,40 @@ EXIT_OPERATIONAL = 1
 EXIT_UNUSABLE = 2
 
 
+HELP_DESCRIPTION = (
+    "Check whether a pull request may merge under a repository policy.\n"
+    "ExactMerge binds review and CI evidence to the exact head commit, and can\n"
+    "publish the gate status, merge one eligible pull request, or update a behind\n"
+    "branch. Only review, merge and advance can write, and only with --apply."
+)
+
+MODES_HELP = (
+    "modes:\n"
+    "  status   compute review verdicts (read-only)\n"
+    "  review   compute review verdicts; publishes the gate status with --apply\n"
+    "  merge    decide open pull requests; merges at most one with --apply\n"
+    "  advance  check approved behind pull requests on GitHub; updates one with --apply\n"
+    "  batch    preview which open pull requests could land together (read-only)\n"
+    "  explain  list every blocker for one pull request with --pr (read-only)\n"
+    "  doctor   check GitHub repository settings against the policy (read-only)"
+)
+
+
 def parser() -> argparse.ArgumentParser:
-    result = argparse.ArgumentParser(prog="exactmerge", description=__doc__)
-    result.add_argument("mode", choices=MODES)
-    result.add_argument("--policy", default=".github/exactmerge.toml")
+    result = argparse.ArgumentParser(
+        prog="exactmerge",
+        description=HELP_DESCRIPTION,
+        epilog=MODES_HELP,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    result.add_argument("mode", choices=MODES,
+                        help="operation to run; see modes below")
+    result.add_argument("--policy", default=".github/exactmerge.toml",
+                        help="TOML policy file (default: %(default)s; see docs/cli.md)")
     result.add_argument("--forge", choices=mg.FORGES,
                         help="the forge, when the policy file does not name it")
     result.add_argument("--apply", action="store_true",
-                        help="publish or merge; trusted default-branch workflow only")
+                        help="publish, merge or update; trusted default-branch workflow only")
     result.add_argument("--json", action="store_true",
                         help="machine output; already the default, accepted explicitly")
     result.add_argument("--pr", type=int, metavar="N",
@@ -181,8 +207,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.mode == "explain":
         if args.pr is None or args.pr < 1:
             known.error("explain needs --pr with the number of a pull request")
-    elif args.pr is not None or (args.text and args.mode != "doctor"):
-        known.error("--pr belongs to explain, and --text to explain and doctor")
+    else:
+        if args.pr is not None:
+            known.error("--pr belongs to explain")
+        if args.text and args.mode != "doctor":
+            known.error("--text belongs to explain and doctor")
     try:
         policy = read_policy(args.policy)
     except UnicodeDecodeError:
