@@ -132,7 +132,7 @@ def test_the_product_dogfoods_the_default_branch_and_consumers_pin_a_release():
     real = _yaml(ROOT / ".github" / "workflows" / "exactmerge.yml")
     real_gate = next(step for step in real["jobs"]["merge"]["steps"] if step.get("id") == "gate")
     assert real_gate["uses"] == "./"
-    example = _yaml(ROOT / "examples" / "merge.yml")
+    example = _yaml(ROOT / "examples" / "exactmerge.yml")
     example_gate = next(step for step in example["jobs"]["merge"]["steps"] if step.get("id") == "gate")
     owner, _, ref = example_gate["uses"].partition("@")
     assert owner == "mikomiel/exactmerge"
@@ -140,14 +140,15 @@ def test_the_product_dogfoods_the_default_branch_and_consumers_pin_a_release():
 
 
 def test_the_example_teaches_the_same_release_gate():
-    text = (ROOT / "examples" / "merge.yml").read_text(encoding="utf-8")
+    text = (ROOT / "examples" / "exactmerge.yml").read_text(encoding="utf-8")
     example = yaml.safe_load(text)
     assert example["jobs"]["merge"]["outputs"] == {"merged": "${{ steps.gate.outputs.merged }}"}
-    # Off as copied, so a repository without a release workflow can use the file as it is.
-    assert list(example["jobs"]) == ["merge"]
+    # Off as copied, so a repository without a release or advance workflow can use the file as it is.
+    assert list(example["jobs"]) == ["gate", "merge"]
     head, marker, block = text.partition("  # release:\n")
     assert marker, "the example no longer shows the release job"
-    enabled = yaml.safe_load(head + re.sub(r"(?m)^  # ", "  ", marker + block))
+    section, _, _ = block.partition("\n\n")
+    enabled = yaml.safe_load(head + re.sub(r"(?m)^  # ", "  ", marker + section))
     release = enabled["jobs"]["release"]
     assert release["needs"] == "merge"
     assert release["if"] == "needs.merge.outputs.merged == 'true'"

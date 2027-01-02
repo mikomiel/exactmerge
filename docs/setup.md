@@ -34,9 +34,8 @@ get() {
     -H "Accept: application/vnd.github.raw" > "$2"
 }
 get exactmerge.toml .github/exactmerge.toml
-get review.yml .github/workflows/exactmerge-review.yml
+get exactmerge.yml .github/workflows/exactmerge.yml
 get review-relay.yml .github/workflows/review-relay.yml
-get merge.yml .github/workflows/exactmerge-merge.yml
 ```
 
 ## 2. Fill the policy
@@ -81,34 +80,34 @@ only merges the base branch ([clean refresh](cli.md#clean-refresh)).
 
 ## 3. Pin the action
 
-- Replace the 40 zeros in the review and merge workflows with the SHA from step 1.
-- In `exactmerge-review.yml`, replace `CI` with the `name:` of your CI workflow.
+- Replace the 40 zeros in `exactmerge.yml` with the SHA from step 1.
+- In `exactmerge.yml`, replace `CI` with the `name:` of your CI workflow.
 - In `review-relay.yml`, replace `main` with the same name as `base_branch`.
-- In `exactmerge-merge.yml`, the `release` job is commented out. Turn it on only if
-  your `.github/workflows/release-please.yml` declares `on: workflow_call`. Without
-  that file GitHub rejects the whole workflow.
+- In `exactmerge.yml`, the `release` and `advance` jobs are commented out. Turn
+  `release` on only if your `.github/workflows/release-please.yml` declares
+  `on: workflow_call`. Without that file GitHub rejects the whole workflow.
 
-Keep each `permissions` block: the review workflow writes statuses, the merge
-workflow writes contents, pull requests and issues. You need no secret.
+Keep each job's `permissions` block: the workflow starts with `permissions: {}`,
+the `gate` job writes statuses, and the `merge` job writes contents, pull requests
+and issues. You need no secret.
 
 **A merge by the gate starts no `on: push` workflow.** The gate merges with the
 workflow token, and GitHub starts no `push` run for what that token does. If a
 deployment, a release or a check runs on a push to your base branch, call it from
-the merge workflow, as the commented `release` job shows
+`exactmerge.yml`, as the commented `release` job shows
 ([more](troubleshooting.md#a-workflow-did-not-run-after-a-merge)).
 
-Which file wakes which:
+How events reach the gate:
 
-- Your CI and `review-relay.yml` wake `exactmerge-review.yml`.
-- `exactmerge-review.yml` wakes `exactmerge-merge.yml`.
+- Your CI and `review-relay.yml` wake `exactmerge.yml`.
+- Inside `exactmerge.yml`, `gate` runs first, then `merge`, and (when enabled)
+  `release` and `advance`.
 
-Their schedules are fallback-only repair triggers, not the normal path. On an idle
-repository, the hourly review and hourly merge schedules run about 48 times a day
-(about 1,440 runs a month) instead of every five minutes. GitHub can start a scheduled
-run hours late on a quiet repository. In a private repository you can slow down or
-remove the `schedule:` lines to save minutes. When a scheduled review run repairs a
-missed event, a merge waits until the next hourly run of `exactmerge-merge.yml`,
-because that workflow skips `workflow_run` events triggered by `schedule`. Read
+Its schedule is a fallback-only repair trigger, not the normal path. On an idle
+repository, the hourly schedule runs about 24 times a day (about 720 runs a month)
+instead of every five minutes. GitHub can start a scheduled run hours late on a
+quiet repository. In a private repository you can slow down or remove the
+`schedule:` lines to save minutes. Read
 [docs/trusted-relay.md](trusted-relay.md) before you change a trigger.
 
 ## 4. Merge the files, then protect the branch
@@ -233,10 +232,10 @@ makes, so an update with that token would leave the pull request without its che
      | jq '.result[] | select(.eligible)'
    ```
 
-5. In one pull request, copy [`examples/advance.yml`](../examples/advance.yml) to
-   `.github/workflows/exactmerge-advance.yml`, replace the 40 zeros with your release
-   SHA, and set `enabled = true` under `[advance]`. A person merges it. Pin every
-   ExactMerge workflow to the same release first.
+5. In one pull request, uncomment the `advance` job in
+   `.github/workflows/exactmerge.yml` (see [`examples/exactmerge.yml`](../examples/exactmerge.yml)),
+   replace the 40 zeros with your release SHA, and set `enabled = true` under
+   `[advance]`. A person merges it. Pin every ExactMerge step to the same release first.
 
 Set `include_sensitive = true` only if it must also update pull requests that a person
 merges.
@@ -278,14 +277,12 @@ before merging" with at least one approval, and dismiss stale approvals.
    workflow another trigger first:
 
    ```sh
-   gh workflow disable exactmerge-merge.yml -R OWNER/REPO
-   gh workflow disable exactmerge-review.yml -R OWNER/REPO
+   gh workflow disable exactmerge.yml -R OWNER/REPO
    ```
 
-3. To remove the gate for good, delete these four files in one pull request:
-   `.github/workflows/exactmerge-merge.yml`, `.github/workflows/exactmerge-review.yml`,
-   `.github/workflows/review-relay.yml` and `.github/exactmerge.toml`. If you use serial
-   auto-advance, delete `.github/workflows/exactmerge-advance.yml` too.
+3. To remove the gate for good, delete these three files in one pull request:
+   `.github/workflows/exactmerge.yml`, `.github/workflows/review-relay.yml` and
+   `.github/exactmerge.toml`. If you use serial auto-advance, also uninstall the App.
 
 [Switch the gate off](pin-bump.md#switch-the-gate-off) covers rulesets, other file names
 and how to switch the gate on again.

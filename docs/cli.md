@@ -53,7 +53,7 @@ python3 scripts/exactmerge.py doctor [--text] [--policy PATH] [--forge github]
 - `advance` — GitHub only. With `--apply`, requests at most one asynchronous
   base-branch update on an approved behind pull request (ordinary before
   sensitive, oldest first); without `--apply`, reports eligible candidates.
-  The reference workflow (`examples/advance.yml`) ships in a follow-up change.
+  The reference job is commented out in `examples/exactmerge.yml`.
 - `batch` — read-only, **CLI only**. It shows which open pull requests could land
   together, and why each other one could not: see [The batch preview](#the-batch-preview).
   `--apply` with `batch` is an unusable input: exit 2, `batch_is_read_only`.
@@ -607,7 +607,7 @@ an older attempt.
 A check run does not name its workflow. When runs of one name from GitHub
 Actions are in more than one check suite and one of them is not `success`, the
 gate also reads the workflow runs of the head (`actions/runs?head_sha=`). That
-read is why `examples/merge.yml` grants `actions: read`. Only the workflow that
+read is why `examples/exactmerge.yml` grants `actions: read` to the `merge` job. Only the job that
 merges needs the grant: a review only asks whether a required check has a run at
 all, and the workflow does not change that answer. A public repository answers
 this read even without a login. A private repository is expected to need the

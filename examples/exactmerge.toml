@@ -27,8 +27,8 @@ reviewer_type = "Bot"
 require_app_approval = false
 required_checks = ["CHECKS"]
 gate_context = "review"
-review_workflow = "exactmerge-review.yml"
-merge_workflow = "exactmerge-merge.yml"
+review_workflow = "exactmerge.yml"
+merge_workflow = "exactmerge.yml"
 # `true` has no effect in this release: a new head needs a new approval. Keep the
 # explicit false, because an older release reads an absent key as true.
 carry_unchanged_diff = false
@@ -65,10 +65,10 @@ dependency_update_exemption = false
 [advance]
 # Off by default, and only for GitHub. After each merge run, `mode: advance` updates
 # one approved pull request that is behind the base branch. It needs a GitHub App and
-# examples/advance.yml: see docs/setup.md. Use it together with
+# examples/exactmerge.yml: see docs/setup.md. Use it together with
 # allow_clean_refresh = true, or each update needs a new approval.
 enabled = false
 # Bare workflow file name directly under .github/workflows/.
-workflow = "exactmerge-advance.yml"
+workflow = "exactmerge.yml"
 # Requires enabled = true. Also advances pull requests touching sensitive paths.
 include_sensitive = false
