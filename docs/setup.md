@@ -191,6 +191,25 @@ python3 ../exactmerge/scripts/exactmerge.py explain --pr NUMBER --text
 pull request does not merge. An agent leaves out `--text` and gets JSON.
 [docs/reasons.md](reasons.md) gives the next action for each code.
 
+### Then test the cases that must not merge
+
+Before trusting the gate on real work, open a pull request that must stay blocked and
+confirm each case with `explain --pr NUMBER --text` ([reason codes](reasons.md)):
+
+1. **A new commit after the approval:** push another commit to an approved pull request.
+   `review` is `pending` (`current_head_approval_required`), and `explain` reports
+   `current_head_approval_required` (with `allow_clean_refresh = true`, only a commit
+   that merges the base branch keeps the approval).
+2. **A force push after the approval:** amend and force-push an approved head (even with
+   the same tree). `review` is `pending` (`current_head_approval_required`), and
+   `explain` reports `current_head_approval_required`.
+3. **A required check that fails:** fail one of `required_checks` on an approved head.
+   `review` stays `success` because the check ran, while GitHub blocks the merge and
+   `explain` reports `required_check_not_success (failed)`.
+4. **An approval that is dismissed:** dismiss the reviewer's approval on the current
+   head. `review` returns to `pending` (`current_head_approval_required`), and `explain`
+   reports `current_head_approval_required`.
+
 ## Optional: update pull requests one at a time
 
 The branch protection of step 4 requires up-to-date branches, so each merge puts the

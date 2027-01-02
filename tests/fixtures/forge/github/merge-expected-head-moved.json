@@ -343,6 +343,7 @@
         "body": {
           "number": 7,
           "state": "open",
+          "body": null,
           "draft": false,
           "base": {
             "ref": "main",
