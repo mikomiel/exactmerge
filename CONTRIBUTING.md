@@ -134,6 +134,9 @@ is `mikomiel/exactmerge`, branch `main`.
 
 You do not merge your own pull request. Only the maintainer merges a release. There is
 one maintainer, who works on this in spare time, so expect an answer in a few days.
+If a pull request receives review feedback or a follow-up question and there is no reply
+within 48 hours, the maintainer may take over the task to finish it in a fresh pull
+request (crediting you) and close the stalled pull request.
 
 ## Licence
 
