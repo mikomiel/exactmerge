@@ -66,7 +66,7 @@ worth checking:
   maintainer can still block the change.
 
 Request a fresh review of the current head, from a qualifying reviewer, rather
-than re-running the review workflow: re-reading the old approval cannot change
+than re-running the `gate` job in `exactmerge`: re-reading the old approval cannot change
 either fact.
 
 With `require_reviewed_head` on, an approval at this head can also be set aside
@@ -192,7 +192,7 @@ Check, in this order:
 base branch did not start: a deployment, a release or a check of the new commit.
 Nothing fails and nothing reports it. After a merge by a person the workflow runs.
 
-**Cause.** The merge workflow gives the gate the workflow token. GitHub
+**Cause.** The `merge` job in `exactmerge.yml` gives the gate the workflow token. GitHub
 [starts no `push` run](https://docs.github.com/en/actions/concepts/security/github_token)
 for an event that this token causes.
 
@@ -229,9 +229,10 @@ reasons are a normal wait: another pull request goes first
 
 **Symptom.** Pull requests stay open. The `review` status is missing or old.
 
-**Cause.** The gate has no process of its own. It runs in the review workflow and
-the merge workflow. When their runs fail or stop, the gate stops. A failed run is
-visible on the Actions page. A run that never starts leaves no trace.
+**Cause.** The gate has no process of its own. It runs in the `gate` and `merge`
+jobs of `exactmerge.yml` (and, if enabled, `advance`). When its runs fail or stop,
+the gate stops. A failed run is visible on the Actions page. A run that never
+starts leaves no trace.
 
 **How to notice it.** Call [`doctor`](cli.md#the-setup-check) from a scheduler
 outside the repository. This script needs a clone of ExactMerge, a copy of your

@@ -66,8 +66,8 @@ Ordinary `approved_at_head` is not in this table.
 | `additional_check_not_green: failed` | `state` in `explain` | Another check run failed | Open the failed job, fix the cause, then push or re-run the job |
 | `additional_check_not_green: unfinished` | `state` in `explain` | Another check run has not finished, and no check of this head failed | Wait for it to finish, then run `explain` again |
 | `additional_check_not_green: not_passed` | `state` in `explain` | Another check run ended without success, for example cancelled or waiting for an action | Re-run the check, or do the action that it asks for |
-| `review_status_not_success` | Decision | The head has no successful gate status | Run the review workflow and read its verdict |
-| `untrusted_review_status` | Decision | The newest gate status was not written by GitHub Actions, or on Forgejo by the account of the token | Run the review workflow again. Find out what else writes that status |
+| `review_status_not_success` | Decision | The head has no successful gate status | Run the `exactmerge` workflow and read the verdict of its `gate` job |
+| `untrusted_review_status` | Decision | The newest gate status was not written by GitHub Actions, or on Forgejo by the account of the token | Run the `exactmerge` workflow again. Find out what else writes that status |
 | `additional_status_not_green` | Decision | Another commit status is not `success` | Wait for that system, or fix the failure |
 | `configured_reviewer_required_for_automerge` | Decision | Only a maintainer approved. An unattended merge needs the configured reviewer | Request that reviewer's approval, or a person merges |
 | `pull_request_from_fork` | Decision | The head branch is not in the gated repository, for example in a fork. A deleted fork, or an answer that does not name the repository, counts too | A person reviews and merges. This is the rule, not a fault |
@@ -129,7 +129,7 @@ See [explicit requests](trusted-relay.md#explicit-requests).
 
 | Code | Cause | Next action |
 | --- | --- | --- |
-| `request_context_required` | A `merge` run outside the trusted dispatch | Run it from the merge workflow on `repository_dispatch` |
+| `request_context_required` | A `merge` run outside the trusted dispatch | Run it from the dedicated request workflow on `repository_dispatch` (see [request.yml](../examples/request.yml)) |
 | `request_source_refused` | The sender, repository or event type is wrong, or the run was repeated | Send the dispatch with the token of the configured bot |
 | `request_event_unusable`, `request_payload_invalid` | The event cannot be read, or `client_payload` does not have exactly the four fields | Correct the service that sends the request |
 | `request_base_mismatch` | `expected_base` is not the commit of this run | Send the current tip of the base branch |

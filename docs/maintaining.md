@@ -90,7 +90,7 @@ the maintainer merges it. An approval by the maintainer must end with the line
 `Reviewed-Head: <head SHA>`. For a first-time contributor GitHub also holds the
 `review relay` run that this approval starts, and the status stays `pending`. Then open
 the finished `review relay` run of the last push and choose "Re-run all jobs". It starts
-the review workflow, which publishes the status.
+the `exactmerge` workflow, whose `gate` job publishes the status.
 
 ## Releases
 
@@ -115,8 +115,8 @@ The workflow authenticates with a fine-grained personal access token stored as
 `RELEASE_PLEASE_TOKEN`, with Contents and pull-request write on this repository. The
 default `GITHUB_TOKEN` cannot be used: a pull request it creates does not trigger the
 pull-request workflows, so the required checks would never run, and a merge it makes
-suppresses the `push`-triggered run, which is why the merge workflow calls the release
-workflow itself when its own run landed a pull request. A push made with `GITHUB_TOKEN`
+suppresses the `push`-triggered run, which is why the `exactmerge` workflow calls the release
+workflow from its `release` job when `merge` landed a pull request. A push made with `GITHUB_TOKEN`
 has the same defect, so the push of the regenerated manifest (below) uses the personal
 access token too.
 

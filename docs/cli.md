@@ -122,8 +122,8 @@ Wrong command-line arguments print the usage on stderr and no object, exit 2.
   after a proven merge the engine asks the forge which issues the pull request
   closes (`closingIssuesReferences`, the forge's own parse of the body) and closes
   the ones still open. The engine never models Markdown. GitHub skips its own
-  auto-close when the identity that merges lacks `issues: write`, which is why the
-  merge workflow grants it and the engine repeats the close. `issues_unclosed`
+  auto-close when the identity that merges lacks `issues: write`, which is why
+  `exactmerge.yml` grants it to the `merge` job and the engine repeats the close. `issues_unclosed`
   names what a refusal left open, `issues_unread` records that the forge's list
   could not be read at all (so nothing was evaluated), and the merge is never
   retried for either.
