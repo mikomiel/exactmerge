@@ -126,11 +126,12 @@ def test_the_merge_workflow_grants_issues_write():
 
 def test_the_consumer_example_grants_the_same_permissions():
     """A consumer copies the example, so a missing scope there disables closing."""
-    example = yaml.safe_load((ROOT / "examples" / "merge.yml").read_text(encoding="utf-8"))
+    example = yaml.safe_load((ROOT / "examples" / "exactmerge.yml").read_text(encoding="utf-8"))
     workflow = yaml.safe_load(
         (ROOT / ".github" / "workflows" / "exactmerge.yml").read_text(encoding="utf-8"))
-    assert example["permissions"] == workflow["jobs"]["merge"]["permissions"]
-    assert example["permissions"]["issues"] == "write"
+    assert example["permissions"] == {}
+    assert example["jobs"]["merge"]["permissions"] == workflow["jobs"]["merge"]["permissions"]
+    assert example["jobs"]["merge"]["permissions"]["issues"] == "write"
 
 
 # The adapter's read and write paths -------------------------------------------------

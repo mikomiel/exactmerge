@@ -197,9 +197,9 @@ Nothing fails and nothing reports it. After a merge by a person the workflow run
 for an event that this token causes.
 
 **What to do.** Give the workflow a `workflow_call` trigger, and call it from
-`exactmerge-merge.yml` in a job with `needs: merge` and
-`if: needs.merge.outputs.merged == 'true'`. The commented `release` job in
-[`examples/merge.yml`](../examples/merge.yml) has this form. One merge run lands at most
+`exactmerge.yml` in a job with `needs: merge` and
+`if: "!cancelled() && needs.merge.outputs.merged == 'true'"`. The commented `release` job in
+[`examples/exactmerge.yml`](../examples/exactmerge.yml) has this form. One merge run lands at most
 one pull request, so the job runs once for each. If the workflow also keeps its
 `push` trigger, it still runs after a merge by a person.
 
@@ -208,7 +208,7 @@ one pull request, so the job runs once for each. If the workflow also keeps its
 **Symptom.** `advance` is on, a pull request is approved and behind the base branch, and
 nothing updates it.
 
-**What to do.** Read the reason in the summary of the `exactmerge advance` run. Most
+**What to do.** Read the reason in the summary of the `advance` job in `exactmerge`. Most
 reasons are a normal wait: another pull request goes first
 ([codes](cli.md#serial-auto-advance)). These need an action:
 

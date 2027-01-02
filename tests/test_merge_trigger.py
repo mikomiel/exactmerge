@@ -10,6 +10,7 @@ that `docs/trusted-relay.md` owns.
 
 from __future__ import annotations
 
+import re
 import tomllib
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,9 +24,6 @@ from exactmerge import policy as mg
 ROOT = Path(__file__).resolve().parents[1]
 
 RELAY_PULL_REQUEST_TYPES = [
-    "opened",
-    "reopened",
-    "synchronize",
     "ready_for_review",
     "converted_to_draft",
     "closed",
@@ -73,20 +71,30 @@ def test_the_merge_workflow_has_one_prerequisite_trigger():
     )
 
 
+def _uncomment_job(text: str, job_name: str) -> dict:
+    head, marker, block = text.partition(f"  # {job_name}:\n")
+    assert marker, f"the example no longer shows the {job_name} job"
+    section, _, _ = block.partition("\n\n")
+    document = yaml.safe_load(head + re.sub(r"(?m)^  # ", "  ", marker + section))
+    assert isinstance(document, dict)
+    return document
+
+
 def test_the_example_teaches_the_same_single_trigger():
-    document = _load(_workflow("examples/merge.yml"))
-    triggers = _triggers(_workflow("examples/merge.yml"))
-    assert triggers["workflow_run"] == {
-        "workflows": ["exactmerge review"],
-        "types": ["completed"],
+    document = _load(_workflow("examples/exactmerge.yml"))
+    triggers = _triggers(_workflow("examples/exactmerge.yml"))
+    assert triggers == {
+        "workflow_run": {
+            "workflows": ["CI", "review relay"],
+            "types": ["completed"],
+        },
+        "schedule": [{"cron": "7 * * * *"}],
     }
-    assert triggers["schedule"] == [{"cron": "17 * * * *"}]
-    condition = document["jobs"]["merge"]["if"]
-    assert condition == (
-        "github.event_name != 'workflow_run'"
-        " || github.event.workflow_run.event != 'schedule'"
+    assert document["permissions"] == {}
+    assert document["jobs"]["merge"]["needs"] == "gate"
+    assert document["jobs"]["merge"]["if"] == (
+        "!cancelled() && (needs.gate.result == 'success' || needs.gate.result == 'failure')"
     )
-    assert "conclusion == 'success'" not in condition
 
 
 def test_no_workflow_uses_pull_request_target():
@@ -125,14 +133,15 @@ def test_review_relay_is_zero_permission_and_covers_all_transitions(path, types)
 
 
 @pytest.mark.parametrize(
-    "path, ci_workflow, cron, combined",
+    "path, ci_workflow, cron, expected_jobs",
     [
-        (".github/workflows/exactmerge.yml", "checks", "7 * * * *", True),
-        ("examples/review.yml", "CI", "7 * * * *", False),
+        (".github/workflows/exactmerge.yml", "checks", "7 * * * *",
+         {"gate", "merge", "release", "advance"}),
+        ("examples/exactmerge.yml", "CI", "7 * * * *", {"gate", "merge"}),
     ],
 )
 def test_review_workflow_uses_trusted_workflow_run_and_default_branch_checkout(
-    path, ci_workflow, cron, combined
+    path, ci_workflow, cron, expected_jobs
 ):
     document = _load(_workflow(path))
     triggers = _triggers(_workflow(path))
@@ -149,14 +158,9 @@ def test_review_workflow_uses_trusted_workflow_run_and_default_branch_checkout(
         "statuses": "write",
     }
     job = document["jobs"]["gate"]
-    if combined:
-        assert document["permissions"] == {}
-        assert job["permissions"] == expected_perms
-        assert set(document["jobs"]) == {"gate", "merge", "release", "advance"}
-    else:
-        assert document["permissions"] == expected_perms
-        assert set(document["jobs"]) == {"gate"}
-        assert "permissions" not in job
+    assert document["permissions"] == {}
+    assert job["permissions"] == expected_perms
+    assert set(document["jobs"]) == expected_jobs
     assert "if" not in job
     checkout, guard = job["steps"]
     assert checkout["uses"].startswith("actions/checkout@")
@@ -170,18 +174,23 @@ def test_review_workflow_uses_trusted_workflow_run_and_default_branch_checkout(
     assert "EVENT_HEAD" not in _workflow(path).read_text(encoding="utf-8")
 
 
-def test_the_advance_example_runs_after_the_merge_workflow_with_the_app_token():
-    text = _workflow("examples/advance.yml")
-    document = _load(text)
-    triggers = _triggers(text)
+def test_the_advance_example_runs_after_the_merge_job_with_the_app_token():
+    text = _workflow("examples/exactmerge.yml").read_text(encoding="utf-8")
+    document = _uncomment_job(text, "advance")
+    triggers = _triggers(_workflow("examples/exactmerge.yml"))
     assert triggers["workflow_run"] == {
-        "workflows": [_load(_workflow("examples/merge.yml"))["name"]],
+        "workflows": ["CI", "review relay"],
         "types": ["completed"],
     }
     assert set(triggers) == {"workflow_run", "schedule"}
-    assert document["permissions"] == {"contents": "read"}
+    assert document["permissions"] == {}
     job = document["jobs"]["advance"]
-    assert set(document["jobs"]) == {"advance"} and "permissions" not in job
+    assert set(document["jobs"]) == {"gate", "merge", "advance"}
+    assert job["needs"] == "merge"
+    assert job["if"] == (
+        "!cancelled() && (needs.merge.result == 'success' || needs.merge.result == 'failure')"
+    )
+    assert job["permissions"] == {"contents": "read"}
     # The key stays in an environment that only the base branch can use.
     assert job["environment"] == {"name": "exactmerge-advance", "deployment": False}
     checkout, token, guard = job["steps"]
@@ -200,16 +209,12 @@ def test_the_advance_example_runs_after_the_merge_workflow_with_the_app_token():
 
 
 def test_the_product_runs_the_advance_example_from_its_default_branch():
-    """Only the gate step, job chaining, and permissions block differ from the example."""
+    """Only the gate step differs from the uncommented example."""
     own = _load(_workflow(".github/workflows/exactmerge.yml"))["jobs"]["advance"]
-    example_doc = _load(_workflow("examples/advance.yml"))
-    example = example_doc["jobs"]["advance"]
-    assert own.pop("needs") == "merge"
-    assert own.pop("if") == (
-        "!cancelled() && (needs.merge.result == 'success' || needs.merge.result == 'failure')"
+    example_doc = _uncomment_job(
+        _workflow("examples/exactmerge.yml").read_text(encoding="utf-8"), "advance"
     )
-    assert own.pop("permissions") == example_doc["permissions"]
-    example.pop("if")
+    example = example_doc["jobs"]["advance"]
     assert own["steps"][-1].pop("uses") == "./"
     assert example["steps"][-1].pop("uses").startswith("mikomiel/exactmerge@")
     assert own == example
@@ -228,7 +233,7 @@ def test_the_engine_accepts_every_trigger_of_the_advance_example(monkeypatch):
         "GITHUB_WORKFLOW_REF": f"{name}/.github/workflows/{workflow}@refs/heads/{branch}",
     }.items():
         monkeypatch.setenv(key, value)
-    for event in _triggers(_workflow("examples/advance.yml")):
+    for event in _triggers(_workflow("examples/exactmerge.yml")):
         monkeypatch.setenv("GITHUB_EVENT_NAME", event)
         assert engine.trusted_context_problem(settings, "advance") is None
 
@@ -237,7 +242,7 @@ def test_the_engine_accepts_every_trigger_of_the_advance_example(monkeypatch):
     "directory, expected",
     [
         (".github/workflows", set()),
-        ("examples", {"exactmerge review", "exactmerge merge"}),
+        ("examples", set()),
     ],
 )
 def test_every_watched_gate_name_is_the_name_of_a_workflow(directory, expected):

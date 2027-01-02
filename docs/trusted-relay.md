@@ -6,13 +6,14 @@ started ([issue #87](https://github.com/mikomiel/exactmerge/issues/87)).
 You can keep that restriction in place.
 
 1. `review-relay.yml` runs on `pull_request` events for the base branch
-   (`opened`, `reopened`, `synchronize`, `ready_for_review`, `converted_to_draft`,
-   `closed`, `edited`) and on `pull_request_review` events (`submitted`, `edited`,
-   `dismissed`). It uses `permissions: {}`, checks out no code and prints one fixed
+   (`ready_for_review`, `converted_to_draft`, `closed`, `edited`) and on
+   `pull_request_review` events (`submitted`, `edited`, `dismissed`). Opening,
+   reopening, or pushing to a pull request already wakes the gate when CI
+   finishes. It uses `permissions: {}`, checks out no code and prints one fixed
    message. For an edited pull request its job runs only when the base branch changed.
    GitHub still completes the run of another edit, without a runner, and that
    completion wakes the publisher too.
-2. Completion of the relay or CI wakes `exactmerge-review.yml` via
+2. Completion of the relay or CI wakes `exactmerge.yml` via
    `workflow_run`. The publisher checks out only the protected default branch.
    It reads live reviews, refs and checks from the forge. It does not use a
    payload, artifact or checkout from the triggering run. A schedule repeats
@@ -46,40 +47,37 @@ status. The merger checks live open state, refs, approval and checks again.
   the merge of this pull request. A base branch that changes after it is reported after
   the merge. An explicit request also checks the tip of the base branch and the
   mergeability in that last read.
-- **Queue mode runs when the gate publishes.** `exactmerge-merge.yml` is
-  triggered by `workflow_run` on `exactmerge review`, and by nothing else
-  except the hourly schedule (`17 * * * *`). Its `merge` job skips any
-  `workflow_run` whose `github.event.workflow_run.event` is `schedule`, so one
-  event-driven completed gate run yields one merge attempt. It does not filter
-  on the review run's conclusion, so an event-driven review run that exits 1
-  after publishing verdicts for other pull requests still triggers a merge
-  attempt. When a scheduled review run repairs a missed event, the merge waits
-  until the next hourly scheduled run of `exactmerge-merge.yml`. The review
-  workflow is itself triggered by CI and by the review relay (plus an hourly
-  fallback schedule at `7 * * * *`), so a finished CI run and a review that
-  arrives after CI both still reach a merge. Listing CI as a second trigger
-  evaluated every head twice: the first run always preceded the gate publication
-  and could not see a later review (#23). A schedule alone leaves an approved
-  pull request blocked until the next scheduled run, which GitHub can start many
-  hours late. That is how advisory-radar#37 happened.
+- **Queue mode runs after the gate publishes in the same workflow.**
+  `exactmerge.yml` is triggered by `workflow_run` on CI and `review relay`,
+  plus an hourly fallback schedule (`7 * * * *`). Its `merge` job uses
+  `needs: gate` and runs when `gate` succeeded or failed
+  (`!cancelled() && (needs.gate.result == 'success' || needs.gate.result == 'failure')`),
+  so a `gate` run that exits 1 after publishing verdicts for other pull requests
+  still reaches a merge attempt, and one event-driven or scheduled completion
+  yields one review and one merge pass instead of separate `workflow_run` hops.
+  A schedule alone leaves an approved pull request blocked until the next
+  scheduled run, which GitHub can start many hours late. That is how
+  advisory-radar#37 happened.
 
-- **Advance runs after the merge workflow.** The optional `exactmerge-advance.yml` is
-  triggered by `workflow_run` on `exactmerge merge` and by an hourly schedule
-  (`37 * * * *`). It cannot rely on `push`: a merge with the workflow token starts no
-  `push` run. The chain is CI, review, merge, advance. That is the longest chain that
-  GitHub runs: in [its example](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run)
-  A → B → C → D → E → F, "workflows `E` and `F` will not be run", and D runs. So your CI
-  must not itself start from `workflow_run`, or only the schedule starts advance. Its
-  write token belongs to a separate GitHub App
-  whose key only the base branch can read
+- **Advance runs as a job after `merge` in the same workflow.** The optional
+  `advance` job uses `needs: merge` and runs when `merge` succeeded or failed
+  (`!cancelled() && (needs.merge.result == 'success' || needs.merge.result == 'failure')`).
+  It cannot rely on `push`: a merge with the workflow token starts no `push`
+  run. Keeping `gate`, `merge` and `advance` in one workflow uses only two
+  `workflow_run` hops (CI or relay → `exactmerge.yml`), well under GitHub's
+  limit of three. Its write token belongs to a separate GitHub App whose key
+  only the base branch can read
   ([setup](setup.md#optional-update-pull-requests-one-at-a-time)).
 
 ## Explicit requests
 
-Use [request.yml](../examples/request.yml) **instead of** the queue workflow.
-A maintainer must retire the old merger, stop pending runs and install this
-one at a new path, `.github/workflows/merge-request.yml`. Keep the review and
-relay workflows. Pin all gate actions to a commit supporting the new field;
+Use [request.yml](../examples/request.yml) **instead of** the `merge` job in
+`exactmerge.yml`. A maintainer must remove the `merge` job (and any downstream
+`release` or `advance` jobs) from `.github/workflows/exactmerge.yml`—keeping its
+`gate` job so the `review` status continues to publish—stop pending runs, and
+install [request.yml](../examples/request.yml) at a new path,
+`.github/workflows/merge-request.yml`. Keep `review-relay.yml`. Pin all gate
+actions to a commit supporting the new field;
 older versions reject it. Check out only the protected default branch commit,
 never pull request code. Set these fields in the existing policy:
 
