@@ -36,8 +36,11 @@ Use the issue forms in
   for a setup or usage question.
 
 In addition to what the form asks for, include the pull request head commit SHA and the
-reason code. Run `python3 scripts/exactmerge.py explain --pr NUMBER --text` to print the
-code, and check [docs/reasons.md](docs/reasons.md) for what it means.
+reason code. From the root of your repository (with an ExactMerge checkout beside it, as
+in [step 5 of the setup guide](docs/setup.md#5-open-a-test-pull-request)), run
+`python3 ../exactmerge/scripts/exactmerge.py explain --pr NUMBER --text` (or pass
+`--policy PATH/TO/.github/exactmerge.toml` from an ExactMerge checkout), and check
+[docs/reasons.md](docs/reasons.md) for what the code means.
 
 ## Security reports
 
