@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.28.2](https://github.com/mikomiel/exactmerge/compare/v0.28.1...v0.28.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* **cli:** make --help and --pr/--text usage errors readable ([#435](https://github.com/mikomiel/exactmerge/issues/435)) ([781057c](https://github.com/mikomiel/exactmerge/commit/781057cf23b9e770aa49d22b5bcdc1a7c1a505ed))
+
 ## [0.28.1](https://github.com/mikomiel/exactmerge/compare/v0.28.0...v0.28.1) (2027-01-01)
 
 
