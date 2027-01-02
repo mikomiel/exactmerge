@@ -448,12 +448,13 @@ def test_apply_is_refused_before_anything_is_read(command):
     assert command(None, "--pr", "1", "--apply", "--text") == (cli.EXIT_UNUSABLE, "", refusal)
 
 
-@pytest.mark.parametrize(("mode", "flags"), [
-    ("explain", []), ("explain", ["--pr", "0"]), ("explain", ["--pr", "x"]),
-    ("merge", ["--pr", "1"]), ("status", ["--text"]),
+@pytest.mark.parametrize(("mode", "flags", "expected"), [
+    ("explain", [], "--pr"), ("explain", ["--pr", "0"], "--pr"),
+    ("explain", ["--pr", "x"], "--pr"), ("merge", ["--pr", "1"], "--pr"),
+    ("status", ["--text"], "--text"),
 ])
-def test_wrong_arguments_are_a_usage_error(command, capsys, mode, flags):
+def test_wrong_arguments_are_a_usage_error(command, capsys, mode, flags, expected):
     with pytest.raises(SystemExit) as stopped:
         command(None, *flags, mode=mode)
     assert stopped.value.code == cli.EXIT_UNUSABLE
-    assert "--pr" in capsys.readouterr().err
+    assert expected in capsys.readouterr().err

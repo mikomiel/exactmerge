@@ -16,8 +16,8 @@
       "bytes": 7517
     },
     "exactmerge/cli.py": {
-      "sha256": "0bb9c638311f427c855ca364f0d0060f3fe4ac6cadaf8625783bc7719706dbdc",
-      "bytes": 10066
+      "sha256": "048d9c8e4ec92707d5ee1f0ce1317a8b5bd7899274212f64db06a3efd811d335",
+      "bytes": 11334
     },
     "exactmerge/dispatch.py": {
       "sha256": "24b26d54f8ad3dda957258494544ad658aea1f12d716bdbfdc9063b92e2b3ee8",
