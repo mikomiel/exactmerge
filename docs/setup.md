@@ -214,7 +214,7 @@ confirm each case with `explain --pr NUMBER --text` ([reason codes](reasons.md))
 
 The branch protection of step 4 requires up-to-date branches, so each merge puts the
 other open pull requests behind. The `advance` mode updates one approved pull request
-after each merge run, and the merge workflow then merges it when its CI is green
+after each merge run, and the `merge` job in `exactmerge.yml` then merges it when its CI is green
 ([rules and reason codes](cli.md#serial-auto-advance)). It is off by default and works
 only on GitHub.
 
@@ -293,7 +293,7 @@ before merging" with at least one approval, and dismiss stale approvals.
    rules again in the repository settings, with `../protection-before.json` as your record.
    GitHub does not accept that file as it is.
 
-2. Stop the workflows. If the merge workflow calls a release or a deployment, give that
+2. Stop the workflow. If `exactmerge.yml` calls a release or a deployment, give that
    workflow another trigger first:
 
    ```sh
